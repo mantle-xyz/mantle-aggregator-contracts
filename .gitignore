@@ -1,0 +1,41 @@
+# Foundry build and transaction artifacts
+cache/
+out/
+broadcast/
+
+# Deployment outputs may contain environment-specific addresses
+deployments/*.json
+!deployments/.gitkeep
+
+# Test coverage and static-analysis output
+coverage/
+lcov.info
+crytic-export/
+slither.db.json
+
+# Local environment
+.env
+.env.*
+!.env.example
+.envrc
+.direnv/
+
+# Optional JavaScript tooling
+node_modules/
+
+# Local analysis indexes
+.codegraph/
+
+# Editor files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS and log files
+.DS_Store
+Thumbs.db
+*.log
+
+docs/
