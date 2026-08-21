@@ -29,11 +29,13 @@ contract MockAdapter is IAdapter {
         SafeERC20Failure,
         ReturnData,
         Reenter,
-        TransferOutput
+        TransferOutput,
+        RevertBomb
     }
 
     address public immutable ROUTER;
     address public constant SINK = address(0x000000000000000000000000000000000000dEaD);
+    uint256 private constant REVERT_BOMB_SIZE = 300_000;
 
     uint256 public quoteAmount;
     uint256 public execAmountOut;
@@ -95,6 +97,11 @@ contract MockAdapter is IAdapter {
         if (execMode == ExecMode.IntegrityFailure) revert AdapterIntegrity(6);
         if (execMode == ExecMode.SafeERC20Failure) {
             revert SafeERC20.SafeERC20FailedOperation(tokenIn);
+        }
+        if (execMode == ExecMode.RevertBomb) {
+            assembly ("memory-safe") {
+                revert(mload(0x40), REVERT_BOMB_SIZE)
+            }
         }
 
         uint256 consumed = amountIn;

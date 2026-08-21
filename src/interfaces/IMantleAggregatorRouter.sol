@@ -65,7 +65,6 @@ interface IMantleAggregatorRouter {
     error UnexpectedInputDelta(address account, uint256 expected, uint256 actual);
     error UnexpectedResidualInput(address account, uint256 expectedBalance, uint256 actualBalance);
     error OnlySelf();
-    error InvalidAttemptResult(uint8 candidateIndex, uint256 returnDataSize);
     error FinalSettlementFailed();
     error InvalidAdapter(address adapter);
     error AdapterCodeMissing(address adapter);

@@ -21,6 +21,7 @@ contract MantleAggregatorRouterV2 is MantleAggregatorRouter {
 contract MantleAggregatorRouterTest is Test {
     uint256 private constant AMOUNT_IN = 100 ether;
     uint256 private constant MIN_OUT = 90 ether;
+    uint256 private constant REVERT_BOMB_GAS_LIMIT = 650_000;
 
     address private user = makeAddr("user");
     address private recipient = makeAddr("recipient");
@@ -194,6 +195,26 @@ contract MantleAggregatorRouterTest is Test {
         vm.prank(user);
         uint256 amountOut = router.swapBestOfWithFallback(_params(bytes32("fallback")), candidates, 2);
         assertEq(amountOut, 120 ether);
+    }
+
+    function test_rankedFallback_boundsLargeRevertDataAndUsesNextCandidate() external {
+        adapter0.configure(130 ether, 0, MockAdapter.QuoteMode.Success, MockAdapter.ExecMode.RevertBomb);
+        adapter1.configure(120 ether, 120 ether, MockAdapter.QuoteMode.Success, MockAdapter.ExecMode.Success);
+        Candidate[] memory candidates = new Candidate[](2);
+        candidates[0] = _candidate(0);
+        candidates[1] = _candidate(1);
+
+        vm.prank(user);
+        uint256 gasBefore = gasleft();
+        uint256 amountOut = router.swapBestOfWithFallback(_params(bytes32("revert-bomb")), candidates, 2);
+        uint256 gasUsed = gasBefore - gasleft();
+
+        assertEq(amountOut, 120 ether);
+        assertEq(tokenOut.balanceOf(recipient), 120 ether);
+        assertEq(adapter0.execCount(), 0);
+        assertEq(adapter1.execCount(), 1);
+        // Capturing or bubbling the 300,000-byte Adapter revert exceeds this bound.
+        assertLt(gasUsed, REVERT_BOMB_GAS_LIMIT);
     }
 
     function test_rankedFallback_rollsBackUnderDeliveryAsAttemptFailure() external {

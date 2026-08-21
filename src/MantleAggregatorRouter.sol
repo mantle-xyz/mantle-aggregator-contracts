@@ -13,7 +13,6 @@ import {Address} from "@openzeppelin/contracts/utils/Address.sol";
 
 import {IAdapter} from "./interfaces/IAdapter.sol";
 import {IMantleAggregatorRouter, Candidate, SwapParams} from "./interfaces/IMantleAggregatorRouter.sol";
-import {FixedCall} from "./libraries/FixedCall.sol";
 import {RouteResultCodec} from "./libraries/RouteResultCodec.sol";
 
 /// @title Mantle Aggregator Router
@@ -53,6 +52,7 @@ contract MantleAggregatorRouter is
 
     error AttemptFailed();
 
+    /// @dev Disables initialization on the implementation contract.
     /// @custom:oz-upgrades-unsafe-allow constructor
     constructor() {
         _disableInitializers();
@@ -148,7 +148,7 @@ contract MantleAggregatorRouter is
         if (!availability[0]) revert CandidateUnavailable(0);
 
         (uint256 routerInputBase, uint256 recipientOutputBase) = _recordBaselinesAndPull(p, msg.sender);
-        AttemptOutcome memory outcome = _callAttempt(p, candidates[0], 0, routerInputBase, recipientOutputBase);
+        AttemptOutcome memory outcome = _callAttempt(p, candidates[0], routerInputBase, recipientOutputBase);
         if (!outcome.ok) {
             uint256 failureState = RouteResultCodec.setFailureCode(0, 0, RouteResultCodec.ATTEMPT_FAILED);
             revert AttemptsExhausted(failureState);
@@ -181,8 +181,7 @@ contract MantleAggregatorRouter is
         if (availability[0]) {
             (routerInputBase, recipientOutputBase) = _recordBaselinesAndPull(p, msg.sender);
             inputPulled = true;
-            AttemptOutcome memory primaryOutcome =
-                _callAttempt(p, candidates[0], 0, routerInputBase, recipientOutputBase);
+            AttemptOutcome memory primaryOutcome = _callAttempt(p, candidates[0], routerInputBase, recipientOutputBase);
             if (primaryOutcome.ok) {
                 return
                     _finalize(p, msg.sender, 0, 0, routerInputBase, recipientOutputBase, primaryOutcome.actualAmountOut);
@@ -281,7 +280,7 @@ contract MantleAggregatorRouter is
             revert UnexpectedInputDelta(candidate.adapter, params.amountIn, actual);
         }
 
-        IAdapter(candidate.adapter)
+        try IAdapter(candidate.adapter)
             .exec(
                 candidate.venue,
                 params.tokenIn,
@@ -290,7 +289,11 @@ contract MantleAggregatorRouter is
                 params.minAmountOut,
                 params.deadline,
                 params.recipient
-            );
+            ) {}
+        catch {
+            // Normalize Adapter failures before they cross the proxy and self-call boundaries.
+            revert AttemptFailed();
+        }
 
         uint256 adapterInputAfter = _balanceOrRevert(params.tokenIn, candidate.adapter);
         if (adapterInputAfter != adapterInputBase) {
@@ -321,6 +324,7 @@ contract MantleAggregatorRouter is
         return (RouteResultCodec.executedIndex(routeResult), RouteResultCodec.failureCode(routeResult, candidateIndex));
     }
 
+    /// @dev Attempts ranked Candidates until one settles or the attempt budget is exhausted.
     function _attemptRanked(
         SwapParams memory p,
         Candidate[] memory candidates,
@@ -336,7 +340,7 @@ contract MantleAggregatorRouter is
             uint8 candidateIndex = evaluation.rankedEligible[rank];
             ++attempted;
             AttemptOutcome memory outcome =
-                _callAttempt(p, candidates[candidateIndex], candidateIndex, routerInputBase, recipientOutputBase);
+                _callAttempt(p, candidates[candidateIndex], routerInputBase, recipientOutputBase);
             if (outcome.ok) {
                 return _finalize(
                     p,
@@ -354,23 +358,22 @@ contract MantleAggregatorRouter is
         revert AttemptsExhausted(failureState);
     }
 
+    /// @dev Executes one self-call rollback boundary without copying failure returndata.
     function _callAttempt(
         SwapParams memory p,
         Candidate memory candidate,
-        uint8 candidateIndex,
         uint256 routerInputBase,
         uint256 recipientOutputBase
     ) private returns (AttemptOutcome memory outcome) {
-        bytes memory data = abi.encodeWithSelector(
-            this.executeAttempt.selector, p, candidate, routerInputBase, recipientOutputBase
-        );
-        (bool success, uint256 size, bytes32 word0) = FixedCall.rawCallWord(address(this), data);
-        if (!success) return outcome;
-        if (size != 32) revert InvalidAttemptResult(candidateIndex, size);
-        outcome.ok = true;
-        outcome.actualAmountOut = uint256(word0);
+        try this.executeAttempt(p, candidate, routerInputBase, recipientOutputBase) returns (uint256 actualAmountOut) {
+            outcome.ok = true;
+            outcome.actualAmountOut = actualAmountOut;
+        } catch {
+            // Do not capture revert data; the caller only needs the failed-attempt classification.
+        }
     }
 
+    /// @dev Quotes enabled Candidates and ranks eligible results by output amount and input order.
     function _quoteAndRank(
         SwapParams memory p,
         Candidate[] memory candidates,
@@ -410,6 +413,7 @@ contract MantleAggregatorRouter is
         }
     }
 
+    /// @dev Records settlement baselines and pulls the exact input amount from the payer.
     function _recordBaselinesAndPull(SwapParams memory p, address payer)
         private
         returns (uint256 routerInputBase, uint256 recipientOutputBase)
@@ -426,6 +430,7 @@ contract MantleAggregatorRouter is
         }
     }
 
+    /// @dev Verifies final balances, emits the route result, and returns the settled output.
     function _finalize(
         SwapParams memory p,
         address payer,
@@ -452,6 +457,7 @@ contract MantleAggregatorRouter is
         );
     }
 
+    /// @dev Validates route parameters and Candidate uniqueness before external calls.
     function _validateStructure(SwapParams memory p, Candidate[] memory candidates) private view {
         if (block.timestamp > p.deadline) revert DeadlineExpired(p.deadline, block.timestamp);
         if (p.tokenIn == address(0) || p.tokenOut == address(0)) revert ZeroToken();
@@ -489,6 +495,7 @@ contract MantleAggregatorRouter is
         }
     }
 
+    /// @dev Validates the attempt budget against route and protocol bounds.
     function _validateMaxAttempts(uint8 maxAttempts, uint256 candidateCount) private pure {
         if (
             maxAttempts < 2 || maxAttempts > candidateCount || maxAttempts > HARD_MAX_ATTEMPTS
@@ -496,6 +503,7 @@ contract MantleAggregatorRouter is
         ) revert InvalidMaxAttempts(maxAttempts, candidateCount, HARD_MAX_ATTEMPTS);
     }
 
+    /// @dev Snapshots Adapter availability for one route execution.
     function _cacheAvailability(Candidate[] memory candidates) private view returns (bool[] memory availability) {
         RouterStorage storage $ = _getRouterStorage();
         availability = new bool[](candidates.length);
@@ -504,6 +512,7 @@ contract MantleAggregatorRouter is
         }
     }
 
+    /// @dev Reads an ERC-20 balance and normalizes failures.
     function _balanceOrRevert(address token, address account) private view returns (uint256 balance) {
         (bool ok, uint256 result) = _tryBalanceOf(token, account);
         if (!ok) revert BalanceReadFailed(token, account);
@@ -523,6 +532,7 @@ contract MantleAggregatorRouter is
     /// @dev Restricts UUPS implementation upgrades through the configured AccessManager.
     function _authorizeUpgrade(address) internal override restricted {}
 
+    /// @dev Returns the ERC-7201 Router storage namespace.
     function _getRouterStorage() private pure returns (RouterStorage storage $) {
         assembly ("memory-safe") {
             $.slot := ROUTER_STORAGE_LOCATION
