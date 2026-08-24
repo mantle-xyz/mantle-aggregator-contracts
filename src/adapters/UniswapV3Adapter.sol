@@ -2,17 +2,11 @@
 pragma solidity 0.8.26;
 
 import {BaseAdapter} from "./BaseAdapter.sol";
-import {
-    IUniswapV3Factory,
-    IUniswapV3Pool,
-    IUniswapV3PeripheryImmutableState,
-    IQuoterV2,
-    ISwapRouter
-} from "../interfaces/IUniswapV3.sol";
+import {IUniswapV3Factory, IUniswapV3Pool, IQuoterV2, ISwapRouter} from "../interfaces/IUniswapV3.sol";
 
-/// @title Uniswap V3 swap-source adapter
+/// @title Uniswap V3 Adapter
 /// @notice Quotes and executes exact-input swaps through canonical Uniswap V3 pools.
-/// @dev The factory, QuoterV2, and SwapRouter are immutable and must share the same factory.
+/// @dev One immutable Factory, QuoterV2, and SwapRouter suite serves every canonical Pool Candidate.
 contract UniswapV3Adapter is BaseAdapter {
     /// @notice Canonical Uniswap V3 factory used to validate candidate pools.
     address public immutable V3_FACTORY;
@@ -22,28 +16,19 @@ contract UniswapV3Adapter is BaseAdapter {
     address public immutable SWAP_ROUTER;
 
     error InvalidV3Dependency(address dependency);
-    error V3FactoryMismatch(address dependency, address expectedFactory, address actualFactory);
     error NonCanonicalV3Pool(address venue);
     error V3QuoteFailed(address venue);
 
     /// @notice Deploys an adapter bound to one Router and one canonical V3 deployment.
-    /// @dev Reverts unless QuoterV2 and SwapRouter expose the configured factory through `factory()`.
-    /// @param router_ Router that is allowed to call `exec`.
+    /// @dev Nonzero dependencies are trusted as deployment invariants.
+    /// @param router_ Router allowed to call `exec` and `rescueAsset`.
     /// @param factory_ Canonical Uniswap V3 factory used for pool validation.
     /// @param quoterV2_ QuoterV2 used for execution-time quotes.
     /// @param swapRouter_ SwapRouter used to execute winning swaps.
     constructor(address router_, address factory_, address quoterV2_, address swapRouter_) BaseAdapter(router_) {
-        if (factory_ == address(0) || factory_.code.length == 0) {
-            revert InvalidV3Dependency(factory_);
-        }
-        if (quoterV2_ == address(0) || quoterV2_.code.length == 0) {
-            revert InvalidV3Dependency(quoterV2_);
-        }
-        if (swapRouter_ == address(0) || swapRouter_.code.length == 0) {
-            revert InvalidV3Dependency(swapRouter_);
-        }
-        _validatePeripheryFactory(quoterV2_, factory_);
-        _validatePeripheryFactory(swapRouter_, factory_);
+        if (factory_ == address(0)) revert InvalidV3Dependency(factory_);
+        if (quoterV2_ == address(0)) revert InvalidV3Dependency(quoterV2_);
+        if (swapRouter_ == address(0)) revert InvalidV3Dependency(swapRouter_);
         V3_FACTORY = factory_;
         QUOTER_V2 = quoterV2_;
         SWAP_ROUTER = swapRouter_;
@@ -130,21 +115,6 @@ contract UniswapV3Adapter is BaseAdapter {
 
         if (IUniswapV3Factory(V3_FACTORY).getPool(tokenIn, tokenOut, poolFee) != venue) {
             revert NonCanonicalV3Pool(venue);
-        }
-    }
-
-    /// @dev Validates that a V3 periphery dependency uses the configured canonical factory.
-    /// @param dependency QuoterV2 or SwapRouter deployment to validate.
-    /// @param expectedFactory Factory configured for this adapter.
-    function _validatePeripheryFactory(address dependency, address expectedFactory) private view {
-        address actualFactory;
-        try IUniswapV3PeripheryImmutableState(dependency).factory() returns (address value) {
-            actualFactory = value;
-        } catch {
-            revert InvalidV3Dependency(dependency);
-        }
-        if (actualFactory != expectedFactory) {
-            revert V3FactoryMismatch(dependency, expectedFactory, actualFactory);
         }
     }
 }

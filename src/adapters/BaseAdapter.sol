@@ -27,9 +27,10 @@ abstract contract BaseAdapter is IAdapter, ReentrancyGuardTransient {
     error RescueFailed(address token, address recipient, uint256 amount);
 
     /// @notice Deploys an Adapter bound permanently to one Router Proxy.
+    /// @dev The nonzero Router is trusted as a deployment invariant.
     /// @param router_ Router authorized to execute swaps and rescue stranded assets.
     constructor(address router_) {
-        if (router_ == address(0) || router_.code.length == 0) revert InvalidRouter(router_);
+        if (router_ == address(0)) revert InvalidRouter(router_);
         ROUTER = router_;
     }
 

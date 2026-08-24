@@ -2,51 +2,51 @@
 pragma solidity 0.8.26;
 
 import {BaseAdapter} from "./BaseAdapter.sol";
-import {IMantlePropAmmFactory, IMantlePropAmmPool} from "../interfaces/IPropAMM.sol";
+import {IMantlePropAmmVenue} from "../interfaces/IPropAMM.sol";
 
-/// @title Mantle Prop AMM swap-source Adapter
-/// @notice Quotes and executes exact-input swaps through the Factory's current Active Pool.
-/// @dev The Factory is immutable; every quote and execution revalidates the venue against it.
+/// @title Mantle Prop AMM Venue Adapter
+/// @notice Quotes and executes exact-input swaps through one immutable Prop AMM Venue.
+/// @dev The Venue resolves the current Active Pool for every quote and swap.
 contract PropAMMAdapter is BaseAdapter {
-    /// @notice Canonical Mantle Prop AMM Factory used to validate candidate pools.
-    address public immutable FACTORY;
+    /// @notice Canonical Mantle Prop AMM Venue used for quotes and swaps.
+    address public immutable PROP_VENUE;
 
-    error InvalidFactory(address factory);
-    error NonCanonicalPropPool(address venue);
+    error InvalidPropVenue(address venue);
+    error NonCanonicalPropVenue(address venue);
     error PropQuoteFailed(address venue);
 
-    /// @notice Deploys an Adapter bound to one Router and one canonical Prop AMM Factory.
-    /// @param router_ Router that is allowed to call `exec` and `rescueAsset`.
-    /// @param factory_ Canonical Factory used for pool discovery and identity validation.
-    constructor(address router_, address factory_) BaseAdapter(router_) {
-        if (factory_ == address(0) || factory_.code.length == 0) revert InvalidFactory(factory_);
-        FACTORY = factory_;
+    /// @notice Deploys an Adapter bound to one Router and one canonical Prop AMM Venue.
+    /// @dev The nonzero Venue is trusted as a deployment invariant.
+    /// @param router_ Router allowed to call `exec` and `rescueAsset`.
+    /// @param propVenue_ Canonical Venue used for Active Pool discovery and execution.
+    constructor(address router_, address propVenue_) BaseAdapter(router_) {
+        if (propVenue_ == address(0)) revert InvalidPropVenue(propVenue_);
+        PROP_VENUE = propVenue_;
     }
 
-    /// @notice Quotes an exact-input swap against the current canonical Active Pool.
-    /// @param venue Candidate Prop AMM Pool.
-    /// @param tokenIn Token supplied to the Pool.
-    /// @param tokenOut Token expected from the Pool.
+    /// @notice Quotes an exact-input swap through the configured Prop AMM Venue.
+    /// @param venue Candidate Venue, which must equal `PROP_VENUE`.
+    /// @param tokenIn Token supplied to the Venue.
+    /// @param tokenOut Token expected from the Venue.
     /// @param amountIn Exact input amount to quote.
-    /// @return amountOut Expected output reported by the Pool.
+    /// @return amountOut Expected output reported by the Venue.
     function quote(address venue, address tokenIn, address tokenOut, uint256 amountIn)
         external
         nonReentrant
         returns (uint256 amountOut)
     {
-        _validateCanonicalVenue(venue, tokenIn, tokenOut);
-        try IMantlePropAmmPool(venue)
-            .quoteExactInput(tokenIn, amountIn) returns (uint256 quotedAmount, uint32, bytes32) {
+        _validateVenue(venue);
+        try IMantlePropAmmVenue(PROP_VENUE).quote(tokenIn, tokenOut, amountIn) returns (uint256 quotedAmount) {
             return quotedAmount;
         } catch {
             revert PropQuoteFailed(venue);
         }
     }
 
-    /// @notice Executes an exact-input swap against the current canonical Active Pool.
+    /// @notice Executes an exact-input swap through the configured Prop AMM Venue.
     /// @dev Only the immutable Router may call this function; approval is exact and cleared after success.
-    /// @param venue Candidate Prop AMM Pool.
-    /// @param tokenIn Token supplied to the Pool.
+    /// @param venue Candidate Venue, which must equal `PROP_VENUE`.
+    /// @param tokenIn Token supplied to the Venue.
     /// @param tokenOut Token sent to the recipient.
     /// @param amountIn Exact input amount to swap.
     /// @param minAmountOut Minimum acceptable output amount.
@@ -61,24 +61,19 @@ contract PropAMMAdapter is BaseAdapter {
         uint256 deadline,
         address recipient
     ) external onlyRouter nonReentrant {
-        _validateCanonicalVenue(venue, tokenIn, tokenOut);
-        _setExactApproval(tokenIn, venue, amountIn);
-        try IMantlePropAmmPool(venue)
-            .swapExactInput(tokenIn, amountIn, minAmountOut, deadline, recipient) returns (uint256) {}
+        _validateVenue(venue);
+        _setExactApproval(tokenIn, PROP_VENUE, amountIn);
+        try IMantlePropAmmVenue(PROP_VENUE)
+            .swap(tokenIn, tokenOut, amountIn, minAmountOut, recipient, deadline) returns (uint256) {}
         catch {
             revert AdapterExecutionFailed();
         }
-        _clearApproval(tokenIn, venue);
+        _clearApproval(tokenIn, PROP_VENUE);
     }
 
-    /// @dev Resolves the canonical Active Pool for the unordered token pair and matches it to `venue`.
-    /// @param venue Candidate Prop AMM Pool.
-    /// @param tokenIn Requested input token.
-    /// @param tokenOut Requested output token.
-    function _validateCanonicalVenue(address venue, address tokenIn, address tokenOut) internal view {
-        if (venue == address(0) || venue.code.length == 0) revert NonCanonicalPropPool(venue);
-
-        (address activePool,) = IMantlePropAmmFactory(FACTORY).resolveActivePool(tokenIn, tokenOut);
-        if (activePool != venue) revert NonCanonicalPropPool(venue);
+    /// @dev Reverts unless the Candidate uses the immutable Prop AMM Venue.
+    /// @param venue Candidate Venue to validate.
+    function _validateVenue(address venue) private view {
+        if (venue != PROP_VENUE) revert NonCanonicalPropVenue(venue);
     }
 }

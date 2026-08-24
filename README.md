@@ -20,7 +20,7 @@ Uniswap V3 single-tick, cross-tick, and fallback benchmarks before deployment.
 
 - `src/MantleAggregatorRouter.sol`: protocol-agnostic UUPS Router with four typed execution entrypoints,
   bounded execution-time ranking, isolated attempts, and classified fallback.
-- `src/adapters/PropAMMAdapter.sol`: canonical/current-Active Prop pool adapter.
+- `src/adapters/PropAMMAdapter.sol`: stable Mantle Prop AMM Venue adapter.
 - `src/adapters/UniswapV3Adapter.sol`: canonical V3 pool + QuoterV2 +
   SwapRouter adapter.
 - `src/RouterAccessManager.sol`: selector-level role and delay authority.
@@ -50,7 +50,7 @@ UPGRADER
 CONFIG
 GUARDIAN
 RESUMER
-PROP_FACTORY
+PROP_VENUE
 V3_FACTORY
 V3_QUOTER_V2
 V3_SWAP_ROUTER
@@ -71,24 +71,38 @@ benchmarks. The script writes `deployments/<chainId>-<routerProxy>.json`.
 testing. Production should use the upstream five-day value (`432000`) or a
 separately reviewed production manager.
 
-## Prop factory integration gate
+## Prop Venue integration gate
 
-The Prop adapter expects the canonical Factory to expose this discovery call:
+The Prop adapter expects the configured Venue to expose these stable entrypoints:
 
 ```solidity
-resolveActivePool(address tokenA, address tokenB)
-    returns (address pool, bytes32 pairId)
+quote(address tokenIn, address tokenOut, uint256 amountIn)
+    returns (uint256 amountOut)
+
+swap(
+    address tokenIn,
+    address tokenOut,
+    uint256 amountIn,
+    uint256 minAmountOut,
+    address recipient,
+    uint256 deadline
+) returns (uint256 amountOut)
+
+factory() returns (address factoryAddress)
 ```
 
-Every quote and execution resolves the unordered token pair again and requires
-the returned Active Pool to equal the candidate venue. Before deployment,
-compare the generated selector and return encoding against the actual canonical
-Factory artifact. If they differ, update the typed interface, adapter
-validation, mocks, and deployment test together. Do not replace canonical
-Factory discovery with a Router-managed venue allowlist.
+Every Prop Candidate uses the immutable `PROP_VENUE` as its venue. The Adapter
+approves that Venue for the exact input amount, while the Venue resolves and
+validates the current Active Pool. Before broadcasting, the deployment script
+validates the Venue code and its immutable Factory getter. The Adapter trusts
+the configured Venue and does not call the Factory or a Pool in its quote or
+execution path. Compare the selectors and parameter order against the canonical
+Venue artifact. If they differ, update the typed interface, Adapter, mocks, and
+deployment test together.
 
-`UniswapV3Adapter` reads the canonical V3 periphery `factory()` getter during
-construction and rejects `V3_QUOTER_V2` or `V3_SWAP_ROUTER` when either one is
-bound to a different `V3_FACTORY`. A fork whose periphery contracts do not
-provide this getter requires a dedicated adapter rather than bypassing the
-constructor check.
+One `UniswapV3Adapter` represents one immutable `V3_FACTORY`, `V3_QUOTER_V2`,
+and `V3_SWAP_ROUTER` deployment suite. Before broadcasting, the deployment
+script validates their code and requires both periphery contracts to expose the
+configured Factory through `factory()`. The Adapter trusts those immutable
+dependencies. During every quote and execution, it still requires the Candidate
+Pool to equal `V3_FACTORY.getPool(tokenIn, tokenOut, poolFee)`.

@@ -8,6 +8,8 @@ import {MantleAggregatorRouter} from "../src/MantleAggregatorRouter.sol";
 import {RouterAccessManager} from "../src/RouterAccessManager.sol";
 import {PropAMMAdapter} from "../src/adapters/PropAMMAdapter.sol";
 import {UniswapV3Adapter} from "../src/adapters/UniswapV3Adapter.sol";
+import {IMantlePropAmmVenue} from "../src/interfaces/IPropAMM.sol";
+import {IUniswapV3PeripheryImmutableState} from "../src/interfaces/IUniswapV3.sol";
 
 contract Deploy is Script {
     uint32 private constant UPGRADER_DELAY = 1 hours;
@@ -25,7 +27,7 @@ contract Deploy is Script {
     }
 
     struct ProtocolDependencies {
-        address propFactory;
+        address propVenue;
         address v3Factory;
         address quoterV2;
         address swapRouter;
@@ -45,6 +47,8 @@ contract Deploy is Script {
         Accounts memory accounts = _accounts();
         _validateAccounts(accounts);
         ProtocolDependencies memory dependencies = _dependencies();
+        address propFactory = _validatePropVenue(dependencies.propVenue);
+        _validateV3Dependencies(dependencies.v3Factory, dependencies.quoterV2, dependencies.swapRouter);
         uint32 minimumSetback = _minimumSetback();
 
         vm.startBroadcast(deployerKey);
@@ -56,7 +60,7 @@ contract Deploy is Script {
             abi.encodeCall(MantleAggregatorRouter.initialize, (address(deployment.manager)))
         );
         deployment.router = MantleAggregatorRouter(address(proxy));
-        deployment.propAdapter = new PropAMMAdapter(address(deployment.router), dependencies.propFactory);
+        deployment.propAdapter = new PropAMMAdapter(address(deployment.router), dependencies.propVenue);
         deployment.v3Adapter = new UniswapV3Adapter(
             address(deployment.router), dependencies.v3Factory, dependencies.quoterV2, dependencies.swapRouter
         );
@@ -75,7 +79,7 @@ contract Deploy is Script {
         vm.stopBroadcast();
 
         _verify(deployment, dependencies, accounts);
-        _writeManifest(deployment, dependencies, accounts, minimumSetback);
+        _writeManifest(deployment, dependencies, propFactory, accounts, minimumSetback);
     }
 
     function _configureRoles(RouterAccessManager manager, MantleAggregatorRouter router, Accounts memory accounts)
@@ -118,8 +122,11 @@ contract Deploy is Script {
         require(deployment.router.adapterEnabled(address(deployment.propAdapter)), "PROP_DISABLED");
         require(deployment.router.adapterEnabled(address(deployment.v3Adapter)), "V3_DISABLED");
         require(deployment.propAdapter.ROUTER() == address(deployment.router), "PROP_ROUTER");
-        require(deployment.propAdapter.FACTORY() == dependencies.propFactory, "PROP_FACTORY");
+        require(deployment.propAdapter.PROP_VENUE() == dependencies.propVenue, "PROP_VENUE");
         require(deployment.v3Adapter.ROUTER() == address(deployment.router), "V3_ROUTER");
+        require(deployment.v3Adapter.V3_FACTORY() == dependencies.v3Factory, "V3_FACTORY");
+        require(deployment.v3Adapter.QUOTER_V2() == dependencies.quoterV2, "V3_QUOTER_V2");
+        require(deployment.v3Adapter.SWAP_ROUTER() == dependencies.swapRouter, "V3_SWAP_ROUTER");
 
         require(
             deployment.manager
@@ -146,6 +153,7 @@ contract Deploy is Script {
     function _writeManifest(
         Deployment memory deployment,
         ProtocolDependencies memory dependencies,
+        address propFactory,
         Accounts memory accounts,
         uint32 minimumSetback
     ) private {
@@ -169,7 +177,8 @@ contract Deploy is Script {
         vm.serializeAddress(objectKey, "routerProxy", address(deployment.router));
         vm.serializeAddress(objectKey, "propAdapter", address(deployment.propAdapter));
         vm.serializeAddress(objectKey, "v3Adapter", address(deployment.v3Adapter));
-        vm.serializeAddress(objectKey, "propFactory", dependencies.propFactory);
+        vm.serializeAddress(objectKey, "propVenue", dependencies.propVenue);
+        vm.serializeAddress(objectKey, "propFactory", propFactory);
         vm.serializeAddress(objectKey, "v3Factory", dependencies.v3Factory);
         vm.serializeAddress(objectKey, "quoterV2", dependencies.quoterV2);
         vm.serializeAddress(objectKey, "swapRouter", dependencies.swapRouter);
@@ -197,11 +206,43 @@ contract Deploy is Script {
 
     function _dependencies() private view returns (ProtocolDependencies memory) {
         return ProtocolDependencies({
-            propFactory: vm.envAddress("PROP_FACTORY"),
+            propVenue: vm.envAddress("PROP_VENUE"),
             v3Factory: vm.envAddress("V3_FACTORY"),
             quoterV2: vm.envAddress("V3_QUOTER_V2"),
             swapRouter: vm.envAddress("V3_SWAP_ROUTER")
         });
+    }
+
+    /// @dev Validates the configured Prop Venue and returns its immutable Factory.
+    function _validatePropVenue(address propVenue) internal view returns (address factoryAddress) {
+        require(propVenue != address(0) && propVenue.code.length != 0, "PROP_VENUE");
+        try IMantlePropAmmVenue(propVenue).factory() returns (address value) {
+            factoryAddress = value;
+        } catch {
+            revert("PROP_VENUE_FACTORY");
+        }
+        require(factoryAddress != address(0) && factoryAddress.code.length != 0, "PROP_FACTORY");
+    }
+
+    /// @dev Validates one V3 Factory, QuoterV2, and SwapRouter deployment suite.
+    function _validateV3Dependencies(address v3Factory, address quoterV2, address swapRouter) internal view {
+        require(v3Factory != address(0) && v3Factory.code.length != 0, "V3_FACTORY");
+        require(quoterV2 != address(0) && quoterV2.code.length != 0, "V3_QUOTER_V2");
+        require(swapRouter != address(0) && swapRouter.code.length != 0, "V3_SWAP_ROUTER");
+        _validateV3PeripheryFactory(quoterV2, v3Factory, "V3_QUOTER_FACTORY");
+        _validateV3PeripheryFactory(swapRouter, v3Factory, "V3_ROUTER_FACTORY");
+    }
+
+    /// @dev Validates the Factory exposed by one V3 periphery dependency.
+    function _validateV3PeripheryFactory(address dependency, address expectedFactory, string memory reason)
+        private
+        view
+    {
+        try IUniswapV3PeripheryImmutableState(dependency).factory() returns (address actualFactory) {
+            require(actualFactory == expectedFactory, reason);
+        } catch {
+            revert(reason);
+        }
     }
 
     function _validateAccounts(Accounts memory accounts) private pure {

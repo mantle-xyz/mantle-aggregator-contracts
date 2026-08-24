@@ -1,43 +1,21 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.26;
 
-import {IMantlePropAmmFactory, IMantlePropAmmPool} from "../../src/interfaces/IPropAMM.sol";
+import {IMantlePropAmmVenue} from "../../src/interfaces/IPropAMM.sol";
 import {IUniswapV3Factory, IUniswapV3Pool, IQuoterV2, ISwapRouter} from "../../src/interfaces/IUniswapV3.sol";
 import {MockERC20} from "./MockERC20.sol";
 
 contract RouterStub {}
 
-contract MockPropFactory is IMantlePropAmmFactory {
-    mapping(bytes32 marketId => bytes32 pairId) private _pairByMarket;
-    mapping(bytes32 pairId => address pool) private _activePool;
+contract MockPropFactory {}
 
-    function register(address pool, bytes32 pairId, uint64, bool makeActive) external {
-        IMantlePropAmmPool propPool = IMantlePropAmmPool(pool);
-        _pairByMarket[_marketId(propPool.baseToken(), propPool.quoteToken())] = pairId;
-        if (makeActive) _activePool[pairId] = pool;
-    }
-
-    function setActive(bytes32 pairId, address pool) external {
-        _activePool[pairId] = pool;
-    }
-
-    function resolveActivePool(address tokenA, address tokenB) external view returns (address pool, bytes32 pairId) {
-        pairId = _pairByMarket[_marketId(tokenA, tokenB)];
-        pool = _activePool[pairId];
-    }
-
-    function _marketId(address tokenA, address tokenB) private view returns (bytes32) {
-        (address token0, address token1) = tokenA < tokenB ? (tokenA, tokenB) : (tokenB, tokenA);
-        return keccak256(abi.encode(block.chainid, token0, token1));
-    }
-}
-
-contract MockPropPool is IMantlePropAmmPool {
-    bytes32 public immutable override pairId;
-    address public immutable override baseToken;
-    address public immutable override quoteToken;
+contract MockPropPool {
+    bytes32 public immutable pairId;
+    address public immutable baseToken;
+    address public immutable quoteToken;
     uint256 public amountOut;
     bool public shouldRevert;
+    address public lastPayer;
 
     constructor(bytes32 pairId_, address baseToken_, address quoteToken_) {
         pairId = pairId_;
@@ -66,10 +44,62 @@ contract MockPropPool is IMantlePropAmmPool {
         require(!shouldRevert, "PROP_SWAP");
         require(block.timestamp <= deadline, "DEADLINE");
         require(amountOut >= minAmountOut, "MIN_OUT");
+        lastPayer = msg.sender;
         require(MockERC20(tokenIn).transferFrom(msg.sender, address(0xdead), amountIn), "PULL");
         address tokenOut = tokenIn == baseToken ? quoteToken : baseToken;
         MockERC20(tokenOut).mint(recipient, amountOut);
         return amountOut;
+    }
+}
+
+contract MockPropVenue is IMantlePropAmmVenue {
+    address public immutable override factory;
+    address public activePool;
+    address public lastCaller;
+
+    constructor(address factory_) {
+        factory = factory_;
+    }
+
+    function setActivePool(address pool) external {
+        activePool = pool;
+    }
+
+    function quote(address tokenIn, address tokenOut, uint256 amountIn) external view returns (uint256 amountOut) {
+        MockPropPool pool = _validatedPool(tokenIn, tokenOut);
+        (amountOut,,) = pool.quoteExactInput(tokenIn, amountIn);
+    }
+
+    function swap(
+        address tokenIn,
+        address tokenOut,
+        uint256 amountIn,
+        uint256 minAmountOut,
+        address recipient,
+        uint256 deadline
+    ) external returns (uint256 amountOut) {
+        MockPropPool pool = _validatedPool(tokenIn, tokenOut);
+        MockERC20 inputToken = MockERC20(tokenIn);
+        uint256 balanceBefore = inputToken.balanceOf(address(this));
+
+        require(inputToken.transferFrom(msg.sender, address(this), amountIn), "VENUE_PULL");
+        require(inputToken.balanceOf(address(this)) - balanceBefore == amountIn, "VENUE_INPUT");
+        require(inputToken.approve(address(pool), amountIn), "POOL_APPROVE");
+
+        amountOut = pool.swapExactInput(tokenIn, amountIn, minAmountOut, deadline, recipient);
+
+        require(inputToken.approve(address(pool), 0), "POOL_CLEAR");
+        require(inputToken.allowance(address(this), address(pool)) == 0, "POOL_ALLOWANCE");
+        require(inputToken.balanceOf(address(this)) == balanceBefore, "VENUE_BALANCE");
+        lastCaller = msg.sender;
+    }
+
+    function _validatedPool(address tokenIn, address tokenOut) private view returns (MockPropPool pool) {
+        require(activePool != address(0), "NO_POOL");
+        pool = MockPropPool(activePool);
+        bool forward = tokenIn == pool.baseToken() && tokenOut == pool.quoteToken();
+        bool reverse = tokenIn == pool.quoteToken() && tokenOut == pool.baseToken();
+        require(forward || reverse, "PAIR");
     }
 }
 
