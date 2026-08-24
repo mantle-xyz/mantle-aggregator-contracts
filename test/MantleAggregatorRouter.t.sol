@@ -510,15 +510,26 @@ contract MantleAggregatorRouterTest is Test {
         router.setAdapterEnabled(address(adapter0), false);
     }
 
-    function test_uupsUpgradeKeepsProxyAndUserAllowance() external {
+    function test_uupsUpgradeKeepsNamespacedStorageAndUserAllowance() external {
         address proxyBefore = address(router);
         uint256 allowanceBefore = tokenIn.allowance(user, address(router));
+        router.setAdapterEnabled(address(adapter1), false);
         MantleAggregatorRouterV2 newImplementation = new MantleAggregatorRouterV2();
         router.upgradeToAndCall(address(newImplementation), "");
 
         assertEq(MantleAggregatorRouterV2(address(router)).version(), 2);
+        assertTrue(router.adapterEnabled(address(adapter0)));
+        assertFalse(router.adapterEnabled(address(adapter1)));
         assertEq(tokenIn.allowance(user, address(router)), allowanceBefore);
         assertEq(address(router), proxyBefore);
+    }
+
+    function test_routerStorageUsesAggregatorRouterNamespace() external view {
+        bytes32 namespace =
+            keccak256(abi.encode(uint256(keccak256("mantle.storage.AggregatorRouter")) - 1)) & ~bytes32(uint256(0xff));
+        bytes32 adapterSlot = keccak256(abi.encode(address(adapter0), namespace));
+
+        assertEq(uint256(vm.load(address(router), adapterSlot)), 1);
     }
 
     function test_pausedRouterStillAllowsConfigAndExplicitRescue() external {

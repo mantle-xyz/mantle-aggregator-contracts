@@ -30,8 +30,7 @@ contract MantleAggregatorRouter is
     uint8 public constant HARD_MAX_CANDIDATES = 8;
     uint8 public constant HARD_MAX_ATTEMPTS = 4;
 
-    /// @dev The namespace is retained across contract renames to preserve upgrade-compatible storage.
-    /// @custom:storage-location erc7201:mantle.storage.PropAMMRouter
+    /// @custom:storage-location erc7201:mantle.storage.AggregatorRouter
     struct RouterStorage {
         mapping(address adapter => bool enabled) adapterEnabled;
     }
@@ -47,8 +46,9 @@ contract MantleAggregatorRouter is
         uint256 actualAmountOut;
     }
 
+    /// @dev ERC-7201 slot derived from `mantle.storage.AggregatorRouter`.
     bytes32 private constant ROUTER_STORAGE_LOCATION =
-        0x6248d6651512e0c851ac0e5c2216200a0f8ae52bf8947a44168d894ef4774f00;
+        0xbc0696282caf46275bbbb189a0167195a1c98935dfc256613f9403f5c1069000;
 
     error AttemptFailed();
 
