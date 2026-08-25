@@ -30,7 +30,14 @@ struct SwapParams {
 /// @title Mantle Aggregator Router interface
 /// @notice Exposes direct, best-of, and bounded-fallback exact-input routes.
 interface IMantleAggregatorRouter {
-    event CandidatesEvaluated(bytes32 indexed routingId, uint256[] quotes, uint8 selectedIndex);
+    /// @notice Reports execution-time quote results and the initially selected eligible Candidate.
+    /// @dev Decode the selected index as `uint8(evaluationResult)`.
+    /// Decode Candidate `i` as `uint8((evaluationResult >> (8 + i * 2)) & 3)`.
+    /// Codes are 0 not evaluated, 1 Adapter disabled, 2 quote call failed, and 3 quote returned.
+    /// @param routingId Off-chain correlation identifier supplied in the route parameters.
+    /// @param quotes Quote value by calldata Candidate index; use `evaluationResult` when an entry is zero.
+    /// @param evaluationResult Selected index in the low byte, followed by one two-bit code per Candidate.
+    event CandidatesEvaluated(bytes32 indexed routingId, uint256[] quotes, uint256 evaluationResult);
 
     event RouteExecuted(
         bytes32 indexed routingId,

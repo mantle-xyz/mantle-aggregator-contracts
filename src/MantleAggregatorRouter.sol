@@ -13,6 +13,7 @@ import {Address} from "@openzeppelin/contracts/utils/Address.sol";
 
 import {IAdapter} from "./interfaces/IAdapter.sol";
 import {IMantleAggregatorRouter, Candidate, SwapParams} from "./interfaces/IMantleAggregatorRouter.sol";
+import {EvaluationResultCodec} from "./libraries/EvaluationResultCodec.sol";
 import {RouteResultCodec} from "./libraries/RouteResultCodec.sol";
 
 /// @title Mantle Aggregator Router
@@ -37,6 +38,7 @@ contract MantleAggregatorRouter is
 
     struct Evaluation {
         uint256[] quotes;
+        uint256 evaluationState;
         uint8[] rankedEligible;
         uint8 eligibleCount;
     }
@@ -194,7 +196,11 @@ contract MantleAggregatorRouter is
             if (inputPulled) revert AttemptsExhausted(failureState);
             revert NoEligibleCandidate();
         }
-        emit CandidatesEvaluated(p.routingId, evaluation.quotes, evaluation.rankedEligible[0]);
+        emit CandidatesEvaluated(
+            p.routingId,
+            evaluation.quotes,
+            EvaluationResultCodec.encode(evaluation.rankedEligible[0], evaluation.evaluationState)
+        );
 
         if (!inputPulled) {
             (routerInputBase, recipientOutputBase) = _recordBaselinesAndPull(p, msg.sender);
@@ -220,7 +226,11 @@ contract MantleAggregatorRouter is
         if (evaluation.eligibleCount == 0) {
             revert NoEligibleCandidate();
         }
-        emit CandidatesEvaluated(p.routingId, evaluation.quotes, evaluation.rankedEligible[0]);
+        emit CandidatesEvaluated(
+            p.routingId,
+            evaluation.quotes,
+            EvaluationResultCodec.encode(evaluation.rankedEligible[0], evaluation.evaluationState)
+        );
 
         (uint256 routerInputBase, uint256 recipientOutputBase) = _recordBaselinesAndPull(p, msg.sender);
         return _attemptRanked(p, candidateList, evaluation, 1, msg.sender, routerInputBase, recipientOutputBase, 0);
@@ -243,7 +253,11 @@ contract MantleAggregatorRouter is
         if (evaluation.eligibleCount == 0) {
             revert NoEligibleCandidate();
         }
-        emit CandidatesEvaluated(p.routingId, evaluation.quotes, evaluation.rankedEligible[0]);
+        emit CandidatesEvaluated(
+            p.routingId,
+            evaluation.quotes,
+            EvaluationResultCodec.encode(evaluation.rankedEligible[0], evaluation.evaluationState)
+        );
 
         (uint256 routerInputBase, uint256 recipientOutputBase) = _recordBaselinesAndPull(p, msg.sender);
         return
@@ -373,7 +387,7 @@ contract MantleAggregatorRouter is
         }
     }
 
-    /// @dev Quotes enabled Candidates and ranks eligible results by output amount and input order.
+    /// @dev Records quote outcomes and ranks eligible results by output amount and input order.
     function _quoteAndRank(
         SwapParams memory p,
         Candidate[] memory candidates,
@@ -383,21 +397,34 @@ contract MantleAggregatorRouter is
         evaluation.quotes = new uint256[](candidates.length);
         evaluation.rankedEligible = new uint8[](candidates.length);
 
-        for (uint256 i = startIndex; i < candidates.length; ++i) {
-            if (!availability[i]) continue;
+        for (uint256 i = 0; i < candidates.length; ++i) {
+            // candidates.length is bounded by HARD_MAX_CANDIDATES (8).
+            // forge-lint: disable-next-line(unsafe-typecast)
+            uint8 candidateIndex = uint8(i);
+            if (!availability[i]) {
+                evaluation.evaluationState = EvaluationResultCodec.setCode(
+                    evaluation.evaluationState, candidateIndex, EvaluationResultCodec.ADAPTER_DISABLED
+                );
+                continue;
+            }
+            if (i < startIndex) continue;
+
             uint256 quotedAmount;
             try IAdapter(candidates[i].adapter)
                 .quote(candidates[i].venue, p.tokenIn, p.tokenOut, p.amountIn) returns (uint256 amountOut) {
                 quotedAmount = amountOut;
             } catch {
+                evaluation.evaluationState = EvaluationResultCodec.setCode(
+                    evaluation.evaluationState, candidateIndex, EvaluationResultCodec.QUOTE_CALL_FAILED
+                );
                 continue;
             }
             evaluation.quotes[i] = quotedAmount;
+            evaluation.evaluationState = EvaluationResultCodec.setCode(
+                evaluation.evaluationState, candidateIndex, EvaluationResultCodec.QUOTE_RETURNED
+            );
             if (quotedAmount < p.minAmountOut) continue;
 
-            // candidates.length is bounded by HARD_MAX_CANDIDATES (8).
-            // forge-lint: disable-next-line(unsafe-typecast)
-            uint8 candidateIndex = uint8(i);
             uint8 position = evaluation.eligibleCount;
             while (position > 0) {
                 uint8 previousIndex = evaluation.rankedEligible[position - 1];

@@ -89,7 +89,9 @@ contract MantleAggregatorRouterTest is Test {
 
         Candidate[] memory candidates = _threeCandidates();
         vm.expectEmit(true, true, true, true, address(router));
-        emit IMantleAggregatorRouter.CandidatesEvaluated(bytes32("best"), _array3(100 ether, 130 ether, 120 ether), 1);
+        emit IMantleAggregatorRouter.CandidatesEvaluated(
+            bytes32("best"), _array3(100 ether, 130 ether, 120 ether), 0x3f01
+        );
         vm.expectEmit(true, true, true, true, address(router));
         emit IMantleAggregatorRouter.RouteExecuted(
             bytes32("best"), user, recipient, address(tokenIn), address(tokenOut), AMOUNT_IN, 130 ether, 1
@@ -167,10 +169,43 @@ contract MantleAggregatorRouterTest is Test {
         candidates[0] = _candidate(0);
         candidates[1] = _candidate(1);
 
+        vm.expectEmit(true, true, true, true, address(router));
+        emit IMantleAggregatorRouter.CandidatesEvaluated(bytes32("disabled"), _array2(0, 110 ether), 0x0d01);
         vm.prank(user);
         uint256 amountOut = router.swapBestOf(_params(bytes32("disabled")), candidates);
         assertEq(amountOut, 110 ether);
         assertEq(adapter0.quoteCount(), 0);
+    }
+
+    function test_candidatesEvaluatedDistinguishesDisabledFailedAndReturnedQuotes() external {
+        router.setAdapterEnabled(address(adapter0), false);
+        adapter0.configure(200 ether, 0, MockAdapter.QuoteMode.Success, MockAdapter.ExecMode.Success);
+        adapter1.configure(200 ether, 0, MockAdapter.QuoteMode.Revert, MockAdapter.ExecMode.Success);
+        adapter2.configure(120 ether, 120 ether, MockAdapter.QuoteMode.Success, MockAdapter.ExecMode.Success);
+
+        vm.expectEmit(true, true, true, true, address(router));
+        emit IMantleAggregatorRouter.CandidatesEvaluated(
+            bytes32("evaluation-outcomes"), _array3(0, 0, 120 ether), 0x3902
+        );
+        vm.prank(user);
+        uint256 amountOut = router.swapBestOf(_params(bytes32("evaluation-outcomes")), _threeCandidates());
+
+        assertEq(amountOut, 120 ether);
+    }
+
+    function test_candidatesEvaluatedPreservesZeroAndBelowMinimumQuotes() external {
+        adapter0.configure(0, 0, MockAdapter.QuoteMode.Success, MockAdapter.ExecMode.Success);
+        adapter1.configure(80 ether, 0, MockAdapter.QuoteMode.Success, MockAdapter.ExecMode.Success);
+        adapter2.configure(120 ether, 120 ether, MockAdapter.QuoteMode.Success, MockAdapter.ExecMode.Success);
+
+        vm.expectEmit(true, true, true, true, address(router));
+        emit IMantleAggregatorRouter.CandidatesEvaluated(
+            bytes32("returned-quotes"), _array3(0, 80 ether, 120 ether), 0x3f02
+        );
+        vm.prank(user);
+        uint256 amountOut = router.swapBestOf(_params(bytes32("returned-quotes")), _threeCandidates());
+
+        assertEq(amountOut, 120 ether);
     }
 
     function test_rankedFallback_rollsBackExecRevertAndUsesNextCandidate() external {
@@ -181,6 +216,8 @@ contract MantleAggregatorRouterTest is Test {
         candidates[1] = _candidate(1);
 
         uint256 expectedRouteResult = uint256(1) | (uint256(1) << 8);
+        vm.expectEmit(true, true, true, true, address(router));
+        emit IMantleAggregatorRouter.CandidatesEvaluated(bytes32("fallback"), _array2(130 ether, 120 ether), 0x0f00);
         vm.expectEmit(true, true, true, true, address(router));
         emit IMantleAggregatorRouter.RouteExecuted(
             bytes32("fallback"),
@@ -267,6 +304,8 @@ contract MantleAggregatorRouterTest is Test {
         fallbacks[0] = _candidate(1);
         fallbacks[1] = _candidate(2);
 
+        vm.expectEmit(true, true, true, true, address(router));
+        emit IMantleAggregatorRouter.CandidatesEvaluated(bytes32("lazy-fail"), _array3(0, 100 ether, 120 ether), 0x3c02);
         vm.prank(user);
         uint256 amountOut =
             router.swapViaCandidateWithFallback(_params(bytes32("lazy-fail")), _candidate(0), fallbacks, 2);
@@ -282,6 +321,8 @@ contract MantleAggregatorRouterTest is Test {
         fallbacks[0] = _candidate(1);
 
         uint256 expectedRouteResult = 1;
+        vm.expectEmit(true, true, true, true, address(router));
+        emit IMantleAggregatorRouter.CandidatesEvaluated(bytes32("lazy-disabled"), _array2(0, 110 ether), 0x0d01);
         vm.expectEmit(true, true, true, true, address(router));
         emit IMantleAggregatorRouter.RouteExecuted(
             bytes32("lazy-disabled"),
@@ -612,5 +653,11 @@ contract MantleAggregatorRouterTest is Test {
         values[0] = a;
         values[1] = b;
         values[2] = c;
+    }
+
+    function _array2(uint256 a, uint256 b) private pure returns (uint256[] memory values) {
+        values = new uint256[](2);
+        values[0] = a;
+        values[1] = b;
     }
 }
