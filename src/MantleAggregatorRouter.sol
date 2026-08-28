@@ -48,6 +48,14 @@ contract MantleAggregatorRouter is
         uint256 actualAmountOut;
     }
 
+    /// @dev Settlement baselines snapshotted before the payer input is pulled.
+    /// Treated as read-only after construction: it is passed by memory reference,
+    /// so a write by any callee would silently propagate back to the caller.
+    struct Baselines {
+        uint256 routerInput;
+        uint256 recipientOutput;
+    }
+
     /// @dev ERC-7201 slot derived from `mantle.storage.AggregatorRouter`.
     bytes32 private constant ROUTER_STORAGE_LOCATION =
         0xbc0696282caf46275bbbb189a0167195a1c98935dfc256613f9403f5c1069000;
@@ -149,13 +157,13 @@ contract MantleAggregatorRouter is
         bool[] memory availability = _cacheAvailability(candidates);
         if (!availability[0]) revert CandidateUnavailable(0);
 
-        (uint256 routerInputBase, uint256 recipientOutputBase) = _recordBaselinesAndPull(p, msg.sender);
-        AttemptOutcome memory outcome = _callAttempt(p, candidates[0], routerInputBase, recipientOutputBase);
+        Baselines memory baselines = _recordBaselinesAndPull(p);
+        AttemptOutcome memory outcome = _callAttempt(p, candidates[0], baselines);
         if (!outcome.ok) {
             uint256 failureState = RouteResultCodec.setFailureCode(0, 0, RouteResultCodec.ATTEMPT_FAILED);
             revert AttemptsExhausted(failureState);
         }
-        return _finalize(p, msg.sender, 0, 0, routerInputBase, recipientOutputBase, outcome.actualAmountOut);
+        return _finalize(p, baselines, 0, 0, outcome.actualAmountOut);
     }
 
     /// @inheritdoc IMantleAggregatorRouter
@@ -175,18 +183,16 @@ contract MantleAggregatorRouter is
         _validateMaxAttempts(maxAttempts, candidates.length);
         bool[] memory availability = _cacheAvailability(candidates);
 
-        uint256 routerInputBase;
-        uint256 recipientOutputBase;
+        Baselines memory baselines;
         uint256 failureState;
         bool inputPulled;
 
         if (availability[0]) {
-            (routerInputBase, recipientOutputBase) = _recordBaselinesAndPull(p, msg.sender);
+            baselines = _recordBaselinesAndPull(p);
             inputPulled = true;
-            AttemptOutcome memory primaryOutcome = _callAttempt(p, candidates[0], routerInputBase, recipientOutputBase);
+            AttemptOutcome memory primaryOutcome = _callAttempt(p, candidates[0], baselines);
             if (primaryOutcome.ok) {
-                return
-                    _finalize(p, msg.sender, 0, 0, routerInputBase, recipientOutputBase, primaryOutcome.actualAmountOut);
+                return _finalize(p, baselines, 0, 0, primaryOutcome.actualAmountOut);
             }
             failureState = RouteResultCodec.setFailureCode(0, 0, RouteResultCodec.ATTEMPT_FAILED);
         }
@@ -203,11 +209,9 @@ contract MantleAggregatorRouter is
         );
 
         if (!inputPulled) {
-            (routerInputBase, recipientOutputBase) = _recordBaselinesAndPull(p, msg.sender);
+            baselines = _recordBaselinesAndPull(p);
         }
-        return _attemptRanked(
-            p, candidates, evaluation, maxAttempts - 1, msg.sender, routerInputBase, recipientOutputBase, failureState
-        );
+        return _attemptRanked(p, candidates, evaluation, baselines, maxAttempts - 1, failureState);
     }
 
     /// @inheritdoc IMantleAggregatorRouter
@@ -232,8 +236,8 @@ contract MantleAggregatorRouter is
             EvaluationResultCodec.encode(evaluation.rankedEligible[0], evaluation.evaluationState)
         );
 
-        (uint256 routerInputBase, uint256 recipientOutputBase) = _recordBaselinesAndPull(p, msg.sender);
-        return _attemptRanked(p, candidateList, evaluation, 1, msg.sender, routerInputBase, recipientOutputBase, 0);
+        Baselines memory baselines = _recordBaselinesAndPull(p);
+        return _attemptRanked(p, candidateList, evaluation, baselines, 1, 0);
     }
 
     /// @inheritdoc IMantleAggregatorRouter
@@ -259,11 +263,8 @@ contract MantleAggregatorRouter is
             EvaluationResultCodec.encode(evaluation.rankedEligible[0], evaluation.evaluationState)
         );
 
-        (uint256 routerInputBase, uint256 recipientOutputBase) = _recordBaselinesAndPull(p, msg.sender);
-        return
-            _attemptRanked(
-                p, candidateList, evaluation, maxAttempts, msg.sender, routerInputBase, recipientOutputBase, 0
-            );
+        Baselines memory baselines = _recordBaselinesAndPull(p);
+        return _attemptRanked(p, candidateList, evaluation, baselines, maxAttempts, 0);
     }
 
     /// @notice Executes one isolated Candidate attempt on behalf of the Router itself.
@@ -343,28 +344,17 @@ contract MantleAggregatorRouter is
         SwapParams memory p,
         Candidate[] memory candidates,
         Evaluation memory evaluation,
+        Baselines memory baselines,
         uint8 attemptBudget,
-        address payer,
-        uint256 routerInputBase,
-        uint256 recipientOutputBase,
         uint256 failureState
     ) private returns (uint256 actualAmountOut) {
         uint8 attempted;
         for (uint8 rank = 0; rank < evaluation.eligibleCount && attempted < attemptBudget; ++rank) {
             uint8 candidateIndex = evaluation.rankedEligible[rank];
             ++attempted;
-            AttemptOutcome memory outcome =
-                _callAttempt(p, candidates[candidateIndex], routerInputBase, recipientOutputBase);
+            AttemptOutcome memory outcome = _callAttempt(p, candidates[candidateIndex], baselines);
             if (outcome.ok) {
-                return _finalize(
-                    p,
-                    payer,
-                    candidateIndex,
-                    failureState,
-                    routerInputBase,
-                    recipientOutputBase,
-                    outcome.actualAmountOut
-                );
+                return _finalize(p, baselines, candidateIndex, failureState, outcome.actualAmountOut);
             }
             failureState =
                 RouteResultCodec.setFailureCode(failureState, candidateIndex, RouteResultCodec.ATTEMPT_FAILED);
@@ -373,13 +363,15 @@ contract MantleAggregatorRouter is
     }
 
     /// @dev Executes one self-call rollback boundary without copying failure returndata.
-    function _callAttempt(
-        SwapParams memory p,
-        Candidate memory candidate,
-        uint256 routerInputBase,
-        uint256 recipientOutputBase
-    ) private returns (AttemptOutcome memory outcome) {
-        try this.executeAttempt(p, candidate, routerInputBase, recipientOutputBase) returns (uint256 actualAmountOut) {
+    /// @dev `executeAttempt` keeps its flat baseline parameters so its pinned selector
+    /// stays stable; only the two scalars cross the boundary, never any route context.
+    function _callAttempt(SwapParams memory p, Candidate memory candidate, Baselines memory baselines)
+        private
+        returns (AttemptOutcome memory outcome)
+    {
+        try this.executeAttempt(
+            p, candidate, baselines.routerInput, baselines.recipientOutput
+        ) returns (uint256 actualAmountOut) {
             outcome.ok = true;
             outcome.actualAmountOut = actualAmountOut;
         } catch {
@@ -441,18 +433,17 @@ contract MantleAggregatorRouter is
     }
 
     /// @dev Records settlement baselines and pulls the exact input amount from the payer.
-    function _recordBaselinesAndPull(SwapParams memory p, address payer)
-        private
-        returns (uint256 routerInputBase, uint256 recipientOutputBase)
-    {
-        recipientOutputBase = _balanceOrRevert(p.tokenOut, p.recipient);
-        routerInputBase = _balanceOrRevert(p.tokenIn, address(this));
-        if (!IERC20(p.tokenIn).trySafeTransferFrom(payer, address(this), p.amountIn)) {
+    /// @dev The payer is always `msg.sender`: internal calls preserve the message context,
+    /// so it is read here rather than threaded through every caller.
+    function _recordBaselinesAndPull(SwapParams memory p) private returns (Baselines memory baselines) {
+        baselines.recipientOutput = _balanceOrRevert(p.tokenOut, p.recipient);
+        baselines.routerInput = _balanceOrRevert(p.tokenIn, address(this));
+        if (!IERC20(p.tokenIn).trySafeTransferFrom(msg.sender, address(this), p.amountIn)) {
             revert TokenCallFailed(p.tokenIn, IERC20.transferFrom.selector);
         }
         uint256 routerInputAfter = _balanceOrRevert(p.tokenIn, address(this));
-        if (routerInputAfter < routerInputBase || routerInputAfter - routerInputBase != p.amountIn) {
-            uint256 actual = routerInputAfter < routerInputBase ? 0 : routerInputAfter - routerInputBase;
+        if (routerInputAfter < baselines.routerInput || routerInputAfter - baselines.routerInput != p.amountIn) {
+            uint256 actual = routerInputAfter < baselines.routerInput ? 0 : routerInputAfter - baselines.routerInput;
             revert UnexpectedInputDelta(address(this), p.amountIn, actual);
         }
     }
@@ -460,27 +451,25 @@ contract MantleAggregatorRouter is
     /// @dev Verifies final balances, emits the route result, and returns the settled output.
     function _finalize(
         SwapParams memory p,
-        address payer,
+        Baselines memory baselines,
         uint8 executedIndex,
         uint256 failureState,
-        uint256 routerInputBase,
-        uint256 recipientOutputBase,
         uint256 attemptedAmountOut
     ) private returns (uint256 actualAmountOut) {
         uint256 routerInputAfter = _balanceOrRevert(p.tokenIn, address(this));
-        if (routerInputAfter != routerInputBase) {
-            revert UnexpectedResidualInput(address(this), routerInputBase, routerInputAfter);
+        if (routerInputAfter != baselines.routerInput) {
+            revert UnexpectedResidualInput(address(this), baselines.routerInput, routerInputAfter);
         }
         uint256 recipientOutputAfter = _balanceOrRevert(p.tokenOut, p.recipient);
-        if (recipientOutputAfter < recipientOutputBase) revert FinalSettlementFailed();
-        actualAmountOut = recipientOutputAfter - recipientOutputBase;
+        if (recipientOutputAfter < baselines.recipientOutput) revert FinalSettlementFailed();
+        actualAmountOut = recipientOutputAfter - baselines.recipientOutput;
         if (actualAmountOut < p.minAmountOut || actualAmountOut != attemptedAmountOut) {
             revert FinalSettlementFailed();
         }
 
         uint256 routeResult = RouteResultCodec.encode(executedIndex, failureState);
         emit RouteExecuted(
-            p.routingId, payer, p.recipient, p.tokenIn, p.tokenOut, p.amountIn, actualAmountOut, routeResult
+            p.routingId, msg.sender, p.recipient, p.tokenIn, p.tokenOut, p.amountIn, actualAmountOut, routeResult
         );
     }
 
