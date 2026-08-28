@@ -27,6 +27,7 @@ contract Deploy is Script {
     }
 
     struct ProtocolDependencies {
+        address wrappedNative;
         address propVenue;
         address v3Factory;
         address quoterV2;
@@ -47,6 +48,7 @@ contract Deploy is Script {
         Accounts memory accounts = _accounts();
         _validateAccounts(accounts);
         ProtocolDependencies memory dependencies = _dependencies();
+        _validateWrappedNative(dependencies.wrappedNative);
         address propFactory = _validatePropVenue(dependencies.propVenue);
         _validateV3Dependencies(dependencies.v3Factory, dependencies.quoterV2, dependencies.swapRouter);
         uint32 minimumSetback = _minimumSetback();
@@ -57,9 +59,9 @@ contract Deploy is Script {
         deployment.implementation = new MantleAggregatorRouter();
         ERC1967Proxy proxy = new ERC1967Proxy(
             address(deployment.implementation),
-            abi.encodeCall(MantleAggregatorRouter.initialize, (address(deployment.manager)))
+            abi.encodeCall(MantleAggregatorRouter.initialize, (address(deployment.manager), dependencies.wrappedNative))
         );
-        deployment.router = MantleAggregatorRouter(address(proxy));
+        deployment.router = MantleAggregatorRouter(payable(address(proxy)));
         deployment.propAdapter = new PropAMMAdapter(address(deployment.router), dependencies.propVenue);
         deployment.v3Adapter = new UniswapV3Adapter(
             address(deployment.router), dependencies.v3Factory, dependencies.quoterV2, dependencies.swapRouter
@@ -119,6 +121,7 @@ contract Deploy is Script {
         view
     {
         require(deployment.router.authority() == address(deployment.manager), "AUTHORITY");
+        require(deployment.router.WMNT() == dependencies.wrappedNative, "ROUTER_WRAPPED_NATIVE");
         require(deployment.router.adapterEnabled(address(deployment.propAdapter)), "PROP_DISABLED");
         require(deployment.router.adapterEnabled(address(deployment.v3Adapter)), "V3_DISABLED");
         require(deployment.propAdapter.ROUTER() == address(deployment.router), "PROP_ROUTER");
@@ -177,6 +180,8 @@ contract Deploy is Script {
         vm.serializeAddress(objectKey, "routerProxy", address(deployment.router));
         vm.serializeAddress(objectKey, "propAdapter", address(deployment.propAdapter));
         vm.serializeAddress(objectKey, "v3Adapter", address(deployment.v3Adapter));
+        vm.serializeAddress(objectKey, "wrappedNative", dependencies.wrappedNative);
+        vm.serializeAddress(objectKey, "nativeSentinel", deployment.router.NATIVE_SENTINEL());
         vm.serializeAddress(objectKey, "propVenue", dependencies.propVenue);
         vm.serializeAddress(objectKey, "propFactory", propFactory);
         vm.serializeAddress(objectKey, "v3Factory", dependencies.v3Factory);
@@ -206,6 +211,7 @@ contract Deploy is Script {
 
     function _dependencies() private view returns (ProtocolDependencies memory) {
         return ProtocolDependencies({
+            wrappedNative: vm.envAddress("WRAPPED_NATIVE"),
             propVenue: vm.envAddress("PROP_VENUE"),
             v3Factory: vm.envAddress("V3_FACTORY"),
             quoterV2: vm.envAddress("V3_QUOTER_V2"),
@@ -214,6 +220,15 @@ contract Deploy is Script {
     }
 
     /// @dev Validates the configured Prop Venue and returns its immutable Factory.
+    /// @dev The wrapped native token is bound once in `initialize` and has no setter, so a
+    /// mistake here is only correctable by redeploying the Proxy. Probing `deposit` and
+    /// `withdraw` selectors would be a heuristic, not a proof of WETH9 semantics, so this
+    /// deliberately checks only what it can actually establish and treats the configured
+    /// address as trusted operator input pinned per chain.
+    function _validateWrappedNative(address wrappedNative) internal view {
+        require(wrappedNative != address(0) && wrappedNative.code.length != 0, "WRAPPED_NATIVE");
+    }
+
     function _validatePropVenue(address propVenue) internal view returns (address factoryAddress) {
         require(propVenue != address(0) && propVenue.code.length != 0, "PROP_VENUE");
         try IMantlePropAmmVenue(propVenue).factory() returns (address value) {

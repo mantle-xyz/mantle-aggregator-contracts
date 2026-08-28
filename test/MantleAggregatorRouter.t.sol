@@ -11,6 +11,7 @@ import {RouterAccessManager} from "../src/RouterAccessManager.sol";
 import {Candidate, SwapParams, IMantleAggregatorRouter} from "../src/interfaces/IMantleAggregatorRouter.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 import {MockAdapter, MockVenue, PoisonBalanceToken, OverlongBalanceToken, NoReturnERC20} from "./mocks/MockAdapter.sol";
+import {MockWrappedNative} from "./mocks/MockWrappedNative.sol";
 
 contract MantleAggregatorRouterV2 is MantleAggregatorRouter {
     function version() external pure returns (uint256) {
@@ -36,6 +37,7 @@ contract MantleAggregatorRouterTest is Test {
     MantleAggregatorRouter private router;
     MockERC20 private tokenIn;
     MockERC20 private tokenOut;
+    MockWrappedNative private wrappedNative;
     MockAdapter private adapter0;
     MockAdapter private adapter1;
     MockAdapter private adapter2;
@@ -46,10 +48,12 @@ contract MantleAggregatorRouterTest is Test {
     function setUp() external {
         manager = new RouterAccessManager(address(this), 10 minutes);
         implementation = new MantleAggregatorRouter();
+        wrappedNative = new MockWrappedNative();
         ERC1967Proxy proxy = new ERC1967Proxy(
-            address(implementation), abi.encodeCall(MantleAggregatorRouter.initialize, (address(manager)))
+            address(implementation),
+            abi.encodeCall(MantleAggregatorRouter.initialize, (address(manager), address(wrappedNative)))
         );
-        router = MantleAggregatorRouter(address(proxy));
+        router = MantleAggregatorRouter(payable(address(proxy)));
 
         tokenIn = new MockERC20("Input", "IN");
         tokenOut = new MockERC20("Output", "OUT");
@@ -542,9 +546,9 @@ contract MantleAggregatorRouterTest is Test {
 
     function test_implementationAndProxyCannotBeInitializedTwice() external {
         vm.expectRevert();
-        implementation.initialize(address(manager));
+        implementation.initialize(address(manager), address(wrappedNative));
         vm.expectRevert();
-        router.initialize(address(manager));
+        router.initialize(address(manager), address(wrappedNative));
     }
 
     function test_unauthorizedAccountCannotPauseOrConfigure() external {
@@ -564,7 +568,7 @@ contract MantleAggregatorRouterTest is Test {
         MantleAggregatorRouterV2 newImplementation = new MantleAggregatorRouterV2();
         router.upgradeToAndCall(address(newImplementation), "");
 
-        assertEq(MantleAggregatorRouterV2(address(router)).version(), 2);
+        assertEq(MantleAggregatorRouterV2(payable(address(router))).version(), 2);
         assertTrue(router.adapterEnabled(address(adapter0)));
         assertFalse(router.adapterEnabled(address(adapter1)));
         assertEq(tokenIn.allowance(user, address(router)), allowanceBefore);
