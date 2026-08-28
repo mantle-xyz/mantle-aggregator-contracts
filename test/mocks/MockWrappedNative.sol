@@ -45,6 +45,15 @@ contract MockWrappedNative {
         withdrawShortfall = shortfall;
     }
 
+    /// @dev Lets an Adapter deliver wrapped native as swap output without routing real value
+    /// through it. Tests must `vm.deal` this contract so `withdraw` stays backed, matching the
+    /// large native reserve the real deployment holds.
+    function mint(address recipient, uint256 amount) external {
+        balanceOf[recipient] += amount;
+        totalSupply += amount;
+        emit Transfer(address(0), recipient, amount);
+    }
+
     function deposit() public payable {
         if (depositReverts) revert DepositDisabled();
         balanceOf[msg.sender] += msg.value;
