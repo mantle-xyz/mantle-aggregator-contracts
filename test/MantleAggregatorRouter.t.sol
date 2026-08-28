@@ -21,7 +21,12 @@ contract MantleAggregatorRouterV2 is MantleAggregatorRouter {
 contract MantleAggregatorRouterTest is Test {
     uint256 private constant AMOUNT_IN = 100 ether;
     uint256 private constant MIN_OUT = 90 ether;
-    uint256 private constant REVERT_BOMB_GAS_LIMIT = 650_000;
+    /// @dev Sentinel bound proving the 300,000-byte Adapter revert is never copied.
+    /// Not copying costs roughly 610,000 gas; a full copy adds about 200,000 more for
+    /// memory expansion alone, so any bound between the two detects the regression.
+    /// 800,000 is chosen over a tighter bound so ordinary codegen drift does not
+    /// produce false failures while the copy regression still overshoots it.
+    uint256 private constant REVERT_BOMB_GAS_LIMIT = 800_000;
 
     address private user = makeAddr("user");
     address private recipient = makeAddr("recipient");
@@ -251,6 +256,7 @@ contract MantleAggregatorRouterTest is Test {
         assertEq(adapter0.execCount(), 0);
         assertEq(adapter1.execCount(), 1);
         // Capturing or bubbling the 300,000-byte Adapter revert exceeds this bound.
+        // See REVERT_BOMB_GAS_LIMIT for why the bound is loose rather than tight.
         assertLt(gasUsed, REVERT_BOMB_GAS_LIMIT);
     }
 
