@@ -2,17 +2,18 @@
 pragma solidity 0.8.26;
 
 import {BaseAdapter} from "./BaseAdapter.sol";
-import {IUniswapV3Factory, IUniswapV3Pool, IQuoterV2, ISwapRouter} from "../interfaces/IUniswapV3.sol";
+import {IUniswapV3Factory, IUniswapV3Pool, IQuoterV2, IV3SwapRouter} from "../interfaces/IUniswapV3.sol";
 
 /// @title Uniswap V3 Adapter
 /// @notice Quotes and executes exact-input swaps through canonical Uniswap V3 pools.
-/// @dev One immutable Factory, QuoterV2, and SwapRouter suite serves every canonical Pool Candidate.
+/// @dev One immutable Factory, QuoterV2, and SwapRouter02 suite serves every canonical Pool Candidate.
+/// @dev `SWAP_ROUTER` must be a SwapRouter02; see `IV3SwapRouter`.
 contract UniswapV3Adapter is BaseAdapter {
     /// @notice Canonical Uniswap V3 factory used to validate candidate pools.
     address public immutable V3_FACTORY;
     /// @notice QuoterV2 used to simulate exact-input swaps.
     address public immutable QUOTER_V2;
-    /// @notice SwapRouter authorized to execute exact-input swaps.
+    /// @notice SwapRouter02 authorized to execute exact-input swaps.
     address public immutable SWAP_ROUTER;
 
     error InvalidV3Dependency(address dependency);
@@ -24,7 +25,7 @@ contract UniswapV3Adapter is BaseAdapter {
     /// @param router_ Router allowed to call `exec` and `rescueAsset`.
     /// @param factory_ Canonical Uniswap V3 factory used for pool validation.
     /// @param quoterV2_ QuoterV2 used for execution-time quotes.
-    /// @param swapRouter_ SwapRouter used to execute winning swaps.
+    /// @param swapRouter_ SwapRouter02 used to execute winning swaps.
     constructor(address router_, address factory_, address quoterV2_, address swapRouter_) BaseAdapter(router_) {
         if (factory_ == address(0)) revert InvalidV3Dependency(factory_);
         if (quoterV2_ == address(0)) revert InvalidV3Dependency(quoterV2_);
@@ -65,7 +66,6 @@ contract UniswapV3Adapter is BaseAdapter {
     /// @param tokenOut Token sent to the recipient.
     /// @param amountIn Exact input amount to swap.
     /// @param minAmountOut Minimum acceptable output amount.
-    /// @param deadline Latest timestamp at which the swap may execute.
     /// @param recipient Address receiving tokenOut.
     function exec(
         address venue,
@@ -73,22 +73,22 @@ contract UniswapV3Adapter is BaseAdapter {
         address tokenOut,
         uint256 amountIn,
         uint256 minAmountOut,
-        uint256 deadline,
+        uint256, /* deadline */
         address recipient
     ) external onlyRouter nonReentrant {
+        // `deadline` is unused: SwapRouter02 has no such field, and the Router already checked it.
         uint24 poolFee = _validateCanonicalPool(venue, tokenIn, tokenOut);
-        ISwapRouter.ExactInputSingleParams memory params = ISwapRouter.ExactInputSingleParams({
+        IV3SwapRouter.ExactInputSingleParams memory params = IV3SwapRouter.ExactInputSingleParams({
             tokenIn: tokenIn,
             tokenOut: tokenOut,
             fee: poolFee,
             recipient: recipient,
-            deadline: deadline,
             amountIn: amountIn,
             amountOutMinimum: minAmountOut,
             sqrtPriceLimitX96: 0
         });
         _setExactApproval(tokenIn, SWAP_ROUTER, amountIn);
-        try ISwapRouter(SWAP_ROUTER).exactInputSingle(params) returns (uint256) {}
+        try IV3SwapRouter(SWAP_ROUTER).exactInputSingle(params) returns (uint256) {}
         catch {
             revert AdapterExecutionFailed();
         }
