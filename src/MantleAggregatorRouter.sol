@@ -28,6 +28,40 @@ contract MantleAggregatorRouter is
 {
     using SafeERC20 for IERC20;
 
+    // ---------------------------------------------------------------------
+    // Funding & Settlement Edge
+    //
+    // Funding normalisation is a separable concern from routing. It is allowed
+    // to live in this contract only while it stays confined to the boundary
+    // described here. Read this before adding native, Permit2, permit, fee or
+    // positive-slippage handling: each of those is a funding-edge concern and
+    // will argue for core placement using the same reasoning.
+    //
+    // The layer occupies exactly four positions:
+    //
+    //   1. `_resolveNative`                       sentinel resolution, msg.value
+    //   2. `_recordBaselinesAndPull` funding branch  deposit vs transferFrom
+    //   3. `_validateStructure`                   resolution and recipient invariants
+    //   4. `_finalize` emit + `_settleNativeOutput`  user-view restore, unwrap, payout
+    //
+    // The layer MUST NOT touch `_quoteAndRank`, `_callAttempt`, `executeAttempt`,
+    // `IAdapter` or any Adapter, or the settlement arithmetic inside `_finalize`.
+    // `NativeContext` never crosses the self-call boundary; only `Baselines` does.
+    // That split is the type-level enforcement of this rule, so a change that
+    // violates it cannot compile without first changing a signature.
+    //
+    // Hard thresholds -- when any of these trips, stop extending this layer:
+    //
+    //   a. More than three funding branches in `_recordBaselinesAndPull`.
+    //      Extract a funding contract or envelope instead of adding a fourth.
+    //   b. Any logic here needing to read or write route state (`adapterEnabled`,
+    //      `Evaluation`, `failureState`). That means it is not an edge concern.
+    //   c. More than four positions in the list above. Re-evaluate a separate
+    //      periphery contract.
+    //
+    // See docs/native-mnt-support-design.md section 3.3.
+    // ---------------------------------------------------------------------
+
     uint8 public constant HARD_MAX_CANDIDATES = 8;
     uint8 public constant HARD_MAX_ATTEMPTS = 4;
 
