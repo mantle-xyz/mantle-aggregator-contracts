@@ -16,6 +16,28 @@ for Mantle.
 constants. They must be re-confirmed against Mantle Prop AMM and canonical
 Uniswap V3 single-tick, cross-tick, and fallback benchmarks before deployment.
 
+## Native MNT
+
+Pass `NATIVE_SENTINEL` (`0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE`) as `tokenIn`
+or `tokenOut` to swap native MNT. All four swap entrypoints are `payable`.
+
+- Native input: `msg.value` must equal `amountIn` exactly. No approval is needed.
+- Non-native input: `msg.value` must be zero.
+- Native output: the Router unwraps after settlement and sends MNT to `recipient`.
+
+`recipient` may not be the zero address, the Router, `NATIVE_SENTINEL`, or any
+Candidate's adapter or venue. Native output additionally rejects the wrapped
+native token, which would otherwise re-wrap the payout and deliver nothing while
+the transaction still reported success.
+
+`RouteExecuted` reports `tokenIn`, `tokenOut`, and `recipient` as the caller
+supplied them, so a native leg appears as the sentinel rather than as the wrapped
+native address. Indexers aggregating by token must treat the two as one asset.
+
+Wrapping and unwrapping are confined to the Funding & Settlement Edge documented
+at the top of `MantleAggregatorRouter`; Adapters only ever see ERC-20. Pure wrap
+or unwrap is not a swap and reverts with `SameToken`.
+
 ## Layout
 
 - `src/MantleAggregatorRouter.sol`: protocol-agnostic UUPS Router with four typed execution entrypoints,
@@ -50,12 +72,22 @@ UPGRADER
 CONFIG
 GUARDIAN
 RESUMER
+WRAPPED_NATIVE
 PROP_VENUE
 V3_FACTORY
 V3_QUOTER_V2
 V3_SWAP_ROUTER
 MINIMUM_SETBACK_SECONDS   # optional; Demo default 600
 ```
+
+`WRAPPED_NATIVE` is the canonical wrapped native token, `WMNT`
+(`0x78c1b0C915c4FAA5FffA6CAbf0219DA63d7f4cb8`) on Mantle mainnet. Every native
+swap wraps and unwraps through it. It is written once by `initialize` and has no
+setter, so a wrong value is only correctable by redeploying the Proxy. The
+script checks only that the address holds code: probing for `deposit` and
+`withdraw` selectors would be a heuristic that neither proves WETH9 semantics
+nor sees through a proxy, so the configured address is treated as trusted
+operator input and must be pinned per chain.
 
 Run a simulation before broadcasting:
 
@@ -87,18 +119,27 @@ swap(
     address recipient,
     uint256 deadline
 ) returns (uint256 amountOut)
-
-factory() returns (address factoryAddress)
 ```
 
-Every Prop Candidate uses the immutable `PROP_VENUE` as its venue. The Adapter
-approves that Venue for the exact input amount, while the Venue resolves and
-validates the current Active Pool. Before broadcasting, the deployment script
-validates the Venue code and its immutable Factory getter. The Adapter trusts
-the configured Venue and does not call the Factory or a Pool in its quote or
-execution path. Compare the selectors and parameter order against the canonical
-Venue artifact. If they differ, update the typed interface, Adapter, mocks, and
-deployment test together.
+Prop AMM no longer has a Factory integration boundary. Every Prop Candidate
+uses the immutable `PROP_VENUE` as its venue, and the Adapter treats that Venue
+as its only Prop protocol dependency. The Adapter approves the Venue for the
+exact input amount and calls its `quote` and `swap` entrypoints directly. Pool
+selection, if any, is an internal Venue implementation detail; the aggregator
+does not discover or validate Prop pools through a Factory.
+
+Before broadcasting, verify that `PROP_VENUE` has code and compare the selectors
+and parameter order against the canonical Venue artifact. If they differ,
+update the typed interface, Adapter, mocks, deployment script, and deployment
+tests together.
+
+> **Repository alignment note:** `src/interfaces/IPropAMM.sol`,
+> `script/Deploy.s.sol`, and their tests still contain the legacy Prop
+> `factory()` getter and validation. Until those files are updated together,
+> the current deployment script is incompatible with a Venue artifact that no
+> longer exposes `factory()`.
+
+## Uniswap V3 integration gate
 
 One `UniswapV3Adapter` represents one immutable `V3_FACTORY`, `V3_QUOTER_V2`,
 and `V3_SWAP_ROUTER` deployment suite. Before broadcasting, the deployment

@@ -20,6 +20,10 @@ import {RouteResultCodec} from "./libraries/RouteResultCodec.sol";
 /// @title Mantle Aggregator Router
 /// @notice Executes direct or execution-time-ranked exact-input swaps through governance-enabled Adapters.
 /// @dev Candidate attempts are isolated through an external self-call so any failed attempt rolls back atomically.
+/// @dev Native currency is normalised only at the edges of a route: the sentinel is resolved before
+/// validation and unwrapped after settlement, so quoting, the attempt self-call, and every Adapter
+/// see plain ERC-20. `NativeContext` is absent from every signature that crosses the self-call
+/// boundary, which makes breaking that rule a compile error rather than a review convention.
 contract MantleAggregatorRouter is
     IMantleAggregatorRouter,
     UUPSUpgradeable,
@@ -29,47 +33,13 @@ contract MantleAggregatorRouter is
 {
     using SafeERC20 for IERC20;
 
-    // ---------------------------------------------------------------------
-    // Funding & Settlement Edge
-    //
-    // Funding normalisation is a separable concern from routing. It is allowed
-    // to live in this contract only while it stays confined to the boundary
-    // described here. Read this before adding native, Permit2, permit, fee or
-    // positive-slippage handling: each of those is a funding-edge concern and
-    // will argue for core placement using the same reasoning.
-    //
-    // The layer occupies exactly four positions:
-    //
-    //   1. `_resolveNative`                       sentinel resolution, msg.value
-    //   2. `_recordBaselinesAndPull` funding branch  deposit vs transferFrom
-    //   3. `_validateStructure`                   resolution and recipient invariants
-    //   4. `_finalize` emit + `_settleNativeOutput`  user-view restore, unwrap, payout
-    //
-    // The layer MUST NOT touch `_quoteAndRank`, `_callAttempt`, `executeAttempt`,
-    // `IAdapter` or any Adapter, or the settlement arithmetic inside `_finalize`.
-    // `NativeContext` never crosses the self-call boundary; only `Baselines` does.
-    // That split is the type-level enforcement of this rule, so a change that
-    // violates it cannot compile without first changing a signature.
-    //
-    // Hard thresholds -- when any of these trips, stop extending this layer:
-    //
-    //   a. More than three funding branches in `_recordBaselinesAndPull`.
-    //      Extract a funding contract or envelope instead of adding a fourth.
-    //   b. Any logic here needing to read or write route state (`adapterEnabled`,
-    //      `Evaluation`, `failureState`). That means it is not an edge concern.
-    //   c. More than four positions in the list above. Re-evaluate a separate
-    //      periphery contract.
-    //
-    // See docs/native-mnt-support-design.md section 3.3.
-    // ---------------------------------------------------------------------
-
     uint8 public constant HARD_MAX_CANDIDATES = 8;
     uint8 public constant HARD_MAX_ATTEMPTS = 4;
 
     /// @notice Address supplied as `tokenIn` or `tokenOut` to signal native currency.
-    /// @dev Codeless on Mantle, so the `code.length` guards in `_tryBalanceOf` and in the
-    /// Adapters double as a backstop should this value ever escape resolution. That is
-    /// defence in depth only; `_validateStructure` asserts resolution explicitly.
+    /// @dev Codeless on Mantle, so the `code.length` guards in `_tryBalanceOf` and the Adapters
+    /// catch it if it ever escapes resolution. Defence in depth only; `_validateStructure`
+    /// asserts resolution outright.
     address public constant NATIVE_SENTINEL = 0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE;
 
     /// @custom:storage-location erc7201:mantle.storage.AggregatorRouter
@@ -98,11 +68,10 @@ contract MantleAggregatorRouter is
         uint256 recipientOutput;
     }
 
-    /// @dev Outcome of native resolution. Never crosses the `executeAttempt` self-call
-    /// boundary, which is what keeps native semantics out of the attempt machinery.
-    /// `wrappedNative` caches the single storage read performed by `_resolveNative` and
-    /// stays zero on pure ERC-20 routes, which never touch native support at all.
-    /// Treated as read-only after construction, like `Baselines`.
+    /// @dev Outcome of native resolution. Never crosses the `executeAttempt` self-call boundary,
+    /// which is what keeps native semantics out of the attempt machinery. `wrappedNative` caches
+    /// the single storage read done by `_resolveNative` and stays zero on pure ERC-20 routes.
+    /// Read-only after construction.
     struct NativeContext {
         bool inputIsNative;
         bool outputIsNative;
@@ -123,10 +92,9 @@ contract MantleAggregatorRouter is
     }
 
     /// @notice Initializes the Router Proxy with its AccessManager authority and wrapped native token.
-    /// @dev `wrappedNative_` lives in Proxy storage rather than an implementation immutable so a
-    /// routine upgrade cannot silently change it: `_authorizeUpgrade` does not inspect the incoming
-    /// implementation, so an immutable would have to be re-supplied correctly on every upgrade.
-    /// There is deliberately no setter; changing it would change the meaning of every native route.
+    /// @dev `wrappedNative_` lives in Proxy storage, not an implementation immutable: `_authorizeUpgrade`
+    /// does not inspect the incoming implementation, so an immutable would have to be re-supplied
+    /// correctly on every upgrade. Set once here, with no setter.
     /// @param initialAuthority Deployed authority contract governing configuration, pause, rescue, and upgrades.
     /// @param wrappedNative_ Canonical wrapped native token used for every wrap and unwrap.
     function initialize(address initialAuthority, address wrappedNative_) external initializer {
@@ -143,7 +111,6 @@ contract MantleAggregatorRouter is
     }
 
     /// @notice Returns the canonical wrapped native token bound at initialization.
-    /// @dev Named for the Mantle wrapped native token to match how integrators refer to it.
     /// @return Wrapped native token address.
     // forge-lint: disable-next-line(mixed-case-function)
     function WMNT() public view returns (address) {
@@ -442,8 +409,7 @@ contract MantleAggregatorRouter is
     }
 
     /// @dev Executes one self-call rollback boundary without copying failure returndata.
-    /// @dev `executeAttempt` keeps its flat baseline parameters so its pinned selector
-    /// stays stable; only the two scalars cross the boundary, never any route context.
+    /// @dev Only the two baseline scalars cross the boundary, never any route context.
     function _callAttempt(SwapParams memory p, Candidate memory candidate, Baselines memory baselines)
         private
         returns (AttemptOutcome memory outcome)
@@ -511,12 +477,11 @@ contract MantleAggregatorRouter is
         }
     }
 
-    /// @dev Resolves the native sentinel to the wrapped native token and validates
-    /// `msg.value` exactly once, for every entrypoint. The returned parameters carry no
-    /// sentinel, so every downstream helper and every Adapter stays purely ERC-20.
-    /// @dev This is the only place `msg.value` is inspected. Routing it through a single
-    /// funnel with one `else` branch is what makes "a non-native path forgot to reject
-    /// attached value" unrepresentable, rather than a per-entrypoint checklist item.
+    /// @dev Resolves the native sentinel to the wrapped native token and validates `msg.value`,
+    /// once, for every entrypoint. Returned parameters carry no sentinel, so every downstream
+    /// helper and Adapter stays purely ERC-20.
+    /// @dev The only place `msg.value` is inspected. Keep it that way: the single `else` branch
+    /// is what stops a non-native path from silently accepting attached value.
     /// @param params Caller-supplied parameters, possibly naming native currency.
     /// @return p Resolved parameters with wrapped native substituted for the sentinel.
     /// @return ctx Native resolution outcome, never passed across the self-call boundary.
@@ -528,8 +493,7 @@ contract MantleAggregatorRouter is
         p = params;
         ctx.finalRecipient = p.recipient;
 
-        // The only wrapped native storage read on the route, and only when the route
-        // actually names native currency: a pure ERC-20 swap pays nothing for this feature.
+        // The route's only wrapped native storage read, skipped entirely by ERC-20 swaps.
         if (p.tokenIn == NATIVE_SENTINEL || p.tokenOut == NATIVE_SENTINEL) {
             ctx.wrappedNative = _getRouterStorage().wrappedNative;
         }
@@ -545,9 +509,8 @@ contract MantleAggregatorRouter is
         if (p.tokenOut == NATIVE_SENTINEL) {
             ctx.outputIsNative = true;
             p.tokenOut = ctx.wrappedNative;
-            // The end recipient is preserved in `ctx.finalRecipient` and validated there by
-            // `_validateStructure`; the Router stands in so settlement keeps measuring an
-            // ERC-20 balance delta exactly as it does on any other route.
+            // The Router stands in so settlement still measures an ERC-20 balance delta.
+            // `ctx.finalRecipient` keeps the end recipient for `_validateStructure` and payout.
             p.recipient = address(this);
         }
     }
@@ -558,13 +521,12 @@ contract MantleAggregatorRouter is
     /// entrypoint still covers the transfer.
     /// @param ctx Native resolution outcome for this route.
     /// @param actualAmountOut Settled output already verified by `_finalize`.
-    /// @return The same settled amount, so entrypoints can return it directly.
+    /// @return The same settled amount.
     function _settleNativeOutput(NativeContext memory ctx, uint256 actualAmountOut) private returns (uint256) {
         if (!ctx.outputIsNative) return actualAmountOut;
 
-        // Exact delta on the unwrap, mirroring the ERC-20 discipline used everywhere else.
-        // The pre-balance is not assumed to be zero: forced transfers can strand native
-        // currency on the Router without passing through `receive`.
+        // Exact delta, as everywhere else. The pre-balance is not assumed zero: forced
+        // transfers can strand native currency here without passing through `receive`.
         uint256 nativeBefore = address(this).balance;
         IWrappedNative(ctx.wrappedNative).withdraw(actualAmountOut);
         if (address(this).balance - nativeBefore != actualAmountOut) {
@@ -575,25 +537,22 @@ contract MantleAggregatorRouter is
     }
 
     /// @notice Accepts native currency only as the proceeds of a wrapped native unwrap.
-    /// @dev Deliberately not `nonReentrant`. `withdraw` calls back while the entrypoint
-    /// still holds the transient reentrancy lock, so guarding this would deadlock every
-    /// native-out route. It is safe because the body holds no state and does no work.
-    /// @dev Forced transfers (selfdestruct, block rewards) bypass this entirely, which is
-    /// why `rescueRouterAsset(address(0), ...)` remains necessary.
+    /// @dev Deliberately not `nonReentrant`: `withdraw` calls back while the entrypoint still
+    /// holds the transient lock, so guarding this would deadlock every native-out route. Safe
+    /// because the body touches no state.
+    /// @dev Forced transfers (selfdestruct, block rewards) bypass this, so
+    /// `rescueRouterAsset(address(0), ...)` is still required.
     receive() external payable {
         if (msg.sender != WMNT()) revert UnexpectedNativeSender(msg.sender);
     }
 
     /// @dev Records settlement baselines and funds the Router with the exact input amount.
-    /// @dev The payer is always `msg.sender`: internal calls preserve the message context,
-    /// so it is read here rather than threaded through every caller.
-    /// @dev Both baselines are snapshotted before funding, so the residual assertion in
-    /// `_finalize` keeps its meaning for the native branch without any special case: the
-    /// deposit takes the place of the pull and must produce the same exact delta.
-    /// The two baselines can never name the same (token, account) pair. On non-native routes
-    /// `_validateStructure` forbids `recipient == address(this)`. On native-out routes the
-    /// recipient is the Router but `tokenOut` is the wrapped native and `tokenIn` cannot be,
-    /// since both being wrapped native is rejected earlier by `SameToken`.
+    /// The payer is always `msg.sender`; internal calls preserve the message context.
+    /// @dev Both baselines are taken before funding, so the deposit stands in for the pull and
+    /// satisfies the same exact-delta and residual assertions with no native special case.
+    /// @dev The baselines never name the same (token, account) pair: non-native routes forbid
+    /// `recipient == address(this)`, and native-out routes make the Router the recipient of the
+    /// wrapped native, which `tokenIn` cannot also be without tripping `SameToken`.
     function _recordBaselinesAndPull(SwapParams memory p, NativeContext memory ctx)
         private
         returns (Baselines memory baselines)
@@ -601,11 +560,9 @@ contract MantleAggregatorRouter is
         baselines.recipientOutput = _balanceOrRevert(p.tokenOut, p.recipient);
         baselines.routerInput = _balanceOrRevert(p.tokenIn, address(this));
         if (ctx.inputIsNative) {
-            // `p.tokenIn` is already the resolved wrapped native, so this needs neither a
-            // storage read nor `ctx.wrappedNative`. The wrapped native token is set once at
-            // initialization and has no setter, so a deposit failure must bubble rather than
-            // be classified as a Candidate-level failure. `msg.value == p.amountIn` was
-            // asserted in `_resolveNative`.
+            // `p.tokenIn` is the resolved wrapped native already, and `msg.value` was checked
+            // in `_resolveNative`. A trusted dependency's failure bubbles rather than being
+            // classified as a Candidate-level failure.
             IWrappedNative(p.tokenIn).deposit{value: p.amountIn}();
         } else if (!IERC20(p.tokenIn).trySafeTransferFrom(msg.sender, address(this), p.amountIn)) {
             revert TokenCallFailed(p.tokenIn, IERC20.transferFrom.selector);
@@ -638,9 +595,7 @@ contract MantleAggregatorRouter is
         }
 
         // Report the route as the caller expressed it, not as it was resolved: a native leg
-        // is emitted as the sentinel and the recipient as the end recipient rather than the
-        // Router. Keeping the user view here is why native support does not need a separate
-        // periphery contract, which would lose the real recipient across a call boundary.
+        // emits the sentinel, and the recipient is the end recipient rather than the Router.
         uint256 routeResult = RouteResultCodec.encode(executedIndex, failureState);
         emit RouteExecuted(
             p.routingId,
@@ -655,11 +610,10 @@ contract MantleAggregatorRouter is
     }
 
     /// @dev Validates route parameters and Candidate uniqueness before external calls.
-    /// @dev Runs on resolved parameters on every path, which is what makes the sentinel
-    /// assertion below a real backstop against a future entrypoint that skips resolution.
-    /// Recipient rules are applied to `effectiveRecipient` rather than `p.recipient`: on a
-    /// native-out route `p.recipient` has been overwritten with the Router, so checking it
-    /// would silently exempt native routes from every recipient protection.
+    /// @dev Runs on resolved parameters on every path, so the sentinel assertion below catches a
+    /// future entrypoint that skips resolution.
+    /// @dev Recipient rules use `effectiveRecipient`, not `p.recipient`: native-out overwrites the
+    /// latter with the Router, so checking it would exempt native routes from every recipient rule.
     function _validateStructure(SwapParams memory p, NativeContext memory ctx, Candidate[] memory candidates)
         private
         view
@@ -669,9 +623,8 @@ contract MantleAggregatorRouter is
         if (p.tokenIn == NATIVE_SENTINEL || p.tokenOut == NATIVE_SENTINEL) {
             revert UnresolvedNativeSentinel();
         }
-        // Also rejects the three degenerate native combinations, which all resolve to
-        // wrapped native on both sides: sentinel to sentinel, sentinel to wrapped native,
-        // and wrapped native to sentinel. A pure wrap or unwrap is not a swap.
+        // Also rejects the degenerate native pairs, which resolve to wrapped native on both
+        // sides. A pure wrap or unwrap is not a swap.
         if (p.tokenIn == p.tokenOut) revert SameToken();
         if (p.amountIn == 0) revert ZeroAmountIn();
         if (p.minAmountOut == 0) revert ZeroMinAmountOut();
@@ -681,12 +634,11 @@ contract MantleAggregatorRouter is
         if (effectiveRecipient == address(0) || effectiveRecipient == address(this)) {
             revert BadRecipient(effectiveRecipient);
         }
-        // The sentinel is never a legitimate destination: it is a protocol marker this
-        // contract introduced, and it is codeless, so paying it burns the output.
+        // Never a legitimate destination: a protocol marker, and codeless, so paying it burns
+        // the output.
         if (effectiveRecipient == NATIVE_SENTINEL) revert BadRecipient(effectiveRecipient);
-        // WETH9-style wrapped natives accept plain value transfers and re-wrap them, so
-        // paying the wrapped native would succeed while delivering nothing. Every balance
-        // assertion would already have passed by then, making the loss silent.
+        // WETH9-style wrapped natives re-wrap plain value transfers, so paying one would
+        // succeed while delivering nothing, after every balance assertion had already passed.
         if (ctx.outputIsNative && effectiveRecipient == ctx.wrappedNative) {
             revert BadRecipient(effectiveRecipient);
         }

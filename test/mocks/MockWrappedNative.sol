@@ -2,13 +2,10 @@
 pragma solidity 0.8.26;
 
 /// @notice WETH9-shaped wrapped native token used by the native MNT tests.
-/// @dev Mirrors the two properties of the real Mantle WMNT deployment that the Router
-/// depends on, both verified on chain:
-/// - `deposit` and `withdraw` are backed 1:1 by held native currency, not bridge-minted;
-/// - a plain value transfer is accepted and re-wrapped by `receive`.
-/// The second property is not incidental. Without it, paying the wrapped native token as a
-/// recipient would revert and `test_nativeOut_wrappedNativeAsFinalRecipientReverts` would
-/// pass for the wrong reason, hiding the silent-loss path that check exists to close.
+/// @dev Mirrors two on-chain properties of the real WMNT deployment: `deposit` and `withdraw`
+/// are backed 1:1 by held native currency, and a plain value transfer is re-wrapped by
+/// `receive`. Dropping the second would make the wrapped-native-recipient test pass because
+/// the payout reverts, hiding the silent-loss path it exists to close.
 contract MockWrappedNative {
     string public constant name = "Mock Wrapped Native";
     string public constant symbol = "MWN";
