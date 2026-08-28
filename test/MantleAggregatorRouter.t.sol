@@ -11,6 +11,7 @@ import {RouterAccessManager} from "../src/RouterAccessManager.sol";
 import {Candidate, SwapParams, IMantleAggregatorRouter} from "../src/interfaces/IMantleAggregatorRouter.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 import {MockAdapter, MockVenue, PoisonBalanceToken, OverlongBalanceToken, NoReturnERC20} from "./mocks/MockAdapter.sol";
+import {MockWrappedNative} from "./mocks/MockWrappedNative.sol";
 
 contract MantleAggregatorRouterV2 is MantleAggregatorRouter {
     function version() external pure returns (uint256) {
@@ -21,7 +22,12 @@ contract MantleAggregatorRouterV2 is MantleAggregatorRouter {
 contract MantleAggregatorRouterTest is Test {
     uint256 private constant AMOUNT_IN = 100 ether;
     uint256 private constant MIN_OUT = 90 ether;
-    uint256 private constant REVERT_BOMB_GAS_LIMIT = 650_000;
+    /// @dev Sentinel bound proving the 300,000-byte Adapter revert is never copied.
+    /// Not copying costs roughly 610,000 gas; a full copy adds about 200,000 more for
+    /// memory expansion alone, so any bound between the two detects the regression.
+    /// 800,000 is chosen over a tighter bound so ordinary codegen drift does not
+    /// produce false failures while the copy regression still overshoots it.
+    uint256 private constant REVERT_BOMB_GAS_LIMIT = 800_000;
 
     address private user = makeAddr("user");
     address private recipient = makeAddr("recipient");
@@ -31,6 +37,7 @@ contract MantleAggregatorRouterTest is Test {
     MantleAggregatorRouter private router;
     MockERC20 private tokenIn;
     MockERC20 private tokenOut;
+    MockWrappedNative private wrappedNative;
     MockAdapter private adapter0;
     MockAdapter private adapter1;
     MockAdapter private adapter2;
@@ -41,10 +48,12 @@ contract MantleAggregatorRouterTest is Test {
     function setUp() external {
         manager = new RouterAccessManager(address(this), 10 minutes);
         implementation = new MantleAggregatorRouter();
+        wrappedNative = new MockWrappedNative();
         ERC1967Proxy proxy = new ERC1967Proxy(
-            address(implementation), abi.encodeCall(MantleAggregatorRouter.initialize, (address(manager)))
+            address(implementation),
+            abi.encodeCall(MantleAggregatorRouter.initialize, (address(manager), address(wrappedNative)))
         );
-        router = MantleAggregatorRouter(address(proxy));
+        router = MantleAggregatorRouter(payable(address(proxy)));
 
         tokenIn = new MockERC20("Input", "IN");
         tokenOut = new MockERC20("Output", "OUT");
@@ -251,6 +260,7 @@ contract MantleAggregatorRouterTest is Test {
         assertEq(adapter0.execCount(), 0);
         assertEq(adapter1.execCount(), 1);
         // Capturing or bubbling the 300,000-byte Adapter revert exceeds this bound.
+        // See REVERT_BOMB_GAS_LIMIT for why the bound is loose rather than tight.
         assertLt(gasUsed, REVERT_BOMB_GAS_LIMIT);
     }
 
@@ -536,9 +546,9 @@ contract MantleAggregatorRouterTest is Test {
 
     function test_implementationAndProxyCannotBeInitializedTwice() external {
         vm.expectRevert();
-        implementation.initialize(address(manager));
+        implementation.initialize(address(manager), address(wrappedNative));
         vm.expectRevert();
-        router.initialize(address(manager));
+        router.initialize(address(manager), address(wrappedNative));
     }
 
     function test_unauthorizedAccountCannotPauseOrConfigure() external {
@@ -558,7 +568,7 @@ contract MantleAggregatorRouterTest is Test {
         MantleAggregatorRouterV2 newImplementation = new MantleAggregatorRouterV2();
         router.upgradeToAndCall(address(newImplementation), "");
 
-        assertEq(MantleAggregatorRouterV2(address(router)).version(), 2);
+        assertEq(MantleAggregatorRouterV2(payable(address(router))).version(), 2);
         assertTrue(router.adapterEnabled(address(adapter0)));
         assertFalse(router.adapterEnabled(address(adapter1)));
         assertEq(tokenIn.allowance(user, address(router)), allowanceBefore);

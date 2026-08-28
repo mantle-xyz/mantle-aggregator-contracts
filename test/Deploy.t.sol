@@ -12,6 +12,7 @@ import {
     MockSwapRouter,
     RouterStub
 } from "./mocks/MockProtocols.sol";
+import {MockWrappedNative} from "./mocks/MockWrappedNative.sol";
 
 contract DeployHarness is Deploy {
     function validatePropVenue(address propVenue) external view returns (address factoryAddress) {
@@ -21,6 +22,10 @@ contract DeployHarness is Deploy {
     function validateV3Dependencies(address v3Factory, address quoterV2, address swapRouter) external view {
         _validateV3Dependencies(v3Factory, quoterV2, swapRouter);
     }
+
+    function validateWrappedNative(address wrappedNative) external view {
+        _validateWrappedNative(wrappedNative);
+    }
 }
 
 contract DeployTest is Test {
@@ -28,6 +33,25 @@ contract DeployTest is Test {
 
     function setUp() external {
         deployHarness = new DeployHarness();
+    }
+
+    /// @dev The wrapped native token is bound once in `initialize` and has no setter, so a
+    /// mistake is only correctable by redeploying the Proxy. The script checks only what it can
+    /// actually establish: probing `deposit` and `withdraw` selectors would be a heuristic that
+    /// neither proves WETH9 semantics nor sees through a proxy.
+    function test_validateWrappedNativeAcceptsContract() external {
+        MockWrappedNative wrappedNative = new MockWrappedNative();
+        deployHarness.validateWrappedNative(address(wrappedNative));
+    }
+
+    function test_validateWrappedNativeRejectsZeroAddress() external {
+        vm.expectRevert("WRAPPED_NATIVE");
+        deployHarness.validateWrappedNative(address(0));
+    }
+
+    function test_validateWrappedNativeRejectsCodelessAddress() external {
+        vm.expectRevert("WRAPPED_NATIVE");
+        deployHarness.validateWrappedNative(address(0xBEEF));
     }
 
     function test_validatePropVenueReturnsFactory() external {

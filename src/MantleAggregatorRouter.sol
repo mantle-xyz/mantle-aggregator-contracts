@@ -13,12 +13,17 @@ import {Address} from "@openzeppelin/contracts/utils/Address.sol";
 
 import {IAdapter} from "./interfaces/IAdapter.sol";
 import {IMantleAggregatorRouter, Candidate, SwapParams} from "./interfaces/IMantleAggregatorRouter.sol";
+import {IWrappedNative} from "./interfaces/IWrappedNative.sol";
 import {EvaluationResultCodec} from "./libraries/EvaluationResultCodec.sol";
 import {RouteResultCodec} from "./libraries/RouteResultCodec.sol";
 
 /// @title Mantle Aggregator Router
 /// @notice Executes direct or execution-time-ranked exact-input swaps through governance-enabled Adapters.
 /// @dev Candidate attempts are isolated through an external self-call so any failed attempt rolls back atomically.
+/// @dev Native currency is normalised only at the edges of a route: the sentinel is resolved before
+/// validation and unwrapped after settlement, so quoting, the attempt self-call, and every Adapter
+/// see plain ERC-20. `NativeContext` is absent from every signature that crosses the self-call
+/// boundary, which makes breaking that rule a compile error rather than a review convention.
 contract MantleAggregatorRouter is
     IMantleAggregatorRouter,
     UUPSUpgradeable,
@@ -31,9 +36,16 @@ contract MantleAggregatorRouter is
     uint8 public constant HARD_MAX_CANDIDATES = 8;
     uint8 public constant HARD_MAX_ATTEMPTS = 4;
 
+    /// @notice Address supplied as `tokenIn` or `tokenOut` to signal native currency.
+    /// @dev Codeless on Mantle, so the `code.length` guards in `_tryBalanceOf` and the Adapters
+    /// catch it if it ever escapes resolution. Defence in depth only; `_validateStructure`
+    /// asserts resolution outright.
+    address public constant NATIVE_SENTINEL = 0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE;
+
     /// @custom:storage-location erc7201:mantle.storage.AggregatorRouter
     struct RouterStorage {
         mapping(address adapter => bool enabled) adapterEnabled;
+        address wrappedNative;
     }
 
     struct Evaluation {
@@ -48,6 +60,25 @@ contract MantleAggregatorRouter is
         uint256 actualAmountOut;
     }
 
+    /// @dev Settlement baselines snapshotted before the payer input is pulled.
+    /// Treated as read-only after construction: it is passed by memory reference,
+    /// so a write by any callee would silently propagate back to the caller.
+    struct Baselines {
+        uint256 routerInput;
+        uint256 recipientOutput;
+    }
+
+    /// @dev Outcome of native resolution. Never crosses the `executeAttempt` self-call boundary,
+    /// which is what keeps native semantics out of the attempt machinery. `wrappedNative` caches
+    /// the single storage read done by `_resolveNative` and stays zero on pure ERC-20 routes.
+    /// Read-only after construction.
+    struct NativeContext {
+        bool inputIsNative;
+        bool outputIsNative;
+        address finalRecipient;
+        address wrappedNative;
+    }
+
     /// @dev ERC-7201 slot derived from `mantle.storage.AggregatorRouter`.
     bytes32 private constant ROUTER_STORAGE_LOCATION =
         0xbc0696282caf46275bbbb189a0167195a1c98935dfc256613f9403f5c1069000;
@@ -60,15 +91,30 @@ contract MantleAggregatorRouter is
         _disableInitializers();
     }
 
-    /// @notice Initializes the Router Proxy with its AccessManager authority.
+    /// @notice Initializes the Router Proxy with its AccessManager authority and wrapped native token.
+    /// @dev `wrappedNative_` lives in Proxy storage, not an implementation immutable: `_authorizeUpgrade`
+    /// does not inspect the incoming implementation, so an immutable would have to be re-supplied
+    /// correctly on every upgrade. Set once here, with no setter.
     /// @param initialAuthority Deployed authority contract governing configuration, pause, rescue, and upgrades.
-    function initialize(address initialAuthority) external initializer {
+    /// @param wrappedNative_ Canonical wrapped native token used for every wrap and unwrap.
+    function initialize(address initialAuthority, address wrappedNative_) external initializer {
         if (initialAuthority == address(0) || initialAuthority.code.length == 0) {
             revert InvalidAuthority(initialAuthority);
+        }
+        if (wrappedNative_ == address(0) || wrappedNative_.code.length == 0) {
+            revert InvalidWrappedNative(wrappedNative_);
         }
         __UUPSUpgradeable_init();
         __AccessManaged_init(initialAuthority);
         __Pausable_init();
+        _getRouterStorage().wrappedNative = wrappedNative_;
+    }
+
+    /// @notice Returns the canonical wrapped native token bound at initialization.
+    /// @return Wrapped native token address.
+    // forge-lint: disable-next-line(mixed-case-function)
+    function WMNT() public view returns (address) {
+        return _getRouterStorage().wrappedNative;
     }
 
     /// @notice Returns whether an Adapter is currently eligible for routing.
@@ -136,6 +182,7 @@ contract MantleAggregatorRouter is
     /// @inheritdoc IMantleAggregatorRouter
     function swapViaCandidate(SwapParams calldata params, Candidate calldata candidate)
         external
+        payable
         override
         nonReentrant
         whenNotPaused
@@ -143,19 +190,20 @@ contract MantleAggregatorRouter is
     {
         Candidate[] memory candidates = new Candidate[](1);
         candidates[0] = candidate;
-        SwapParams memory p = params;
-        _validateStructure(p, candidates);
+        (SwapParams memory p, NativeContext memory ctx) = _resolveNative(params);
+        _validateStructure(p, ctx, candidates);
 
         bool[] memory availability = _cacheAvailability(candidates);
         if (!availability[0]) revert CandidateUnavailable(0);
 
-        (uint256 routerInputBase, uint256 recipientOutputBase) = _recordBaselinesAndPull(p, msg.sender);
-        AttemptOutcome memory outcome = _callAttempt(p, candidates[0], routerInputBase, recipientOutputBase);
+        Baselines memory baselines = _recordBaselinesAndPull(p, ctx);
+        AttemptOutcome memory outcome = _callAttempt(p, candidates[0], baselines);
         if (!outcome.ok) {
             uint256 failureState = RouteResultCodec.setFailureCode(0, 0, RouteResultCodec.ATTEMPT_FAILED);
             revert AttemptsExhausted(failureState);
         }
-        return _finalize(p, msg.sender, 0, 0, routerInputBase, recipientOutputBase, outcome.actualAmountOut);
+        actualAmountOut = _finalize(p, ctx, baselines, 0, 0, outcome.actualAmountOut);
+        return _settleNativeOutput(ctx, actualAmountOut);
     }
 
     /// @inheritdoc IMantleAggregatorRouter
@@ -164,29 +212,27 @@ contract MantleAggregatorRouter is
         Candidate calldata primary,
         Candidate[] calldata fallbacks,
         uint8 maxAttempts
-    ) external override nonReentrant whenNotPaused returns (uint256 actualAmountOut) {
+    ) external payable override nonReentrant whenNotPaused returns (uint256 actualAmountOut) {
         Candidate[] memory candidates = new Candidate[](fallbacks.length + 1);
         candidates[0] = primary;
         for (uint256 i = 0; i < fallbacks.length; ++i) {
             candidates[i + 1] = fallbacks[i];
         }
-        SwapParams memory p = params;
-        _validateStructure(p, candidates);
+        (SwapParams memory p, NativeContext memory ctx) = _resolveNative(params);
+        _validateStructure(p, ctx, candidates);
         _validateMaxAttempts(maxAttempts, candidates.length);
         bool[] memory availability = _cacheAvailability(candidates);
 
-        uint256 routerInputBase;
-        uint256 recipientOutputBase;
+        Baselines memory baselines;
         uint256 failureState;
         bool inputPulled;
 
         if (availability[0]) {
-            (routerInputBase, recipientOutputBase) = _recordBaselinesAndPull(p, msg.sender);
+            baselines = _recordBaselinesAndPull(p, ctx);
             inputPulled = true;
-            AttemptOutcome memory primaryOutcome = _callAttempt(p, candidates[0], routerInputBase, recipientOutputBase);
+            AttemptOutcome memory primaryOutcome = _callAttempt(p, candidates[0], baselines);
             if (primaryOutcome.ok) {
-                return
-                    _finalize(p, msg.sender, 0, 0, routerInputBase, recipientOutputBase, primaryOutcome.actualAmountOut);
+                return _settleNativeOutput(ctx, _finalize(p, ctx, baselines, 0, 0, primaryOutcome.actualAmountOut));
             }
             failureState = RouteResultCodec.setFailureCode(0, 0, RouteResultCodec.ATTEMPT_FAILED);
         }
@@ -203,24 +249,24 @@ contract MantleAggregatorRouter is
         );
 
         if (!inputPulled) {
-            (routerInputBase, recipientOutputBase) = _recordBaselinesAndPull(p, msg.sender);
+            baselines = _recordBaselinesAndPull(p, ctx);
         }
-        return _attemptRanked(
-            p, candidates, evaluation, maxAttempts - 1, msg.sender, routerInputBase, recipientOutputBase, failureState
-        );
+        actualAmountOut = _attemptRanked(p, ctx, candidates, evaluation, baselines, maxAttempts - 1, failureState);
+        return _settleNativeOutput(ctx, actualAmountOut);
     }
 
     /// @inheritdoc IMantleAggregatorRouter
     function swapBestOf(SwapParams calldata params, Candidate[] calldata candidates)
         external
+        payable
         override
         nonReentrant
         whenNotPaused
         returns (uint256 actualAmountOut)
     {
-        SwapParams memory p = params;
+        (SwapParams memory p, NativeContext memory ctx) = _resolveNative(params);
         Candidate[] memory candidateList = candidates;
-        _validateStructure(p, candidateList);
+        _validateStructure(p, ctx, candidateList);
         bool[] memory availability = _cacheAvailability(candidateList);
         Evaluation memory evaluation = _quoteAndRank(p, candidateList, availability, 0);
         if (evaluation.eligibleCount == 0) {
@@ -232,21 +278,23 @@ contract MantleAggregatorRouter is
             EvaluationResultCodec.encode(evaluation.rankedEligible[0], evaluation.evaluationState)
         );
 
-        (uint256 routerInputBase, uint256 recipientOutputBase) = _recordBaselinesAndPull(p, msg.sender);
-        return _attemptRanked(p, candidateList, evaluation, 1, msg.sender, routerInputBase, recipientOutputBase, 0);
+        Baselines memory baselines = _recordBaselinesAndPull(p, ctx);
+        actualAmountOut = _attemptRanked(p, ctx, candidateList, evaluation, baselines, 1, 0);
+        return _settleNativeOutput(ctx, actualAmountOut);
     }
 
     /// @inheritdoc IMantleAggregatorRouter
     function swapBestOfWithFallback(SwapParams calldata params, Candidate[] calldata candidates, uint8 maxAttempts)
         external
+        payable
         override
         nonReentrant
         whenNotPaused
         returns (uint256 actualAmountOut)
     {
-        SwapParams memory p = params;
+        (SwapParams memory p, NativeContext memory ctx) = _resolveNative(params);
         Candidate[] memory candidateList = candidates;
-        _validateStructure(p, candidateList);
+        _validateStructure(p, ctx, candidateList);
         _validateMaxAttempts(maxAttempts, candidateList.length);
         bool[] memory availability = _cacheAvailability(candidateList);
         Evaluation memory evaluation = _quoteAndRank(p, candidateList, availability, 0);
@@ -259,11 +307,9 @@ contract MantleAggregatorRouter is
             EvaluationResultCodec.encode(evaluation.rankedEligible[0], evaluation.evaluationState)
         );
 
-        (uint256 routerInputBase, uint256 recipientOutputBase) = _recordBaselinesAndPull(p, msg.sender);
-        return
-            _attemptRanked(
-                p, candidateList, evaluation, maxAttempts, msg.sender, routerInputBase, recipientOutputBase, 0
-            );
+        Baselines memory baselines = _recordBaselinesAndPull(p, ctx);
+        actualAmountOut = _attemptRanked(p, ctx, candidateList, evaluation, baselines, maxAttempts, 0);
+        return _settleNativeOutput(ctx, actualAmountOut);
     }
 
     /// @notice Executes one isolated Candidate attempt on behalf of the Router itself.
@@ -341,30 +387,20 @@ contract MantleAggregatorRouter is
     /// @dev Attempts ranked Candidates until one settles or the attempt budget is exhausted.
     function _attemptRanked(
         SwapParams memory p,
+        NativeContext memory ctx,
         Candidate[] memory candidates,
         Evaluation memory evaluation,
+        Baselines memory baselines,
         uint8 attemptBudget,
-        address payer,
-        uint256 routerInputBase,
-        uint256 recipientOutputBase,
         uint256 failureState
     ) private returns (uint256 actualAmountOut) {
         uint8 attempted;
         for (uint8 rank = 0; rank < evaluation.eligibleCount && attempted < attemptBudget; ++rank) {
             uint8 candidateIndex = evaluation.rankedEligible[rank];
             ++attempted;
-            AttemptOutcome memory outcome =
-                _callAttempt(p, candidates[candidateIndex], routerInputBase, recipientOutputBase);
+            AttemptOutcome memory outcome = _callAttempt(p, candidates[candidateIndex], baselines);
             if (outcome.ok) {
-                return _finalize(
-                    p,
-                    payer,
-                    candidateIndex,
-                    failureState,
-                    routerInputBase,
-                    recipientOutputBase,
-                    outcome.actualAmountOut
-                );
+                return _finalize(p, ctx, baselines, candidateIndex, failureState, outcome.actualAmountOut);
             }
             failureState =
                 RouteResultCodec.setFailureCode(failureState, candidateIndex, RouteResultCodec.ATTEMPT_FAILED);
@@ -373,13 +409,14 @@ contract MantleAggregatorRouter is
     }
 
     /// @dev Executes one self-call rollback boundary without copying failure returndata.
-    function _callAttempt(
-        SwapParams memory p,
-        Candidate memory candidate,
-        uint256 routerInputBase,
-        uint256 recipientOutputBase
-    ) private returns (AttemptOutcome memory outcome) {
-        try this.executeAttempt(p, candidate, routerInputBase, recipientOutputBase) returns (uint256 actualAmountOut) {
+    /// @dev Only the two baseline scalars cross the boundary, never any route context.
+    function _callAttempt(SwapParams memory p, Candidate memory candidate, Baselines memory baselines)
+        private
+        returns (AttemptOutcome memory outcome)
+    {
+        try this.executeAttempt(
+            p, candidate, baselines.routerInput, baselines.recipientOutput
+        ) returns (uint256 actualAmountOut) {
             outcome.ok = true;
             outcome.actualAmountOut = actualAmountOut;
         } catch {
@@ -440,19 +477,99 @@ contract MantleAggregatorRouter is
         }
     }
 
-    /// @dev Records settlement baselines and pulls the exact input amount from the payer.
-    function _recordBaselinesAndPull(SwapParams memory p, address payer)
+    /// @dev Resolves the native sentinel to the wrapped native token and validates `msg.value`,
+    /// once, for every entrypoint. Returned parameters carry no sentinel, so every downstream
+    /// helper and Adapter stays purely ERC-20.
+    /// @dev The only place `msg.value` is inspected. Keep it that way: the single `else` branch
+    /// is what stops a non-native path from silently accepting attached value.
+    /// @param params Caller-supplied parameters, possibly naming native currency.
+    /// @return p Resolved parameters with wrapped native substituted for the sentinel.
+    /// @return ctx Native resolution outcome, never passed across the self-call boundary.
+    function _resolveNative(SwapParams calldata params)
         private
-        returns (uint256 routerInputBase, uint256 recipientOutputBase)
+        view
+        returns (SwapParams memory p, NativeContext memory ctx)
     {
-        recipientOutputBase = _balanceOrRevert(p.tokenOut, p.recipient);
-        routerInputBase = _balanceOrRevert(p.tokenIn, address(this));
-        if (!IERC20(p.tokenIn).trySafeTransferFrom(payer, address(this), p.amountIn)) {
+        p = params;
+        ctx.finalRecipient = p.recipient;
+
+        // The route's only wrapped native storage read, skipped entirely by ERC-20 swaps.
+        if (p.tokenIn == NATIVE_SENTINEL || p.tokenOut == NATIVE_SENTINEL) {
+            ctx.wrappedNative = _getRouterStorage().wrappedNative;
+        }
+
+        if (p.tokenIn == NATIVE_SENTINEL) {
+            if (msg.value != p.amountIn) revert InvalidNativeValue(p.amountIn, msg.value);
+            ctx.inputIsNative = true;
+            p.tokenIn = ctx.wrappedNative;
+        } else {
+            if (msg.value != 0) revert InvalidNativeValue(0, msg.value);
+        }
+
+        if (p.tokenOut == NATIVE_SENTINEL) {
+            ctx.outputIsNative = true;
+            p.tokenOut = ctx.wrappedNative;
+            // The Router stands in so settlement still measures an ERC-20 balance delta.
+            // `ctx.finalRecipient` keeps the end recipient for `_validateStructure` and payout.
+            p.recipient = address(this);
+        }
+    }
+
+    /// @dev Unwraps the settled output and forwards it when `tokenOut` named native currency.
+    /// @dev Runs strictly after `_finalize`, so every balance invariant has already been
+    /// asserted before value leaves the contract, and the reentrancy guard held by the
+    /// entrypoint still covers the transfer.
+    /// @param ctx Native resolution outcome for this route.
+    /// @param actualAmountOut Settled output already verified by `_finalize`.
+    /// @return The same settled amount.
+    function _settleNativeOutput(NativeContext memory ctx, uint256 actualAmountOut) private returns (uint256) {
+        if (!ctx.outputIsNative) return actualAmountOut;
+
+        // Exact delta, as everywhere else. The pre-balance is not assumed zero: forced
+        // transfers can strand native currency here without passing through `receive`.
+        uint256 nativeBefore = address(this).balance;
+        IWrappedNative(ctx.wrappedNative).withdraw(actualAmountOut);
+        if (address(this).balance - nativeBefore != actualAmountOut) {
+            revert UnexpectedNativeDelta(actualAmountOut);
+        }
+        Address.sendValue(payable(ctx.finalRecipient), actualAmountOut);
+        return actualAmountOut;
+    }
+
+    /// @notice Accepts native currency only as the proceeds of a wrapped native unwrap.
+    /// @dev Deliberately not `nonReentrant`: `withdraw` calls back while the entrypoint still
+    /// holds the transient lock, so guarding this would deadlock every native-out route. Safe
+    /// because the body touches no state.
+    /// @dev Forced transfers (selfdestruct, block rewards) bypass this, so
+    /// `rescueRouterAsset(address(0), ...)` is still required.
+    receive() external payable {
+        if (msg.sender != WMNT()) revert UnexpectedNativeSender(msg.sender);
+    }
+
+    /// @dev Records settlement baselines and funds the Router with the exact input amount.
+    /// The payer is always `msg.sender`; internal calls preserve the message context.
+    /// @dev Both baselines are taken before funding, so the deposit stands in for the pull and
+    /// satisfies the same exact-delta and residual assertions with no native special case.
+    /// @dev The baselines never name the same (token, account) pair: non-native routes forbid
+    /// `recipient == address(this)`, and native-out routes make the Router the recipient of the
+    /// wrapped native, which `tokenIn` cannot also be without tripping `SameToken`.
+    function _recordBaselinesAndPull(SwapParams memory p, NativeContext memory ctx)
+        private
+        returns (Baselines memory baselines)
+    {
+        baselines.recipientOutput = _balanceOrRevert(p.tokenOut, p.recipient);
+        baselines.routerInput = _balanceOrRevert(p.tokenIn, address(this));
+        if (ctx.inputIsNative) {
+            // `p.tokenIn` is the resolved wrapped native already, and `msg.value` was checked
+            // in `_resolveNative`. A trusted dependency's failure bubbles rather than being
+            // classified as a Candidate-level failure.
+            IWrappedNative(p.tokenIn).deposit{value: p.amountIn}();
+        } else if (!IERC20(p.tokenIn).trySafeTransferFrom(msg.sender, address(this), p.amountIn)) {
             revert TokenCallFailed(p.tokenIn, IERC20.transferFrom.selector);
         }
         uint256 routerInputAfter = _balanceOrRevert(p.tokenIn, address(this));
-        if (routerInputAfter < routerInputBase || routerInputAfter - routerInputBase != p.amountIn) {
-            uint256 actual = routerInputAfter < routerInputBase ? 0 : routerInputAfter - routerInputBase;
+        if (routerInputAfter < baselines.routerInput || routerInputAfter - baselines.routerInput != p.amountIn) {
+            uint256 actual = routerInputAfter < baselines.routerInput ? 0 : routerInputAfter - baselines.routerInput;
             revert UnexpectedInputDelta(address(this), p.amountIn, actual);
         }
     }
@@ -460,40 +577,72 @@ contract MantleAggregatorRouter is
     /// @dev Verifies final balances, emits the route result, and returns the settled output.
     function _finalize(
         SwapParams memory p,
-        address payer,
+        NativeContext memory ctx,
+        Baselines memory baselines,
         uint8 executedIndex,
         uint256 failureState,
-        uint256 routerInputBase,
-        uint256 recipientOutputBase,
         uint256 attemptedAmountOut
     ) private returns (uint256 actualAmountOut) {
         uint256 routerInputAfter = _balanceOrRevert(p.tokenIn, address(this));
-        if (routerInputAfter != routerInputBase) {
-            revert UnexpectedResidualInput(address(this), routerInputBase, routerInputAfter);
+        if (routerInputAfter != baselines.routerInput) {
+            revert UnexpectedResidualInput(address(this), baselines.routerInput, routerInputAfter);
         }
         uint256 recipientOutputAfter = _balanceOrRevert(p.tokenOut, p.recipient);
-        if (recipientOutputAfter < recipientOutputBase) revert FinalSettlementFailed();
-        actualAmountOut = recipientOutputAfter - recipientOutputBase;
+        if (recipientOutputAfter < baselines.recipientOutput) revert FinalSettlementFailed();
+        actualAmountOut = recipientOutputAfter - baselines.recipientOutput;
         if (actualAmountOut < p.minAmountOut || actualAmountOut != attemptedAmountOut) {
             revert FinalSettlementFailed();
         }
 
+        // Report the route as the caller expressed it, not as it was resolved: a native leg
+        // emits the sentinel, and the recipient is the end recipient rather than the Router.
         uint256 routeResult = RouteResultCodec.encode(executedIndex, failureState);
         emit RouteExecuted(
-            p.routingId, payer, p.recipient, p.tokenIn, p.tokenOut, p.amountIn, actualAmountOut, routeResult
+            p.routingId,
+            msg.sender,
+            ctx.outputIsNative ? ctx.finalRecipient : p.recipient,
+            ctx.inputIsNative ? NATIVE_SENTINEL : p.tokenIn,
+            ctx.outputIsNative ? NATIVE_SENTINEL : p.tokenOut,
+            p.amountIn,
+            actualAmountOut,
+            routeResult
         );
     }
 
     /// @dev Validates route parameters and Candidate uniqueness before external calls.
-    function _validateStructure(SwapParams memory p, Candidate[] memory candidates) private view {
+    /// @dev Runs on resolved parameters on every path, so the sentinel assertion below catches a
+    /// future entrypoint that skips resolution.
+    /// @dev Recipient rules use `effectiveRecipient`, not `p.recipient`: native-out overwrites the
+    /// latter with the Router, so checking it would exempt native routes from every recipient rule.
+    function _validateStructure(SwapParams memory p, NativeContext memory ctx, Candidate[] memory candidates)
+        private
+        view
+    {
         if (block.timestamp > p.deadline) revert DeadlineExpired(p.deadline, block.timestamp);
         if (p.tokenIn == address(0) || p.tokenOut == address(0)) revert ZeroToken();
+        if (p.tokenIn == NATIVE_SENTINEL || p.tokenOut == NATIVE_SENTINEL) {
+            revert UnresolvedNativeSentinel();
+        }
+        // Also rejects the degenerate native pairs, which resolve to wrapped native on both
+        // sides. A pure wrap or unwrap is not a swap.
         if (p.tokenIn == p.tokenOut) revert SameToken();
         if (p.amountIn == 0) revert ZeroAmountIn();
         if (p.minAmountOut == 0) revert ZeroMinAmountOut();
-        if (p.recipient == address(0) || p.recipient == address(this)) {
-            revert BadRecipient(p.recipient);
+
+        if (ctx.outputIsNative && p.recipient != address(this)) revert BadRecipient(p.recipient);
+        address effectiveRecipient = ctx.outputIsNative ? ctx.finalRecipient : p.recipient;
+        if (effectiveRecipient == address(0) || effectiveRecipient == address(this)) {
+            revert BadRecipient(effectiveRecipient);
         }
+        // Never a legitimate destination: a protocol marker, and codeless, so paying it burns
+        // the output.
+        if (effectiveRecipient == NATIVE_SENTINEL) revert BadRecipient(effectiveRecipient);
+        // WETH9-style wrapped natives re-wrap plain value transfers, so paying one would
+        // succeed while delivering nothing, after every balance assertion had already passed.
+        if (ctx.outputIsNative && effectiveRecipient == ctx.wrappedNative) {
+            revert BadRecipient(effectiveRecipient);
+        }
+
         if (candidates.length == 0) revert EmptyCandidates();
         if (candidates.length > HARD_MAX_CANDIDATES) {
             revert TooManyCandidates(candidates.length, HARD_MAX_CANDIDATES);
@@ -506,8 +655,8 @@ contract MantleAggregatorRouter is
                 // forge-lint: disable-next-line(unsafe-typecast)
                 revert InvalidCandidate(uint8(i), candidate.adapter, candidate.venue);
             }
-            if (p.recipient == candidate.adapter || p.recipient == candidate.venue) {
-                revert BadRecipient(p.recipient);
+            if (effectiveRecipient == candidate.adapter || effectiveRecipient == candidate.venue) {
+                revert BadRecipient(effectiveRecipient);
             }
             for (uint256 j = 0; j < i; ++j) {
                 if (candidates[j].adapter == candidate.adapter && candidates[j].venue == candidate.venue) {
