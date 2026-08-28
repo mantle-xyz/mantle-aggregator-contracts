@@ -7,6 +7,7 @@ import {PropAMMAdapter} from "../src/adapters/PropAMMAdapter.sol";
 import {UniswapV3Adapter} from "../src/adapters/UniswapV3Adapter.sol";
 import {BaseAdapter} from "../src/adapters/BaseAdapter.sol";
 import {IAdapter} from "../src/interfaces/IAdapter.sol";
+import {IQuoterV2, IV3SwapRouter} from "../src/interfaces/IUniswapV3.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 import {
     RouterStub,
@@ -136,6 +137,14 @@ contract AdaptersTest is Test {
         assertEq(token0.balanceOf(address(adapter)), 1 ether);
         assertEq(token0.allowance(address(adapter), address(venue)), 0);
         assertEq(token0.balanceOf(address(venue)), 0);
+    }
+
+    /// @dev The V3 mocks implement the same interfaces the Adapter calls, so a struct edit moves
+    /// both sides together and every other V3 test stays green. These literals are the only thing
+    /// tying the Adapter to the deployed SwapRouter02 and QuoterV2 ABIs.
+    function test_v3PeripherySelectorsArePinned() external pure {
+        assertEq(IV3SwapRouter.exactInputSingle.selector, bytes4(0x04e45aaf));
+        assertEq(IQuoterV2.quoteExactInputSingle.selector, bytes4(0xc6a5026a));
     }
 
     function test_v3Adapter_quotesCanonicalPoolAndExecutesWithAllowanceCleanup() external {

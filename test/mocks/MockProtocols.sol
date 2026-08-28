@@ -2,7 +2,7 @@
 pragma solidity 0.8.26;
 
 import {IMantlePropAmmVenue} from "../../src/interfaces/IPropAMM.sol";
-import {IUniswapV3Factory, IUniswapV3Pool, IQuoterV2, ISwapRouter} from "../../src/interfaces/IUniswapV3.sol";
+import {IUniswapV3Factory, IUniswapV3Pool, IQuoterV2, IV3SwapRouter} from "../../src/interfaces/IUniswapV3.sol";
 import {MockERC20} from "./MockERC20.sol";
 
 contract RouterStub {}
@@ -156,7 +156,7 @@ contract MockPropVenue is IMantlePropAmmVenue {
             }
         }
 
-            contract MockSwapRouter is ISwapRouter {
+            contract MockSwapRouter is IV3SwapRouter {
                 address public immutable override factory;
                 uint256 public amountOut;
                 bool public shouldRevert;
@@ -172,7 +172,6 @@ contract MockPropVenue is IMantlePropAmmVenue {
 
                 function exactInputSingle(ExactInputSingleParams calldata params) external payable returns (uint256) {
                     require(!shouldRevert, "V3_SWAP");
-                    require(block.timestamp <= params.deadline, "DEADLINE");
                     require(amountOut >= params.amountOutMinimum, "MIN_OUT");
                     require(
                         MockERC20(params.tokenIn).transferFrom(msg.sender, address(0xdead), params.amountIn), "PULL"

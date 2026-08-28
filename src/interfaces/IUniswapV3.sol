@@ -57,9 +57,12 @@ interface IQuoterV2 is IUniswapV3PeripheryImmutableState {
         returns (uint256 amountOut, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate);
 }
 
-/// @title Uniswap V3 SwapRouter interface
+/// @title Uniswap V3 SwapRouter02 swap interface
 /// @notice Executes exact-input swaps against a single V3 pool.
-interface ISwapRouter is IUniswapV3PeripheryImmutableState {
+/// @dev SwapRouter02's `IV3SwapRouter`, not the legacy `SwapRouter`: dropping `deadline` moves the
+/// selector from `0x414bf389` to `0x04e45aaf`, so a legacy fork needs its own Adapter rather than a
+/// reconfigured one. Nothing is lost, since the Router rejects an expired deadline before quoting.
+interface IV3SwapRouter is IUniswapV3PeripheryImmutableState {
     /// @notice Parameters for a single-pool exact-input swap.
     struct ExactInputSingleParams {
         /// @notice Token supplied by the caller.
@@ -70,8 +73,6 @@ interface ISwapRouter is IUniswapV3PeripheryImmutableState {
         uint24 fee;
         /// @notice Address receiving tokenOut.
         address recipient;
-        /// @notice Latest timestamp at which the swap may execute.
-        uint256 deadline;
         /// @notice Exact amount of tokenIn to swap.
         uint256 amountIn;
         /// @notice Minimum acceptable tokenOut amount.
@@ -81,7 +82,7 @@ interface ISwapRouter is IUniswapV3PeripheryImmutableState {
     }
 
     /// @notice Executes an exact-input swap through one V3 pool.
-    /// @param params Token pair, recipient, deadline, amounts, fee tier, and optional price limit.
+    /// @param params Token pair, recipient, amounts, fee tier, and optional price limit.
     /// @return amountOut Actual output amount produced by the swap.
     function exactInputSingle(ExactInputSingleParams calldata params) external payable returns (uint256 amountOut);
 }

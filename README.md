@@ -147,3 +147,11 @@ script validates their code and requires both periphery contracts to expose the
 configured Factory through `factory()`. The Adapter trusts those immutable
 dependencies. During every quote and execution, it still requires the Candidate
 Pool to equal `V3_FACTORY.getPool(tokenIn, tokenOut, poolFee)`.
+
+`V3_SWAP_ROUTER` must be a **SwapRouter02**. The Adapter encodes
+`IV3SwapRouter.ExactInputSingleParams` (`0x04e45aaf`); the legacy `SwapRouter` carries an
+extra `deadline` field and answers to `0x414bf389`. The deployment script cannot tell them
+apart, because `factory()` is identical and `exactInputSingle` is state-changing, so a
+mismatch stays silent until the first Route, where every quote succeeds and every Candidate
+ends in `AttemptsExhausted`. Check the selector against the configured router's verified ABI
+before broadcasting, and give a legacy-`SwapRouter` fork its own Adapter.
