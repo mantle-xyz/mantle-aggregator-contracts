@@ -103,6 +103,36 @@ benchmarks. The script writes `deployments/<chainId>-<routerProxy>.json`.
 testing. Production should use the upstream five-day value (`432000`) or a
 separately reviewed production manager.
 
+### Adding a Prop Adapter to a live Router
+
+`PropAMMAdapter.PROP_VENUE` is immutable, so a second Prop Venue needs a second
+Adapter. `script/DeployPropAdapter.s.sol` binds one to an existing Router
+without standing up a new deployment. It runs in two broadcasts because
+`CONFIG_ROLE` carries an execution delay:
+
+```sh
+export ROUTER_PROXY=0x...        # existing Router proxy
+export PROP_VENUE=0x...          # Venue the new Adapter is bound to
+forge script script/DeployPropAdapter.s.sol:DeployPropAdapter \
+    --rpc-url "$RPC_URL" --broadcast
+
+# Wait out the delay the first run prints, then:
+export PROP_ADAPTER=0x...        # address the first run printed
+forge script script/DeployPropAdapter.s.sol:DeployPropAdapter --sig "enable()" \
+    --rpc-url "$RPC_URL" --broadcast
+```
+
+The first run deploys and schedules `setAdapterEnabled`; `enable()` calls the
+Router directly, which consumes the scheduled operation on the way through the
+`restricted` modifier. Neither run touches
+`deployments/<chainId>-<routerProxy>.json` — that manifest is written per
+Router by the full deployment, and rewriting all of its fields from a script
+that only knows about one Adapter is how fields get silently dropped. Copy the
+printed `propAdapter` / `propVenue` / `propFactory` into it by hand.
+
+qa6 currently runs two Prop Adapters this way, one per Venue generation; both
+are `adapterEnabled` on the same Router and quote side by side.
+
 ## Prop Venue integration gate
 
 The Prop adapter expects the configured Venue to expose these stable entrypoints:
