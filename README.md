@@ -113,14 +113,53 @@ without standing up a new deployment. It runs in two broadcasts because
 ```sh
 export ROUTER_PROXY=0x...        # existing Router proxy
 export PROP_VENUE=0x...          # Venue the new Adapter is bound to
+export RETIRE_ADAPTER=0x...      # optional: Adapter this one supersedes
 forge script script/DeployPropAdapter.s.sol:DeployPropAdapter \
     --rpc-url "$RPC_URL" --broadcast
 
-# Wait out the delay the first run prints, then:
+# Wait out the delay the first run prints, then (same RETIRE_ADAPTER):
 export PROP_ADAPTER=0x...        # address the first run printed
 forge script script/DeployPropAdapter.s.sol:DeployPropAdapter --sig "enable()" \
     --rpc-url "$RPC_URL" --broadcast
 ```
+
+`RETIRE_ADAPTER` is for the case a Venue is itself replaced, which leaves its
+Adapter enabled on the Router pointing at an address nobody quotes any more.
+Both operations are scheduled in the first broadcast and executed in the
+second, so they share one delay window instead of serialising two.
+
+### Explorer verification
+
+Every contract deployed to qa6 so far shows as verified on Blockscout without
+anyone having asked for it: the explorer's `eth_bytecode_db` matches compiled
+bytecode against sources it already holds and propagates them, re-deriving the
+constructor arguments from each deployment's own creation data. Convenient, and
+not something to rely on — it only fires when the bytecode is already known, so
+the first deployment of any changed source can silently land unverified.
+
+Pass the verifier explicitly instead. It is a no-op when the bytecode database
+got there first, so it costs nothing to always include:
+
+```sh
+forge script script/DeployPropAdapter.s.sol:DeployPropAdapter \
+    --rpc-url "$RPC_URL" --broadcast \
+    --verify --verifier blockscout \
+    --verifier-url "https://explorer-sepolia-qa6.s7.gomantle.org/api/"
+```
+
+To check or repair one address after the fact:
+
+```sh
+forge verify-contract <address> src/adapters/PropAMMAdapter.sol:PropAMMAdapter \
+    --chain-id 56004806 --verifier blockscout \
+    --verifier-url "https://explorer-sepolia-qa6.s7.gomantle.org/api/" \
+    --constructor-args $(cast abi-encode "constructor(address,address)" <router> <venue>)
+```
+
+Constructor arguments matter more here than the source does. Two Adapters
+compiled from one file differ only in the Venue they are pinned to, so an
+explorer entry carrying the wrong arguments would name the wrong Venue while
+still reading as verified.
 
 The first run deploys and schedules `setAdapterEnabled`; `enable()` calls the
 Router directly, which consumes the scheduled operation on the way through the

@@ -21,25 +21,39 @@ import {IMantlePropAmmVenue} from "../src/interfaces/IPropAMM.sol";
 ///      operation. Nothing here writes the deployment manifest: the manifest is
 ///      one file per Router and rewriting all of its fields from a script that
 ///      only knows about one Adapter is how fields get silently dropped.
+///
+///      A Venue that is itself replaced leaves its Adapter pointing at an
+///      address nobody quotes any more, so `RETIRE_ADAPTER` schedules that one
+///      off in the same broadcast. Both operations then share one delay window
+///      rather than serialising two, which matters because the window is the
+///      whole cost of the change.
 contract DeployPropAdapter is Script {
     error DeployerLacksConfigRole(address deployer);
     error RouterAuthorityMismatch(address routerAuthority);
     error AdapterAlreadyEnabled(address adapter);
+    error RetiredAdapterNotEnabled(address adapter);
 
     /// @notice Deploys the Adapter and schedules the Router call that enables it.
     /// @dev Prints the Adapter address and the timestamp the enable becomes
-    ///      callable. Both are operator input to the second step.
+    ///      callable. Both are operator input to the second step. Set the
+    ///      optional `RETIRE_ADAPTER` to schedule a superseded Adapter off in
+    ///      the same window.
     /// @return adapter Newly deployed Adapter.
     function run() external returns (PropAMMAdapter adapter) {
         uint256 deployerKey = vm.envUint("DEPLOYER_PRIVATE_KEY");
         address deployer = vm.addr(deployerKey);
         MantleAggregatorRouter router = MantleAggregatorRouter(payable(vm.envAddress("ROUTER_PROXY")));
         address propVenue = vm.envAddress("PROP_VENUE");
+        address retire = vm.envOr("RETIRE_ADAPTER", address(0));
 
         RouterAccessManager manager = _manager(router);
         address propFactory = _validatePropVenue(propVenue);
         (bool isMember, uint32 executionDelay) = manager.hasRole(manager.CONFIG_ROLE(), deployer);
         if (!isMember) revert DeployerLacksConfigRole(deployer);
+        // Scheduling a disable for something already disabled would leave an
+        // operation nobody can execute, and the second step would then revert
+        // on a stale schedule rather than on the real mistake.
+        if (retire != address(0) && !router.adapterEnabled(retire)) revert RetiredAdapterNotEnabled(retire);
 
         vm.startBroadcast(deployerKey);
         adapter = new PropAMMAdapter(address(router), propVenue);
@@ -51,6 +65,12 @@ contract DeployPropAdapter is Script {
             abi.encodeCall(MantleAggregatorRouter.setAdapterEnabled, (address(adapter), true)),
             0
         );
+        bytes32 retireOperationId;
+        if (retire != address(0)) {
+            (retireOperationId,) = manager.schedule(
+                address(router), abi.encodeCall(MantleAggregatorRouter.setAdapterEnabled, (retire, false)), 0
+            );
+        }
         vm.stopBroadcast();
 
         require(adapter.ROUTER() == address(router), "ADAPTER_ROUTER");
@@ -62,6 +82,11 @@ contract DeployPropAdapter is Script {
         console.log("executionDelaySeconds", executionDelay);
         console.log("enableReadyAt", manager.getSchedule(operationId));
         console.logBytes32(operationId);
+        if (retire != address(0)) {
+            console.log("retireAdapter", retire);
+            console.log("retireReadyAt", manager.getSchedule(retireOperationId));
+            console.logBytes32(retireOperationId);
+        }
     }
 
     /// @notice Executes the scheduled enable once its delay has elapsed.
@@ -73,6 +98,7 @@ contract DeployPropAdapter is Script {
         uint256 deployerKey = vm.envUint("DEPLOYER_PRIVATE_KEY");
         MantleAggregatorRouter router = MantleAggregatorRouter(payable(vm.envAddress("ROUTER_PROXY")));
         address adapter = vm.envAddress("PROP_ADAPTER");
+        address retire = vm.envOr("RETIRE_ADAPTER", address(0));
 
         _manager(router);
         require(adapter.code.length != 0, "ADAPTER_CODE");
@@ -85,10 +111,17 @@ contract DeployPropAdapter is Script {
 
         vm.startBroadcast(deployerKey);
         router.setAdapterEnabled(adapter, true);
+        if (retire != address(0)) {
+            router.setAdapterEnabled(retire, false);
+        }
         vm.stopBroadcast();
 
         require(router.adapterEnabled(adapter), "ADAPTER_DISABLED");
         console.log("enabled", adapter);
+        if (retire != address(0)) {
+            require(!router.adapterEnabled(retire), "RETIRE_STILL_ENABLED");
+            console.log("retired", retire);
+        }
     }
 
     /// @dev Resolves the Router's manager and rejects a Router whose authority
