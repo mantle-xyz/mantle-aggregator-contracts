@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
+import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
+import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
+import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
+import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
+import {IAggregatorRouter} from "./interfaces/IAggregatorRouter.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
@@ -12,18 +17,24 @@ import {ProgramValidator} from "./libraries/ProgramValidator.sol";
 import {StepContext} from "./libraries/StepContext.sol";
 import {BoundedCall} from "./libraries/BoundedCall.sol";
 
-/// @notice M5 immutable execution kernel. No persistent business storage or public funding entrypoint.
-contract RouterEngine is IRouterEngine, ReentrancyGuardTransient {
+/// @notice Upgradeable M5 execution kernel. Persistent configuration, call-local swap accounting.
+contract RouterEngine is IRouterEngine, Initializable, UUPSUpgradeable, ReentrancyGuardTransient {
     using SafeERC20 for IERC20;
     uint8 public constant FORMAT_VERSION = 1;
-    address public immutable ROUTER;
-    IAdapterRegistry public immutable REGISTRY;
-    uint16 public immutable MAX_INSTRUCTIONS;
-    uint8 public immutable MAX_JIT_CANDIDATES;
-    uint8 public immutable MAX_MERGE_INPUTS;
-    uint32 public immutable MAX_ROUTE_BYTES;
-    uint32 public immutable MAX_QUOTE_GAS;
-    uint32 public immutable QUOTE_GAS_RESERVE;
+
+    function INTERFACE_VERSION() public pure virtual returns (uint32) {
+        return 1;
+    }
+
+    /// @custom:storage-location erc7201:mantle.aggregator.m5.engine
+    struct EngineStorage {
+        address router;
+        IAdapterRegistry registry;
+        address governance;
+        Limits limits;
+        uint64 executionRevision;
+    }
+    bytes32 private constant ENGINE_SLOT = 0x3fce83aa9abca7a3f087d7b2c9d745bfe1a7cbf16837c82d848667d006f98d00;
     uint256 private constant SANDBOX_OVERHEAD = 40_000;
 
     struct Limits {
@@ -46,21 +57,78 @@ contract RouterEngine is IRouterEngine, ReentrancyGuardTransient {
     error InsufficientQuoteGas();
     error ExecutorFailed(uint16 adapterId);
     error CallbackFailed();
+    error PersistentStateChanged();
 
-    constructor(address router, IAdapterRegistry registry, Limits memory limits) {
+    error Unauthorized();
+    error UpgradeRequiresPause();
+
+    constructor() {
+        _disableInitializers();
+    }
+
+    function _engineStorage() private pure returns (EngineStorage storage s) {
+        bytes32 slot = ENGINE_SLOT;
+        assembly ("memory-safe") { s.slot := slot }
+    }
+
+    function ROUTER() public view returns (address) {
+        return _engineStorage().router;
+    }
+
+    function REGISTRY() public view returns (IAdapterRegistry) {
+        return _engineStorage().registry;
+    }
+
+    function governance() public view returns (address) {
+        return _engineStorage().governance;
+    }
+
+    function executionRevision() public view returns (uint64) {
+        return _engineStorage().executionRevision;
+    }
+
+    function MAX_INSTRUCTIONS() public view returns (uint16) {
+        return _engineStorage().limits.instructions;
+    }
+
+    function MAX_JIT_CANDIDATES() public view returns (uint8) {
+        return _engineStorage().limits.jitCandidates;
+    }
+
+    function MAX_MERGE_INPUTS() public view returns (uint8) {
+        return _engineStorage().limits.mergeInputs;
+    }
+
+    function MAX_ROUTE_BYTES() public view returns (uint32) {
+        return _engineStorage().limits.routeBytes;
+    }
+
+    function MAX_QUOTE_GAS() public view returns (uint32) {
+        return _engineStorage().limits.quoteGas;
+    }
+
+    function QUOTE_GAS_RESERVE() public view returns (uint32) {
+        return _engineStorage().limits.quoteGasReserve;
+    }
+
+    function initialize(address router, IAdapterRegistry registry, Limits calldata limits) external initializer {
         if (
             router.code.length == 0 || address(registry).code.length == 0 || limits.instructions == 0
                 || limits.mergeInputs < 2 || limits.mergeInputs > 4 || limits.routeBytes < 64 || limits.quoteGas == 0
                 || limits.quoteGasReserve < 30_000
         ) revert InvalidConfiguration();
-        ROUTER = router;
-        REGISTRY = registry;
-        MAX_INSTRUCTIONS = limits.instructions;
-        MAX_JIT_CANDIDATES = limits.jitCandidates;
-        MAX_MERGE_INPUTS = limits.mergeInputs;
-        MAX_ROUTE_BYTES = limits.routeBytes;
-        MAX_QUOTE_GAS = limits.quoteGas;
-        QUOTE_GAS_RESERVE = limits.quoteGasReserve;
+        IAggregatorRouter owner = IAggregatorRouter(router);
+        address timelock = owner.governance();
+        if (
+            owner.registry() != address(registry) || !owner.paused() || timelock.code.length == 0
+                || TimelockController(payable(timelock)).getMinDelay() < 48 hours
+        ) revert InvalidConfiguration();
+        EngineStorage storage s = _engineStorage();
+        s.router = router;
+        s.registry = registry;
+        s.governance = timelock;
+        s.limits = limits;
+        s.executionRevision = 1;
     }
 
     function execute(address tokenIn, address tokenOut, uint256 amountIn, bytes calldata route)
@@ -68,9 +136,9 @@ contract RouterEngine is IRouterEngine, ReentrancyGuardTransient {
         nonReentrant
         returns (uint256 gross)
     {
-        if (msg.sender != ROUTER) revert OnlyRouter();
-        if (amountIn == 0 || route.length > MAX_ROUTE_BYTES) revert RouteDecoder.ResourceLimit();
-        T.Program memory p = RouteDecoder.decode(route, MAX_INSTRUCTIONS, MAX_JIT_CANDIDATES, MAX_MERGE_INPUTS);
+        if (msg.sender != ROUTER()) revert OnlyRouter();
+        if (amountIn == 0 || route.length > MAX_ROUTE_BYTES()) revert RouteDecoder.ResourceLimit();
+        T.Program memory p = RouteDecoder.decode(route, MAX_INSTRUCTIONS(), MAX_JIT_CANDIDATES(), MAX_MERGE_INPUTS());
         bool[] memory terminals = ProgramValidator.validate(p, tokenIn, tokenOut);
         _validateAdapters(p);
         uint256[] memory baselines = new uint256[](p.tokens.length);
@@ -108,7 +176,7 @@ contract RouterEngine is IRouterEngine, ReentrancyGuardTransient {
                 revert InvalidRuntimeSlot(i);
             }
         }
-        if (gross != 0) IERC20(tokenOut).safeTransfer(ROUTER, gross);
+        if (gross != 0) IERC20(tokenOut).safeTransfer(ROUTER(), gross);
         _checkBalances(p, slots, baselines);
         if (StepContext.phase() != StepContext.IDLE) revert StepContext.BadStepContext();
     }
@@ -119,12 +187,12 @@ contract RouterEngine is IRouterEngine, ReentrancyGuardTransient {
             for (uint256 j; j < cs.length; ++j) {
                 uint16 id = cs[j].adapterId;
                 if (id == 0) revert InvalidAdapter(id);
-                IAdapterRegistry.AdapterEntry memory e = REGISTRY.getAdapter(id);
+                IAdapterRegistry.AdapterEntry memory e = REGISTRY().getAdapter(id);
                 if (
                     !e.enabled || e.executor.code.length == 0 || e.quoter.code.length == 0
                         || e.executor.codehash != e.executorCodehash || e.quoter.codehash != e.quoterCodehash
                         || e.quoteMode == IAdapterRegistry.QuoteMode.NONE || e.quoteGasLimit == 0
-                        || e.quoteGasLimit > MAX_QUOTE_GAS || e.executor == address(this) || e.executor == ROUTER
+                        || e.quoteGasLimit > MAX_QUOTE_GAS() || e.executor == address(this) || e.executor == ROUTER()
                 ) {
                     revert InvalidAdapter(id);
                 }
@@ -216,7 +284,7 @@ contract RouterEngine is IRouterEngine, ReentrancyGuardTransient {
         IAdapterRegistry.AdapterEntry memory e = c.entry;
         uint256 callGas = uint256(e.quoteGasLimit);
         if (e.quoteMode == IAdapterRegistry.QuoteMode.SANDBOX_CALL) callGas += SANDBOX_OVERHEAD;
-        if (gasleft() < callGas + callGas / 63 + QUOTE_GAS_RESERVE) revert InsufficientQuoteGas();
+        if (gasleft() < callGas + callGas / 63 + QUOTE_GAS_RESERVE()) revert InsufficientQuoteGas();
         if (e.quoteMode == IAdapterRegistry.QuoteMode.STATIC) {
             return BoundedCall.word(
                 e.quoter, abi.encodeCall(IProtocolQuoter.quoteExactIn, (input, output, amount, c.data)), callGas, true
@@ -252,11 +320,13 @@ contract RouterEngine is IRouterEngine, ReentrancyGuardTransient {
     {
         uint256 inBefore = IERC20(input).balanceOf(address(this));
         uint256 outBefore = IERC20(output).balanceOf(address(this));
-        StepContext.open(c.entry.executor, input, output, amount, ROUTER);
+        bytes32 beforeConfiguration = _configurationHash();
+        StepContext.open(c.entry.executor, input, output, amount, ROUTER());
         bool ok = BoundedCall.delegate(
             c.entry.executor, abi.encodeCall(IProtocolExecutor.swap, (input, output, amount, c.data))
         );
         if (!ok) revert ExecutorFailed(c.adapterId);
+        if (_configurationHash() != beforeConfiguration) revert PersistentStateChanged();
         StepContext.close();
         uint256 inAfter = IERC20(input).balanceOf(address(this));
         uint256 outAfter = IERC20(output).balanceOf(address(this));
@@ -282,5 +352,25 @@ contract RouterEngine is IRouterEngine, ReentrancyGuardTransient {
         address active = StepContext.enterCallback(msg.sender);
         if (!BoundedCall.delegate(active, msg.data)) revert CallbackFailed();
         StepContext.leaveCallback();
+    }
+
+    /// @dev Detect accidental lasting configuration writes by admitted delegatecall code.
+    /// This does not sandbox malicious Executors, which retain full delegatecall privileges.
+    function _configurationHash() private view returns (bytes32) {
+        EngineStorage storage s = _engineStorage();
+        return keccak256(
+            abi.encode(
+                ERC1967Utils.getImplementation(), s.router, s.registry, s.governance, s.limits, s.executionRevision
+            )
+        );
+    }
+
+    function _authorizeUpgrade(address) internal override {
+        if (msg.sender != governance()) revert Unauthorized();
+        if (TimelockController(payable(msg.sender)).getMinDelay() < 48 hours) revert InvalidConfiguration();
+        IAggregatorRouter owner = IAggregatorRouter(ROUTER());
+        if (_reentrancyGuardEntered() || owner.executionActive()) revert ReentrancyGuardReentrantCall();
+        if (!owner.paused()) revert UpgradeRequiresPause();
+        ++_engineStorage().executionRevision;
     }
 }

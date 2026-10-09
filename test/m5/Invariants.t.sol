@@ -49,8 +49,16 @@ contract TradingHandler is Test {
         tokens[0] = address(input);
         tokens[1] = address(output);
         bytes memory route = B.route(tokens, hex"000101", ins);
-        SwapRequest memory req =
-            SwapRequest(address(input), address(output), amount, amount, recipient, block.timestamp, feePolicy);
+        SwapRequest memory req = SwapRequest(
+            address(input),
+            address(output),
+            amount,
+            amount,
+            recipient,
+            block.timestamp,
+            feePolicy,
+            router.executionVersion()
+        );
         uint256 beforeInput = input.balanceOf(trader);
         uint256 beforeOutput = output.balanceOf(recipient);
         vm.prank(trader);

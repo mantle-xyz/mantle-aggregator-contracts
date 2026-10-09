@@ -1,261 +1,197 @@
-# M5 Router execution and settlement
+# M5: phase-one swap execution and settlement
 
-This is the M5 implementation on `v2-develop`, migrated from commit
-`035b5e54266825b7706d747322760759e2f88b71` on `codex/contracts-dev`. It uses the V2
-skeleton's Solidity 0.8.28 / Prague / OpenZeppelin 5.6.1 toolchain, with `via_ir`
-enabled for the M5 execution/settlement stack depth. OpenZeppelin 5.6.1 uses the
-stateless UUPS implementation and no longer has a UUPS initializer. The existing
-`src/MantleAggregator.sol` placeholder remains independent. **Do not upgrade an
-old demo proxy to `AggregatorRouter`: its storage and ABI are not compatible.**
-Deploy a new M5 proxy.
+M5 is the on-chain execution boundary for the aggregator. Phase one implements exact-input
+`swap` only. `AggregatorRouter` and `RouterEngine` are independently upgradeable UUPS
+implementations behind ERC1967 proxies. The Router retains protocol-fee policy management,
+fee accounting, and final net-output protection. Production SPOT policies must have zero fees.
 
-Design baseline: `mantle-aggregator-server`, `refactor`, commit
-[`e35e181bc4a2aa706eb8a543966a6c394f983f52`](https://github.com/mantle-xyz/mantle-aggregator-server/tree/e35e181bc4a2aa706eb8a543966a6c394f983f52).
-Read [architecture](https://github.com/mantle-xyz/mantle-aggregator-server/blob/e35e181bc4a2aa706eb8a543966a6c394f983f52/docs/architecture.md),
-[M5](https://github.com/mantle-xyz/mantle-aggregator-server/blob/e35e181bc4a2aa706eb8a543966a6c394f983f52/docs/modules/router-and-settlement.md), and
-[M3 byte format](https://github.com/mantle-xyz/mantle-aggregator-server/blob/e35e181bc4a2aa706eb8a543966a6c394f983f52/docs/modules/plan-and-compilation.md).
-The documents describe semantic contracts and explicitly do not freeze the
-Solidity ABI. The interfaces below are this implementation's proposed integration
-ABI; M4/M6/M7 implementations must use the same types and selectors.
+This is development work, not a production-readiness or audit claim. Real M4 implementations,
+Mantle integration, and shared ABI agreement remain release dependencies.
 
-## Scope
+## Scope and design baseline
+
+The baseline is the server `refactor` design at
+`e35e181bc4a2aa706eb8a543966a6c394f983f52`:
+
+- [Architecture](https://github.com/mantle-xyz/mantle-aggregator-server/blob/e35e181bc4a2aa706eb8a543966a6c394f983f52/docs/architecture.md)
+- [M3 program encoding](https://github.com/mantle-xyz/mantle-aggregator-server/blob/e35e181bc4a2aa706eb8a543966a6c394f983f52/docs/modules/plan-and-compilation.md)
+- [M4 protocol integration](https://github.com/mantle-xyz/mantle-aggregator-server/blob/e35e181bc4a2aa706eb8a543966a6c394f983f52/docs/modules/protocol-integration.md)
+- [M5 execution and settlement](https://github.com/mantle-xyz/mantle-aggregator-server/blob/e35e181bc4a2aa706eb8a543966a6c394f983f52/docs/modules/router-and-settlement.md)
+
+Agreed changes from that baseline:
+
+1. Engine upgrades retain its proxy address rather than routinely deploying a replacement Engine.
+2. Phase one has no strategy entrypoint, admission management, order identities, signature logic,
+   cancellation/progress state, or strategy fee product. Future extension is an architecture
+   constraint, not dormant order functionality in this implementation.
+3. Every prepared swap binds an execution version. Upgrading either proxy invalidates old prepares.
+
+AdapterRegistry, protocol Quoters, protocol Executors, payload encoders, solver, compiler,
+OrderManager, and off-chain services are outside this implementation's scope. M4 interfaces and
+mock protocols allow M5 behavior to be exercised; they are not production protocol adapters.
+The published M3 format and M4 payload/payment rules remain the integration contract. Solidity
+selectors and the shared StepContext transient ABI must match the M4 implementation before release.
+
+## Responsibilities and money flow
 
 | Component | Responsibility |
 | --- | --- |
-| `AggregatorRouter` | Stable UUPS proxy; caller authorization, exact funding, native MNT, independent gross check, fee/net settlement, receipts/events |
-| `RouterFees` | Immutable fee-policy terms, product pointers, enable/disable, signed STRATEGY binding and current SPOT binding |
-| `RouterGovernance` | Namespaced storage, 48-hour Timelock authority, separate guardian/operator powers and entry pauses |
-| `RouterEngine` | Immutable execution kernel, whole-program validation, memory slots, quote selection, protocol dispatch, callback guard, terminal handback |
-| `RouteDecoder` / `ProgramValidator` | M3 v1 decoding and producer/consumer/terminal derivation, including split/merge exclusivity |
-| `StepContext` | Shared transient M4/M5 payment and callback context |
-| `BoundedCall` | Fixed-size quote return handling and delegate dispatch without unbounded returndata copies |
+| AggregatorRouter | Caller funding, request protection, native MNT wrapping, fee policy, actual gross verification, fee payment, minimum net output, recipient payment, swap receipt/event |
+| RouterEngine | Independent decoder/whole-program validator, call-local slots, JIT, quote sandbox, trusted Executor dispatch, bounded callbacks/payments, actual token accounting |
+| RouterFees | Immutable policy terms and hash, current SPOT binding, governed enable/disable, fee-rate admission rule |
+| RouterGovernance | 48-hour timelock authority, guardian pause, operator resume, execution guard |
+| M4 | Registry and protocol-specific quoting, canonical venue validation, execution and callback interpretation |
 
-**Not implemented here:** AdapterRegistry, protocol Quoters, protocol Executors,
-OrderManager, signatures, order cancellation/progress, keeper, solver or compiler.
-`interfaces/` only declares the external boundaries. Implementations under
-`test/m5/Mocks.sol` are deliberately permissive test doubles, not deployable M4
-adapters. The legacy demo on `develop` uses a different Adapter ABI.
-Adjacent pool-to-pool delivery is not part of phase one: every hop returns funds
-to Engine. There is no swap fallback, partial fill, persistent user vault, token
-rescue, or administrative approval of user funds.
+ERC20 input moves directly from `msg.sender` to the Engine proxy through Router `transferFrom`.
+Native input is wrapped by Router and transferred to Engine. Each hop outputs to Engine; terminal
+outputs return to Router. Router independently verifies gross, deducts fees once, and pays the
+recipient. Any failed check reverts funding, protocol state, fees and payout together. Network gas
+is not refunded by this atomicity guarantee.
 
-## Entry and receipt ABI
+## Swap and prepare ABI
 
-`swap(SwapRequest, bytes route)` is payable. Payer is always `msg.sender`;
-`expectedFeePolicyHash` must equal the current enabled SPOT policy. SPOT policies
-are constrained to zero bps in this implementation.
+`swap(SwapRequest request, bytes route)` is payable and always funds from `msg.sender`.
+There is no caller-selected payer, arbitrary call target, or delegated order entrypoint.
 
-`executeOrder(ResolvedExecution, bytes route)` is nonpayable and callable only by
-an admitted OrderManager. Payer is that manager, never an arbitrary owner. M6
-verifies the signature, progress and conditions before calling; M5 verifies the
-STRATEGY `FeeBinding` against its policy record. An old enabled STRATEGY policy
-remains valid after the current pointer changes. `orderHash` and `executionKey`
-are nonzero opaque identities echoed in the receipt; M5 does not implement replay
-protection that belongs to M6.
+`SwapRequest` contains:
 
-M6/M7 can import the minimal `interfaces/IAggregatorRouter.sol` ABI.
+- `tokenIn`, `tokenOut`, `amountIn`, `minAmountOut`, `recipient`, `deadline`;
+- `expectedFeePolicyHash`, equal to the enabled current SPOT policy;
+- `expectedExecutionVersion`, equal to Router `executionVersion()`.
 
-Both return `ExecutionReceipt` from `interfaces/IM5Types.sol` and emit
-`ExecutionSettled(orderHash, executionKey, routeHash, receipt)`. Receipts include
-original input/output asset identities (native sentinel if used), payer,
-recipient, amountIn, policy hash, ERC20 feeToken, gross, fee and net. Engine
-identity is intentionally absent. Consumers observe `EngineSet` and invalidate
-prepared executions when it changes.
+The native sentinel is `0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE`.
+Native input requires exactly `msg.value == amountIn`; ERC20 input requires zero value.
+Native input/output normalize to the configured wrapped token internally. Same normalized asset,
+zero amounts, invalid recipients, expired requests and inexact input transfers are rejected.
 
-Native sentinel: `0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE`. Native input is only
-allowed for `swap`, with `msg.value == amountIn`. ERC20 input requires zero value.
-Programs use wrapped native ERC20, never the sentinel. Native output pays fees
-in wrapped native, unwraps only net and requires the native payment call to
-succeed. The recipient may forward native funds during its receive function;
-its final balance is not used as an incorrect ERC20-style delivery check.
+M7 must read both policy and execution version from a coherent chain context, bind them into the
+calldata, and simulate the actual Router proxy call with the real sender/value. A simulation
+success is not an execution guarantee. Ordinary user transaction signing covers the entire calldata,
+including the compiled route, recipient and protections.
 
-Source and final assets must differ after native normalization; each hop must
-also have different input/output assets. Fee-on-transfer/rebase tokens are not
-supported. Deadline is inclusive (`block.timestamp <= deadline`).
+`ExecutionReceipt` and `SwapSettled` report execution version, route hash, payer, recipient,
+assets, amountIn, fee-policy hash, fee token, gross, fee and net. They contain no order fields.
+The event indexes route hash, payer and recipient and includes the complete receipt.
 
-## M3 format and accounting
+## Fees
 
-All integers in packed route bytes are big-endian. Header:
-`version u8 | tokenCount u8 | slotCount u8 | instructionCount u16`, followed by
-20-byte token addresses, one token index per slot and instructions. The decoder
-checks exact nested lengths and rejects truncation, unknown enums and trailing
-bytes. See the M3 source for instruction and candidate layout. The test suite
-includes its exact 182-byte example, with test token addresses substituted.
-
-`ALL=0`, `BPS_OF_PARENT=1`, `REMAINDER=2`; `SINGLE=0`, `MERGE_INTO=1`;
-`SWAP=0`, `JIT_SWAP=1`. Every BPS group must end in exactly one REMAINDER, including
-when the BPS sum is 10000. A standalone REMAINDER without a preceding BPS is
-rejected; use ALL for a single consumer. MERGE_INTO produces a fresh bookkeeping
-slot, never a terminal, and requires sorted distinct exclusive members.
-
-Slots are memory objects, not Solidity storage. Their base is frozen on credit,
-consumption is reserved before protocol calls, and zero amounts still produce
-ready slots. Engine records pre-existing token balances **after funding minus
-amountIn for the input token**; subtracting that input is essential. It reconciles
-all TokenTable balances against baseline plus live slots after every hop, then
-requires all balances to return to baseline after handing back terminal gross.
-Router independently measures gross received, calculates the fee once with full
-precision, checks net and verifies exact ERC20 delivery. Historical balances are
-preserved by both contracts.
-
-## M4 ABI to integrate
-
-- `IAdapterRegistry.getAdapter(uint16) -> AdapterEntry`: ID 0 is invalid. Entry
-  order/types are executor/address, quoter/address, quoteMode/uint8,
-  quoteGasLimit/uint32, enabled/bool, executorCodehash/bytes32,
-  quoterCodehash/bytes32, revision/bytes32. Unknown IDs revert or return a disabled
-  entry. M4 must make identity/configuration append-only. Engine validates every
-  referenced entry, including losing JIT candidates, before the first swap.
-- `IProtocolQuoter.quoteExactIn(address tokenIn, address tokenOut, uint256 amountIn,
-  bytes data) -> uint256`: exactly 32 return bytes. QuoteMode is NONE=0, STATIC=1,
-  SANDBOX_CALL=2. Input asset/direction comes from Engine; protocol payload must
-  not override it. Engine uses one unchanged actual input for all candidates.
-- `IProtocolExecutor.swap(address tokenIn, address tokenOut, uint256 amountIn,
-  bytes data)`: delegatecall, no return value consumed. Executor validates its
-  narrow payload and canonical venue, binds venue once and uses StepContext.
-  Recipient is `address(this)` (Engine), never inherited `msg.sender` (Router).
-  The Executor must not depend on its own storage or initialize Engine storage.
-- Explicit callback selectors are `uniswapV3SwapCallback`, `agniSwapCallback`,
-  `fusionXV3SwapCallback`, all `(int256,int256,bytes)`. Engine forwards the original
-  calldata by delegatecall only to the active executor. M4 must independently
-  validate the expected selector, immutable factory/canonical venue, tokens and
-  positive debt direction. These checks are not replaced by Engine's guard.
-
-A Quoter's malformed return, revert or gas exhaustion fails that quote. A failed
-baseline aborts; a failed candidate is skipped. A sandbox quote uses a restricted
-self-call, runs the Quoter with CALL, then deliberately reverts the child frame.
-Only a successful inner call returning exactly one word can generate QuoteResult;
-a Quoter cannot spoof success by reverting with that selector. Engine copies at
-most 32 bytes for a quote or 36 bytes for its sandbox envelope. JIT improvement
-uses a full-precision comparison against the original baseline, ties are stable,
-and a selected swap executes exactly once. Actual output may be below the quote
-provided final net still meets the user's minimum.
-
-### StepContext transient ABI v1
-
-Slots are `keccak256(abi.encode(keccak256("mantle.aggregator.m5.step.v1"), uint256(field)))`.
-All fields occupy one EIP-1153 word in **Engine's** context:
-
-| Field | Meaning |
-| --- | --- |
-| 0 | Phase: IDLE=0, QUOTE=1, SWAP=2, CALLBACK=3, CLEANUP=4 |
-| 1 | Active executor address |
-| 2 / 3 | Input / output token address |
-| 4 | Remaining input payment budget |
-| 5 | Bound canonical venue |
-| 6 | Exact-approval flag |
-| 7 | Router address, excluded from venue binding |
-
-M4 uses the checked internal helpers `bindVenue`, `pay`, `approveExact`, `tokenIn`,
-`tokenOut`, `remaining`, and `venue`. Budget is deducted before external transfer
-or approval. Approval is exact, only once per step, with no pre-existing allowance;
-Engine revokes/checks it at step end. Multiple sequential callback debts can spend
-one cumulative budget; nested callbacks are rejected. Quote and cleanup phases
-cannot pay. All fields are cleared at the instruction boundary. Slot balances
-remain in Engine memory and are not shared with delegatecalled code.
-
-Executor is trusted high-privilege code: these helpers are an integration contract,
-not isolation from a malicious delegatecall implementation. Registry governance,
-codehash verification and protocol code review are still required. User approvals
-remain on Router/OrderManager, and net protection remains independently in Router.
-
-## Governance and deployment
-
-Storage uses ERC-7201 namespaces `mantle.aggregator.m5.router`, `.fees`, and
-`.governance`. Only a configured Timelock with delay >=48h may register policies,
-switch Engine, admit managers, restore disabled objects, change roles or upgrade
-Router. Guardian may pause either entry, disable fee policies or revoke managers;
-operator may only unpause. Registry emergency controls belong to M4.
-
-`script/m5/DeployM5.s.sol` deploys a standard OZ TimelockController, implementation,
-initialized proxy and immutable Engine. It does **not** deploy Registry/Quoter/
-Executor and leaves both entrypoints paused. Required environment addresses:
+Fee-policy terms bind `(chainId, routerProxy, product, feeBps, feeRecipient)` and are immutable.
+Policy management cannot silently modify registered terms. A different policy hash must be
+registered and selected. Disabling the current policy blocks swaps; there is no free fallback.
+Phase one defines only `NONE` (invalid) and `SPOT`; enum numbers and hash encoding are stable.
 
 ```
-GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT
+gross = sum of actual terminal outputs
+fee   = floor(gross * feeBps / 10_000)
+net   = gross - fee
+net >= minAmountOut
 ```
 
-Use Foundry's normal keystore/hardware-wallet/account options; the script does not
-read private keys. Without `--broadcast`, `forge script script/m5/DeployM5.s.sol:DeployM5
---rpc-url <rpc>` is simulation only. Review the JSON written to
-`deployments/m5-<chainId>-<router>.json`. It contains Timelock scheduleBatch and
-executeBatch calldata to set Engine and register/select two zero-fee policies.
-The governance multisig schedules it, waits 48h and executes it; operator unpauses
-after integration checks. Real strategy pricing is a separate governance action.
-Governance proposer/executor rights are assigned only to the supplied multisig;
-there is no temporary EOA admin or public execution role.
+`Math.mulDiv` avoids intermediate multiplication overflow. Fees are collected once after all
+branches are aggregated, not once per hop or branch. Native output pays the fee in wrapped MNT
+before unwrapping only the recipient's net amount. ERC20 payouts verify sender debit and recipient
+credit. A native receiver may forward its payment; a successful exact-value call, not its final
+wallet balance, establishes payment.
 
-Current deployment defaults (constructor immutables): 32 instructions, 8 JIT
-candidates per instruction (baseline additional), merge fan-in 4, 65536 route
-bytes, 2,000,000 maximum per-Quoter gas and 50,000 caller quote reserve. Sandbox
-adds a 40,000-gas child-frame allowance. These are development limits, **not
-Mantle fork-benchmarked production settings**; all are exposed on Engine and must
-match the compiler. They can be set through the script's `M5_*` environment
-variables. Replacing limits requires a new Engine and a governed pointer switch.
+Production rejects nonzero SPOT policies. Nonzero fee behavior is exercised with an explicitly
+named test-only implementation that relaxes fee-rate admission, while using the same settlement.
+Enabling nonzero fees in production requires a separately reviewed governed upgrade.
 
-## Validation
+## Route program and execution invariants
 
-### Delivery status and incremental acceptance
+M3 `formatVersion = 1` remains unchanged. Big-endian header:
+`version:u8 | tokenCount:u8 | slotCount:u8 | instructionCount:u16`, followed by packed token
+addresses, slot-token indices and instructions. Opcodes are SWAP and JIT_SWAP; inputs are SINGLE
+or MERGE_INTO; amounts are ALL, frozen-parent BPS or REMAINDER. Decoder must consume all bytes.
 
-M5 is a development draft, not a production-approved release. Passing the local
-suite is evidence for its tested cases, not an audit or a substitute for M3/M4/M6
-integration. The first hardening increment focuses on the single-hop funding and
-settlement boundary from M5 sections 1.1, 3.2, 6.1 and 10. It does not freeze the
-proposed integration ABI or approve the execution limits.
+The complete program and all referenced Registry entries are validated before protocol execution.
+Slots have one producer, cannot read future output, cannot be consumed twice, and must close
+correctly. MERGE_INTO closes distinct same-token members and establishes a new frozen balance;
+it does not create a token transfer or additional income. Terminal outputs must all be tokenOut.
+Every nonzero hop spends exactly its resolved input and credits measured output once. Router and
+Engine historical balances cannot subsidize the current request. Partial fills and transfer-tax or
+rebasing assets are unsupported. Zero-input steps still perform their required bookkeeping.
 
-| Design obligation | Evidence in `test/m5/FundingAndSettlement.t.sol` |
-| --- | --- |
-| Debit the actual caller and credit Engine by exactly the requested amount | Asymmetric-transfer fuzz tests reject a payer surcharge, short credit and extra credit on both entrypoints; successful orders debit only the manager |
-| Preserve old balances and grant no lasting Engine spending rights | Successful single-hop fuzz tests reconcile payer, venue, recipient and treasury deltas, Router/Engine dust, finite payer allowance and cleared venue allowance |
-| Reject invalid programs atomically after funding | A truncated program restores transferred input and finite allowance; a subsequent valid swap succeeds |
-| Check net output and charge once in the output asset | Non-unit venue rates, different token decimals, net-minimum rejection, zero-fee transfer skipping and a fee numerator larger than uint256 |
-| Roll back even after the fee was transferred | Faults scoped to the final recipient transfer restore balances, token supply, allowances and venue state; faults on the treasury edge are also rejected |
-| Keep native handling at Router's boundary | Exact `msg.value`, wrapped/native dust preservation, failed native payout rolling back the wrapped fee and unwrap, and rejected reentry into both Router entrypoints during payout |
-| Emit the same result that was actually settled | Successful single-hop fuzz tests compare every receipt field and the single Router settlement event with independently calculated cash movements |
+JIT compares all candidates at the same actual input, against the original baseline threshold;
+ties are stable. Baseline quote failure reverts, optional candidate quote failure can be skipped,
+and a selected winner's execution failure reverts without executing another candidate. Static and
+reverting-sandbox quote modes bound gas and return data. Gas budgets include the Engine proxy hop.
 
-`SettlementMocks.sol` injects faults only on a selected sender/recipient edge.
-This allows the tests to reach the final payout instead of failing earlier during
-funding or Engine handback. Rollback snapshots include both token supplies, the
-affected actors' balances, finite allowances and venue mutations. The native
-failure case also checks wrapped supply and its native backing balance.
+## Dual-proxy upgrades and version binding
 
-A local mutation check independently removed the payer-debit check, removed the
-recipient-credit check, and compared the minimum against gross instead of net.
-The corresponding acceptance tests failed for each mutation; the Router source
-was restored before the final regression run. This increment adds tests and acceptance evidence
-without changing contract behavior, storage or interfaces.
+Both implementation constructors disable initializers. Each proxy is initialized in its deployment
+transaction. Engine configuration uses `mantle.aggregator.m5.engine` ERC-7201 storage; swap balances
+remain in memory, and step/callback state remains transient. There are no public Engine config setters.
 
-These checks assume truthful ERC20 balance reporting and a trusted wrapped-native
-contract. They demonstrate rejection of the modeled non-exact transfers, not
-support for arbitrary fee-on-transfer, rebasing or malicious tokens. The venue,
-Executor, Registry and OrderManager are test doubles; signatures, real protocol
-pricing, production admission and OrderManager progress remain outside this
-increment.
+Only the configured timelock, with a minimum delay of 48 hours, can upgrade. Router must be paused.
+Engine also checks the Router execution lock, including funding and native payout when Engine's
+own call has not started or has ended. Guardian may pause; operator may resume; neither may upgrade.
+Routine upgrades retain both proxy addresses. Governed Engine rebinding is also paused and checked.
 
-Remaining acceptance stages are whole-program/slot accounting; JIT and bounded
-quote execution; callback/payment capabilities; governance and upgrade storage;
-then actual M3/M4/M6 integration and Mantle fork measurements. The repository's
-current release/storage/size gate tables still target the V2 placeholder and do
-not constitute release approval for M5. Each stage needs its own design mapping,
-adversarial evidence and unresolved integration decisions before sign-off.
+Router and Engine maintain monotonically increasing upgrade revisions. Router `executionVersion()`
+hashes its revision, Engine proxy/revision, chain and Router proxy. Rebinding Engine increments the
+Router revision. Failed upgrades roll back the revision bump. Upgrading and then returning to an
+older implementation does not revive prepared calls from before the upgrade.
 
-### Commands and existing coverage
+`INTERFACE_VERSION` identifies the Router/Engine call contract. `FORMAT_VERSION` identifies route
+bytes; these are separate concepts. Router checks Engine interface compatibility both on binding
+and before swaps, so a mismatched Engine upgrade fails before funding even with a fresh prepare.
 
-```
-git submodule update --init --recursive
-forge fmt --check src/m5 test/m5 script/m5
-forge test --match-path 'test/m5/*.t.sol' --threads 1 -vv
-forge test --threads 1 -vv
-forge build --sizes
-```
+An upgrade affecting both components should use a scheduled batch: pause, perform upgrades and
+any versioned initialization, verify compatibility, then explicitly resume. Initializer calls and
+upgrades are atomic; a failed batch reverts all its changes. Reinitializer access must be governed.
+Version counters are compatibility mechanisms, not protection against malicious governance/code.
 
-The suite covers exact funding and output, old balance preservation, split dust,
-zero branches, merge/split/multihop graphs, malformed programs, append-only
-capability checks, JIT failure/ties/thresholds, hostile quote returndata, sandbox
-rollback, push/pull/callback budgets, independent Router settlement, native payment
-and rejection, separate roles/pauses, fee binding/rounding and actual timelock UUPS
-upgrade. Stateful invariants exercise repeated successful and reverting trades.
+This is a new phase-one deployment baseline, not an in-place migration from the earlier
+swap-plus-order prototype. That prototype's ABI and storage assumptions are not preserved by this
+scope change. Future releases must preserve this baseline or explicitly define a migration.
 
-Tests currently use local protocol doubles. Live M4 integration, M6 integration,
-Mantle fork gas measurements and deployment verification have not been performed.
-No existing QA contract is upgraded by this change.
+## Trusted Executor boundary
+
+Only admitted immutable M4 implementations may execute in Engine's context. Executors are highly
+trusted: delegatecall permits access to Engine proxy storage, including the ERC1967 implementation
+slot. Namespace separation and payment-budget helpers are not a sandbox for malicious code.
+M4 must not write persistent Engine configuration or upgrade state. A before/after digest detects
+lasting writes to implementation/configuration during dispatch, but does not isolate malicious code
+that changes and restores state or otherwise abuses delegatecall. Upgrading Engine does not make
+M4 Executor/Quoter contracts upgradeable; replacement uses a new Registry entry.
+
+Callback dispatch verifies active execution and the bound venue; M4 validates the protocol selector,
+canonical venue and debt direction. Payment uses the current input token and budget, deductions
+precede external calls, and temporary allowances are cleared. User allowances remain on Router,
+which never delegates to protocol code and independently protects minimum net output.
+
+## Future extension boundary
+
+A future entry module can validate its own authorization and derive a single-execution context,
+then reuse internal `_executeAndSettle`. It must use the same whole-call reentrancy protection,
+caller-bound funding, version and fee checks, and independent recipient/net protection. Engine
+need not understand order types. Future module state belongs in its own reviewed namespace.
+
+No unused order types, reserved order slots or nonfunctional order entrypoints ship in phase one.
+New APIs/events can be added without changing the published swap request or receipt. Long-term
+order identity must not be tied to a transient prepare version; that policy belongs to a future design.
+
+## Deployment and verification
+
+`task DeployM5 NETWORK=<network> PROFILE=<profile>` uses the existing multi-wallet deployer runner.
+The profile must supply GOVERNANCE_MULTISIG, OPERATOR_MULTISIG, GUARDIAN, ADAPTER_REGISTRY,
+WRAPPED_NATIVE and FEE_RECIPIENT; M5 resource limits are optional. No production addresses are guessed.
+Direct Forge use follows ScriptBroadcast's EXTERNAL or LEGACY_PRIVATE_KEY mode.
+
+The script deploys a 48-hour TimelockController, both implementations and atomically initialized
+proxies. It leaves Router paused/unbound and writes a manifest with implementation identities,
+dependencies, zero-fee policy hash, and schedule/execute calldata. The scheduled batch binds Engine,
+registers the SPOT policy and selects it. Activation remains a separate operator action.
+
+Run `forge test --offline --threads 1`, the repository release/size/dependency/storage gates, and
+shell-tool regressions. Deployment tests validate the emitted configuration batch using the actual
+timelock. Upgrade tests cover initializer locks, authorization, coordinated upgrades, preserved
+configuration/allowances, stale prepares, failed upgrades and a new isolated storage extension.
+The storage gate checks ordinary layouts and compiler-materialized namespaced structs; namespace
+tests separately verify actual proxy writes at ERC-7201 locations.
+
+Mocks exercise push, pull, callbacks and reverting quotes but do not certify production M4 payloads
+or DEX mathematics. The invariant handler covers repeated two-branch execution, not arbitrary
+stateful graphs. Real protocol integration, Mantle gas/resource limits, frozen shared M4 ABI, and
+independent security review remain required before a production release.

@@ -9,15 +9,8 @@ import {RouterEngine} from "../../src/m5/RouterEngine.sol";
 import {RouterFees} from "../../src/m5/RouterFees.sol";
 import {RouterGovernance} from "../../src/m5/RouterGovernance.sol";
 import {IAdapterRegistry} from "../../src/m5/interfaces/IAdapterRegistry.sol";
-import {
-    SwapRequest,
-    ResolvedExecution,
-    ExecutionReceipt,
-    FeePolicy,
-    FeeBinding,
-    FeeProduct
-} from "../../src/m5/interfaces/IM5Types.sol";
-import {Token, Wrapped, RegistryMock, ExecutorMock, QuoterMock, VenueMock, OrderManagerMock} from "./Mocks.sol";
+import {SwapRequest, ExecutionReceipt, FeePolicy, FeeProduct} from "../../src/m5/interfaces/IM5Types.sol";
+import {Token, Wrapped, RegistryMock, ExecutorMock, QuoterMock, VenueMock} from "./Mocks.sol";
 import {RouteBuilder as B} from "./RouteBuilder.sol";
 
 abstract contract M5Base is Test {
@@ -35,14 +28,13 @@ abstract contract M5Base is Test {
     VenueMock internal v;
     VenueMock internal v2;
     VenueMock internal v3;
-    OrderManagerMock internal manager;
     address internal user = address(0x101);
     address internal recipient = address(0x102);
     address internal treasury = address(0x103);
     address internal operator_ = address(0x104);
     address internal guardian_ = address(0x105);
     bytes32 internal spotHash;
-    bytes32 internal strategyHash;
+    bytes32 internal preparedVersion;
 
     function setUp() public virtual {
         a = new Token("A");
@@ -68,23 +60,17 @@ abstract contract M5Base is Test {
                     )
                 ))
         );
-        engine = new RouterEngine(address(router), registry, limits());
+        engine = deployEngine(address(router), registry);
         vm.prank(address(timelock));
         router.setEngine(address(engine));
         registerAdapter(1, IAdapterRegistry.QuoteMode.STATIC);
         registerAdapter(2, IAdapterRegistry.QuoteMode.SANDBOX_CALL);
         spotHash = registerPolicy(FeeProduct.SPOT, 0, treasury);
-        strategyHash = registerPolicy(FeeProduct.STRATEGY, 100, treasury);
-        vm.startPrank(address(timelock));
+        vm.prank(address(timelock));
         router.setCurrentFeePolicy(FeeProduct.SPOT, spotHash);
-        router.setCurrentFeePolicy(FeeProduct.STRATEGY, strategyHash);
-        manager = new OrderManagerMock();
-        router.setOrderManager(address(manager), true);
-        vm.stopPrank();
-        vm.startPrank(operator_);
-        router.setEntryPaused(false, false);
-        router.setEntryPaused(true, false);
-        vm.stopPrank();
+        vm.prank(operator_);
+        router.setPaused(false);
+        preparedVersion = router.executionVersion();
         v = new VenueMock();
         v2 = new VenueMock();
         v3 = new VenueMock();
@@ -93,13 +79,10 @@ abstract contract M5Base is Test {
         seed(v3);
         a.mint(user, 1e30);
         b.mint(user, 1e30);
-        a.mint(address(manager), 1e30);
         vm.startPrank(user);
         a.approve(address(router), type(uint256).max);
         b.approve(address(router), type(uint256).max);
         vm.stopPrank();
-        vm.prank(address(manager));
-        a.approve(address(router), type(uint256).max);
         vm.deal(user, 1e24);
     }
 
@@ -163,7 +146,9 @@ abstract contract M5Base is Test {
         view
         returns (SwapRequest memory)
     {
-        return SwapRequest(input, output, amount, minimum, recipient, block.timestamp + 1 hours, spotHash);
+        return SwapRequest(
+            input, output, amount, minimum, recipient, block.timestamp + 1 hours, spotHash, preparedVersion
+        );
     }
 
     function run(bytes memory route, uint256 amount, uint256 minimum)
@@ -182,17 +167,43 @@ abstract contract M5Base is Test {
         return routeFor(address(a), address(b), payload, 1);
     }
 
-    function orderReq(uint256 amount, uint256 minimum) internal view returns (ResolvedExecution memory) {
-        return ResolvedExecution(
-            keccak256("order"),
-            keccak256("fill"),
-            address(a),
-            address(b),
-            amount,
-            minimum,
-            recipient,
-            block.timestamp + 1 hours,
-            FeeBinding(strategyHash, 100, treasury)
+    function deployEngine(address owner, IAdapterRegistry reg) internal returns (RouterEngine) {
+        return RouterEngine(
+            address(
+                new ERC1967Proxy(
+                    address(new RouterEngine()), abi.encodeCall(RouterEngine.initialize, (owner, reg, limits()))
+                )
+            )
         );
+    }
+
+    function pause() internal {
+        vm.prank(guardian_);
+        router.setPaused(true);
+    }
+
+    function unpause() internal {
+        vm.prank(operator_);
+        router.setPaused(false);
+        preparedVersion = router.executionVersion();
+    }
+
+    /// @dev Nonzero fee mechanics are exercised only through a governed TEST implementation.
+    /// Production RouterFees rejects every nonzero SPOT policy.
+    function enableTestFee(uint16 rate) internal {
+        pause();
+        FeeEnabledRouterHarness next = new FeeEnabledRouterHarness();
+        vm.prank(address(timelock));
+        router.upgradeToAndCall(address(next), "");
+        spotHash = registerPolicy(FeeProduct.SPOT, rate, treasury);
+        vm.prank(address(timelock));
+        router.setCurrentFeePolicy(FeeProduct.SPOT, spotHash);
+        unpause();
+    }
+}
+
+contract FeeEnabledRouterHarness is AggregatorRouter {
+    function _feeRateAllowed(uint16 rate) internal pure override returns (bool) {
+        return rate < 10_000;
     }
 }

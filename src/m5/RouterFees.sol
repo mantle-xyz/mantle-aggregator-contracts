@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 import {RouterGovernance} from "./RouterGovernance.sol";
-import {FeePolicy, FeeBinding, FeeProduct} from "./interfaces/IM5Types.sol";
+import {FeePolicy, FeeProduct} from "./interfaces/IM5Types.sol";
 
 abstract contract RouterFees is RouterGovernance {
     bytes32 public constant FEE_POLICY_TYPEHASH =
@@ -34,7 +34,6 @@ abstract contract RouterFees is RouterGovernance {
         assembly ("memory-safe") { s.slot := slot }
     }
     function engine() public view virtual returns (address);
-    function orderManagerAllowed(address manager) public view virtual returns (bool);
 
     function _isFeeRecipient(address account) internal view returns (bool) {
         return _feeStorage().recipients[account];
@@ -56,10 +55,9 @@ abstract contract RouterFees is RouterGovernance {
     function registerFeePolicy(FeePolicy calldata terms) external nonReentrant returns (bytes32 policyHash) {
         _requireGovernance();
         if (
-            terms.product == FeeProduct.NONE || terms.feeBps >= 10_000
-                || (terms.product == FeeProduct.SPOT && terms.feeBps != 0) || terms.feeRecipient == address(0)
-                || terms.feeRecipient == address(this) || terms.feeRecipient == engine()
-                || orderManagerAllowed(terms.feeRecipient)
+            terms.product == FeeProduct.NONE || terms.feeBps >= 10_000 || !_feeRateAllowed(terms.feeBps)
+                || terms.feeRecipient == address(0) || terms.feeRecipient == address(this)
+                || terms.feeRecipient == engine()
         ) revert InvalidFeePolicy();
         policyHash = hashFeePolicy(terms);
         FeeStorage storage s = _feeStorage();
@@ -106,7 +104,6 @@ abstract contract RouterFees is RouterGovernance {
         if (
             terms.product != product || terms.feeRecipient == recipient || terms.feeRecipient == engine()
                 || terms.feeRecipient == msg.sender || terms.feeRecipient == address(this)
-                || orderManagerAllowed(terms.feeRecipient)
         ) revert FeePolicyMismatch();
     }
 
@@ -115,8 +112,9 @@ abstract contract RouterFees is RouterGovernance {
         return _loadPolicy(expected, FeeProduct.SPOT, recipient);
     }
 
-    function _orderPolicy(FeeBinding memory binding, address recipient) internal view returns (FeePolicy memory terms) {
-        terms = _loadPolicy(binding.policyHash, FeeProduct.STRATEGY, recipient);
-        if (terms.feeBps != binding.feeBps || terms.feeRecipient != binding.feeRecipient) revert FeePolicyMismatch();
+    /// @dev Phase one follows the zero-fee SPOT policy. Fee accounting remains in settlement.
+    /// A future fee rule change requires a governed implementation upgrade, not a policy toggle.
+    function _feeRateAllowed(uint16 feeBps) internal pure virtual returns (bool) {
+        return feeBps == 0;
     }
 }

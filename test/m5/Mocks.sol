@@ -194,7 +194,7 @@ contract ExecutorMock is IProtocolExecutor {
     }
 }
 
-contract OrderManagerMock {}
+contract RoleMock {}
 
 contract RejectNative {
     receive() external payable {

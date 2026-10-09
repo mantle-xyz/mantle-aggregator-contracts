@@ -5,8 +5,6 @@ import {
     B,
     SwapRequest,
     ExecutionReceipt,
-    ResolvedExecution,
-    FeeBinding,
     FeeProduct,
     RouterEngine,
     IAdapterRegistry,
@@ -194,12 +192,13 @@ contract M5ExecutionTest is M5Base {
 
     function testNativeOutputCanBeForwardedAndFeeStaysWrapped() public {
         ForwardNative forward = new ForwardNative(payable(recipient));
-        ResolvedExecution memory req = orderReq(10_000, 9900);
+        enableTestFee(100);
+        SwapRequest memory req = swapReq(address(a), address(b), 10_000, 9900);
         req.tokenOut = router.NATIVE();
         req.recipient = address(forward);
         bytes memory route = routeFor(address(a), address(wrapped), B.candidate(1, address(v), 0), 0);
-        vm.prank(address(manager));
-        ExecutionReceipt memory r = router.executeOrder(req, route);
+        vm.prank(user);
+        ExecutionReceipt memory r = router.swap(req, route);
         assertEq(r.feeAmount, 100);
         assertEq(r.feeToken, address(wrapped));
         assertEq(wrapped.balanceOf(treasury), 100);
@@ -218,16 +217,11 @@ contract M5ExecutionTest is M5Base {
         assertEq(v.calls(), 0);
     }
 
-    function testInvalidNativeValueAndOrderInputRejected() public {
+    function testERC20InputRejectsNativeValue() public {
         SwapRequest memory req = swapReq(address(a), address(b), 10, 1);
         vm.prank(user);
         vm.expectRevert(AggregatorRouter.InvalidNativeValue.selector);
         router.swap{value: 1}(req, fixedRoute(0));
-        ResolvedExecution memory o = orderReq(10, 1);
-        o.tokenIn = router.NATIVE();
-        vm.prank(address(manager));
-        vm.expectRevert(AggregatorRouter.InvalidRequest.selector);
-        router.executeOrder(o, fixedRoute(0));
     }
 
     function testNativeSentinelAndWrappedRecipientRejected() public {

@@ -5,7 +5,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import {RouterFees} from "./RouterFees.sol";
-import {SwapRequest, ResolvedExecution, ExecutionReceipt, FeePolicy} from "./interfaces/IM5Types.sol";
+import {SwapRequest, ExecutionReceipt, FeePolicy} from "./interfaces/IM5Types.sol";
 import {IRouterEngine} from "./interfaces/IProtocolAdapter.sol";
 
 interface IWrappedMNT is IERC20 {
@@ -23,7 +23,7 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
         address wrappedNative;
         address registry;
         address engine;
-        mapping(address => bool) orderManagers;
+        uint64 executionRevision;
     }
     bytes32 private constant ROUTER_SLOT = 0xe164f8252af5e85b8021d56c9e65be6825458f5a5e0a5b1cc1901265f52bbc00;
     bytes32 private constant UNWRAP_SLOT = keccak256("mantle.aggregator.m5.router.unwrap.v1");
@@ -36,8 +36,7 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
         uint256 minAmountOut;
         uint256 deadline;
         bytes32 feePolicyHash;
-        bytes32 orderHash;
-        bytes32 executionKey;
+        bytes32 executionVersion;
         FeePolicy fee;
     }
     error InvalidEngine();
@@ -50,9 +49,9 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
     error ResidualBalance();
     error NativePaymentFailed();
     event EngineSet(address indexed previousEngine, address indexed newEngine);
-    event OrderManagerSet(address indexed manager, bool allowed);
-    event ExecutionSettled(
-        bytes32 indexed orderHash, bytes32 indexed executionKey, bytes32 indexed routeHash, ExecutionReceipt receipt
+    error ExecutionVersionMismatch(bytes32 expected, bytes32 actual);
+    event SwapSettled(
+        bytes32 indexed routeHash, address indexed payer, address indexed recipient, ExecutionReceipt receipt
     );
 
     constructor() {
@@ -72,6 +71,7 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
         if (wrapped.code.length == 0 || registry_.code.length == 0) revert InvalidRequest();
         _routerStorage().wrappedNative = wrapped;
         _routerStorage().registry = registry_;
+        _routerStorage().executionRevision = 1;
     }
 
     function wrappedNative() public view returns (address) {
@@ -86,33 +86,35 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
         return _routerStorage().engine;
     }
 
-    function orderManagerAllowed(address manager) public view override returns (bool) {
-        return _routerStorage().orderManagers[manager];
+    /// @notice Invalidates prepared calls after either proxy upgrades or the Engine binding changes.
+    /// Fee-policy changes are independently bound by expectedFeePolicyHash.
+    function executionVersion() public view returns (bytes32) {
+        RouterStorage storage s = _routerStorage();
+        if (s.engine == address(0)) return bytes32(0);
+        return keccak256(
+            abi.encode(
+                "mantle.aggregator.m5.execution.v1",
+                block.chainid,
+                address(this),
+                s.executionRevision,
+                s.engine,
+                IRouterEngine(s.engine).executionRevision()
+            )
+        );
     }
 
     function setEngine(address next) external nonReentrant {
         _requireGovernance();
+        if (!paused()) revert UpgradeRequiresPause();
         if (
-            next.code.length == 0 || next == address(this) || _isFeeRecipient(next) || orderManagerAllowed(next)
+            next.code.length == 0 || next == address(this) || _isFeeRecipient(next)
                 || IRouterEngine(next).ROUTER() != address(this)
-                || address(IRouterEngine(next).REGISTRY()) != registry() || IRouterEngine(next).FORMAT_VERSION() != 1
+                || address(IRouterEngine(next).REGISTRY()) != registry() || IRouterEngine(next).INTERFACE_VERSION() != 1
+                || IRouterEngine(next).executionRevision() == 0
         ) revert InvalidEngine();
         emit EngineSet(engine(), next);
         _routerStorage().engine = next;
-    }
-
-    function setOrderManager(address manager, bool allowed) external nonReentrant {
-        if (allowed) {
-            _requireGovernance();
-            if (manager.code.length == 0 || manager == address(this) || manager == engine() || _isFeeRecipient(manager))
-            {
-                revert InvalidRequest();
-            }
-        } else {
-            _requireEmergency();
-        }
-        _routerStorage().orderManagers[manager] = allowed;
-        emit OrderManagerSet(manager, allowed);
+        ++_routerStorage().executionRevision;
     }
 
     function swap(SwapRequest calldata request, bytes calldata route)
@@ -121,31 +123,12 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
         nonReentrant
         returns (ExecutionReceipt memory)
     {
-        if (entryPaused(false)) revert EntryPaused();
-        Context memory c = Context(
-            request.tokenIn,
-            request.tokenOut,
-            request.recipient,
-            request.amountIn,
-            request.minAmountOut,
-            request.deadline,
-            request.expectedFeePolicyHash,
-            bytes32(0),
-            bytes32(0),
-            _spotPolicy(request.expectedFeePolicyHash, request.recipient)
-        );
-        return _executeAndSettle(c, route);
-    }
-
-    function executeOrder(ResolvedExecution calldata request, bytes calldata route)
-        external
-        nonReentrant
-        returns (ExecutionReceipt memory)
-    {
-        if (entryPaused(true)) revert EntryPaused();
-        if (!orderManagerAllowed(msg.sender)) revert Unauthorized();
-        if (request.tokenIn == NATIVE || request.orderHash == bytes32(0) || request.executionKey == bytes32(0)) {
-            revert InvalidRequest();
+        if (paused()) revert EntryPaused();
+        if (engine() == address(0) || IRouterEngine(engine()).INTERFACE_VERSION() != 1) revert InvalidEngine();
+        bytes32 version = executionVersion();
+        if (version == bytes32(0)) revert InvalidEngine();
+        if (request.expectedExecutionVersion != version) {
+            revert ExecutionVersionMismatch(request.expectedExecutionVersion, version);
         }
         Context memory c = Context(
             request.tokenIn,
@@ -154,16 +137,15 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
             request.amountIn,
             request.minAmountOut,
             request.deadline,
-            request.fee.policyHash,
-            request.orderHash,
-            request.executionKey,
-            _orderPolicy(request.fee, request.recipient)
+            request.expectedFeePolicyHash,
+            version,
+            _spotPolicy(request.expectedFeePolicyHash, request.recipient)
         );
         return _executeAndSettle(c, route);
     }
 
     function _executeAndSettle(Context memory c, bytes calldata route)
-        private
+        internal
         returns (ExecutionReceipt memory receipt)
     {
         address target = engine();
@@ -171,8 +153,7 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
         if (block.timestamp > c.deadline) revert DeadlineExpired();
         if (
             c.amountIn == 0 || c.minAmountOut == 0 || c.recipient == address(0) || c.recipient == address(this)
-                || c.recipient == target || c.recipient == NATIVE || orderManagerAllowed(c.recipient)
-                || c.tokenIn == address(0) || c.tokenOut == address(0)
+                || c.recipient == target || c.recipient == NATIVE || c.tokenIn == address(0) || c.tokenOut == address(0)
         ) revert InvalidRequest();
         bool nativeIn = c.tokenIn == NATIVE;
         bool nativeOut = c.tokenOut == NATIVE;
@@ -221,8 +202,7 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
                 || address(this).balance != nativeBase
         ) revert ResidualBalance();
         receipt = ExecutionReceipt(
-            c.orderHash,
-            c.executionKey,
+            c.executionVersion,
             keccak256(route),
             msg.sender,
             c.recipient,
@@ -235,7 +215,7 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
             fee,
             net
         );
-        emit ExecutionSettled(c.orderHash, c.executionKey, receipt.routeHash, receipt);
+        emit SwapSettled(receipt.routeHash, receipt.payer, receipt.recipient, receipt);
     }
 
     function _payExact(address token, address recipient, uint256 amount) private {
@@ -250,9 +230,11 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
         ) revert InexactTransfer(token);
     }
 
-    function _authorizeUpgrade(address) internal view override {
+    function _authorizeUpgrade(address) internal override {
         _requireGovernance();
         if (_reentrancyGuardEntered()) revert ReentrancyGuardReentrantCall();
+        if (!paused()) revert UpgradeRequiresPause();
+        ++_routerStorage().executionRevision;
     }
 
     receive() external payable {

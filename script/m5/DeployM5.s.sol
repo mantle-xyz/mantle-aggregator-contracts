@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
+import {ScriptBroadcast} from "../libraries/ScriptBroadcast.sol";
 import {Script, console2} from "forge-std/Script.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
@@ -10,9 +11,10 @@ import {IAdapterRegistry} from "../../src/m5/interfaces/IAdapterRegistry.sol";
 import {FeePolicy, FeeProduct} from "../../src/m5/interfaces/IM5Types.sol";
 
 /// @notice Deploys M5 only. Registry and protocol implementations must already exist.
-/// @dev Leaves both entries paused. Initial configuration still requires the 48h timelock.
+/// @dev Leaves swap paused. Initial configuration still requires the 48h timelock.
 contract DeployM5 is Script {
     function run() external returns (AggregatorRouter router, RouterEngine engine, TimelockController timelock) {
+        ScriptBroadcast.Signer memory signer = ScriptBroadcast.resolveUnbound(vm, "DEPLOYER_PRIVATE_KEY");
         address multisig = vm.envAddress("GOVERNANCE_MULTISIG");
         address operator_ = vm.envAddress("OPERATOR_MULTISIG");
         address guardian_ = vm.envAddress("GUARDIAN");
@@ -46,7 +48,7 @@ contract DeployM5 is Script {
         );
         address[] memory roles = new address[](1);
         roles[0] = multisig;
-        vm.startBroadcast();
+        ScriptBroadcast.start(vm, signer);
         timelock = new TimelockController(48 hours, roles, roles, address(0));
         AggregatorRouter impl = new AggregatorRouter();
         router = AggregatorRouter(
@@ -59,37 +61,44 @@ contract DeployM5 is Script {
                     )
                 ))
         );
-        engine = new RouterEngine(address(router), IAdapterRegistry(registry), limits);
+        RouterEngine engineImpl = new RouterEngine();
+        engine = RouterEngine(
+            address(
+                new ERC1967Proxy(
+                    address(engineImpl),
+                    abi.encodeCall(RouterEngine.initialize, (address(router), IAdapterRegistry(registry), limits))
+                )
+            )
+        );
         vm.stopBroadcast();
+        console2.log("Deployer", signer.account);
         console2.log("Timelock", address(timelock));
         console2.log("Router implementation", address(impl));
         console2.log("Router proxy", address(router));
-        console2.log("Engine (not activated)", address(engine));
-        _writeConfiguration(router, engine, timelock, treasury);
+        console2.log("Engine implementation", address(engineImpl));
+        console2.log("Engine proxy (not activated)", address(engine));
+        _writeConfiguration(router, engine, timelock, treasury, address(impl), address(engineImpl));
     }
 
     function _writeConfiguration(
         AggregatorRouter router,
         RouterEngine engine,
         TimelockController timelock,
-        address treasury
+        address treasury,
+        address routerImplementation,
+        address engineImplementation
     ) private {
         FeePolicy memory spot = FeePolicy(FeeProduct.SPOT, 0, treasury);
-        // Both initial policies are free. Commercial strategy rates must be a separate governance decision.
-        FeePolicy memory strategy = FeePolicy(FeeProduct.STRATEGY, 0, treasury);
         bytes32 spotHash = router.hashFeePolicy(spot);
-        bytes32 strategyHash = router.hashFeePolicy(strategy);
-        address[] memory targets = new address[](5);
-        uint256[] memory values = new uint256[](5);
-        bytes[] memory payloads = new bytes[](5);
-        for (uint256 i; i < 5; ++i) {
+        address[] memory targets = new address[](3);
+        uint256[] memory values = new uint256[](3);
+        bytes[] memory payloads = new bytes[](3);
+        for (uint256 i; i < 3; ++i) {
             targets[i] = address(router);
         }
         payloads[0] = abi.encodeCall(router.setEngine, (address(engine)));
         payloads[1] = abi.encodeCall(RouterFees.registerFeePolicy, (spot));
-        payloads[2] = abi.encodeCall(RouterFees.registerFeePolicy, (strategy));
-        payloads[3] = abi.encodeCall(RouterFees.setCurrentFeePolicy, (FeeProduct.SPOT, spotHash));
-        payloads[4] = abi.encodeCall(RouterFees.setCurrentFeePolicy, (FeeProduct.STRATEGY, strategyHash));
+        payloads[2] = abi.encodeCall(RouterFees.setCurrentFeePolicy, (FeeProduct.SPOT, spotHash));
         bytes32 salt =
             keccak256(abi.encode("M5_INITIAL_CONFIGURATION", block.chainid, address(router), address(engine)));
         bytes memory schedule =
@@ -99,6 +108,15 @@ contract DeployM5 is Script {
         string memory object = "m5";
         vm.serializeUint(object, "chainId", block.chainid);
         vm.serializeAddress(object, "router", address(router));
+        vm.serializeAddress(object, "routerImplementation", routerImplementation);
+        vm.serializeAddress(object, "engineImplementation", engineImplementation);
+        vm.serializeBytes32(object, "routerImplementationCodehash", routerImplementation.codehash);
+        vm.serializeBytes32(object, "engineImplementationCodehash", engineImplementation.codehash);
+        vm.serializeAddress(object, "registry", router.registry());
+        vm.serializeAddress(object, "wrappedNative", router.wrappedNative());
+        vm.serializeUint(object, "routeFormatVersion", engine.FORMAT_VERSION());
+        vm.serializeUint(object, "engineInterfaceVersion", engine.INTERFACE_VERSION());
+        vm.serializeBytes32(object, "spotFeePolicy", spotHash);
         vm.serializeAddress(object, "engine", address(engine));
         vm.serializeAddress(object, "timelock", address(timelock));
         vm.serializeBytes(object, "scheduleCalldata", schedule);

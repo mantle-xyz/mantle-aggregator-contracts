@@ -42,6 +42,8 @@ write_artifact() {
 
 write_valid_targets() {
   write_artifact MantleAggregator.sol MantleAggregator 12000 12500
+  write_artifact AggregatorRouter.sol AggregatorRouter 13000 13500
+  write_artifact RouterEngine.sol RouterEngine 14000 14500
 }
 
 run_gate() {
@@ -130,7 +132,9 @@ case " $* " in
   *" --force "*) ;;
   *) echo "fake forge: refusing to reuse a cached build" >&2; exit 42 ;;
 esac
-cp -R "$CONTRACT_SIZE_FAKE_SOURCE"/MantleAggregator.sol "$CONTRACT_SIZE_ARTIFACT_ROOT"/
+for source in MantleAggregator.sol AggregatorRouter.sol RouterEngine.sol; do
+  cp -R "$CONTRACT_SIZE_FAKE_SOURCE/$source" "$CONTRACT_SIZE_ARTIFACT_ROOT"/
+done
 EOF
 chmod +x "$FAKE_BIN/forge"
 

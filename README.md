@@ -29,7 +29,7 @@ run on the macOS system bash 3.2.
 
 | Path | Contents |
 |---|---|
-| `src/m5/` | M5 router: `AggregatorRouter` (UUPS proxy), `RouterEngine`, route validation, payment context, and settlement, with `interfaces/` and `libraries/` |
+| `src/m5/` | M5 router: `AggregatorRouter` and `RouterEngine` (both UUPS proxies), route validation, payment context, and settlement, with `interfaces/` and `libraries/` |
 | `src/MantleAggregator.sol` | Empty V2 placeholder, independent of the M5 router proxy |
 | `script/` | Forge deployment and verification scripts; `script/m5/DeployM5.s.sol` deploys M5 and prepares the initial timelock configuration payloads, and `script/libraries/ScriptBroadcast.sol` resolves the Taskfile signer |
 | `test/` | `m5/` holds the M5 unit, fuzz, invariant, and deployment tests; `unit/` and `integration/` cover the placeholder and the deployment scripts; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
@@ -63,7 +63,7 @@ bash test/tools/script-broadcast.sh
 process-wide environment variables, so test functions running in parallel would overwrite each
 other's values. The external-wallet tests skip in the default run; `test/tools/script-broadcast.sh`
 runs them in dedicated processes. `forge build --sizes` prints the size of every production
-contract, including the M5 contracts that the size gate does not list yet.
+contract; the production size gate also explicitly covers both M5 implementations.
 
 What each gate protects:
 
@@ -79,17 +79,16 @@ What each gate protects:
   the three pinned libraries, so an unpinned addition fails. Each import prefix must resolve to its
   pinned library; `@openzeppelin/contracts/` may not point at the copy nested inside the
   upgradeable library.
-- `check-storage-layout.sh` compares the compiled storage layout of `MantleAggregator` with
-  `test/fixtures/storage-layout/MantleAggregator.json`, whose hash is pinned in the script. The
-  layout is empty today, so the first state variable fails the gate until the fixture and its hash
-  are updated together in review.
+- `check-storage-layout.sh` compares compiled production layouts and M5 ERC-7201 struct probes
+  against fixtures in `test/fixtures/storage-layout/`, with hashes pinned in the script. M5 namespace
+  tests separately check actual proxy writes. Layout changes require fixture and hash review.
 - `test/tools/*.sh` are regression tests for the gates and the deployment runner. They run offline,
   using fake Forge and Cast binaries, prepared artifacts, or local `--shared` clones where needed,
   and show that each check fails closed on bad input.
 
 When a production contract is added, list it in `check-contract-sizes.sh`,
-`build-release-artifacts.sh`, and `check-storage-layout.sh`. The gate tables list only
-`MantleAggregator` today; the M5 contracts still need entries. The nested submodules under
+`build-release-artifacts.sh`, and `check-storage-layout.sh`. The gates cover
+`MantleAggregator`, `AggregatorRouter`, and `RouterEngine`, including M5 namespaced structs. The nested submodules under
 `lib/openzeppelin-contracts-upgradeable/lib` are not compiled, so `--recursive` is not needed.
 
 ## Deploy
@@ -107,9 +106,11 @@ NETWORK=mantle-sepolia task VerifyAggregator
 |---|---|---|
 | `DeployAggregator` | `deployer` | Deploys `MantleAggregator`, checks its CREATE address and runtime code, and prints the address |
 | `VerifyAggregator` | none (read-only) | Requires the code at `envs.MANTLE_AGGREGATOR` to equal the compiled runtime exactly |
+| `DeployM5` | `deployer` | Deploys both M5 proxies paused and emits a manifest plus initial timelock configuration calldata |
 
 After a deployment, record the printed address as `envs.MANTLE_AGGREGATOR` in the profile and run
-`VerifyAggregator`. M5 deploys through `script/m5/DeployM5.s.sol`, which has no Taskfile task yet.
+`VerifyAggregator`. `DeployM5` uses `script/m5/DeployM5.s.sol`; its required profile inputs and
+separate timelock activation are documented in [the M5 guide](src/m5/README.md#deployment-and-verification).
 
 ### Profiles
 
@@ -167,8 +168,6 @@ English.
 - `check-interface-abi.sh`, which pins published interface ABIs, selectors, and event topics. M5
   now publishes interfaces in `src/m5/interfaces/` and `AggregatorRouter` is a UUPS proxy, so this
   gate is due for M5.
-- The ERC-7201 namespace check in `check-storage-layout.sh`. The M5 router uses namespaced storage
-  (`erc7201:mantle.aggregator.m5.*`), so port it together with M5 storage-layout fixtures.
 - `monitor/` (the Go monitor and rebalancer), the vendored DODO code, and its Apache-2.0 license
   files.
 - The qa6 and qa7 network profiles.

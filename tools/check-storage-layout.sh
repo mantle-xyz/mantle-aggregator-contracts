@@ -41,6 +41,7 @@ check_layout() {
   local contract="$1"
   local fixture="$2"
   local expected_fixture_hash="$3"
+  local compiled_artifact="${4:-}"
 
   jq -e '
     (.contract | type == "string") and
@@ -70,7 +71,11 @@ check_layout() {
   local standard_layout
   # Foundry 1.4.1 can reuse an artifact that was built without storageLayout output; no-cache
   # makes this inspection deterministic without deleting the shared production cache/artifacts.
-  standard_layout="$(FOUNDRY_PROFILE=production forge inspect "$source:$contract" storage-layout --json --offline --no-cache)"
+  if [[ -n "$compiled_artifact" ]]; then
+    standard_layout="$(jq '.storageLayout' "$compiled_artifact")"
+  else
+    standard_layout="$(FOUNDRY_PROFILE=production forge inspect "$source:$contract" storage-layout --json --offline --no-cache)"
+  fi
   jq -e '(.storage | type == "array") and ((.types // {}) | type == "object")' \
     <<<"$standard_layout" >/dev/null 2>&1 || {
     echo "storage-layout gate: unreadable storage layout for $contract" >&2
@@ -104,3 +109,17 @@ check_layout \
   "MantleAggregator" \
   "test/fixtures/storage-layout/MantleAggregator.json" \
   "0xfcaa42836f65e969aba35b36bf2a04d722933a6f06788bd7f694dc2cdf3175ac"
+
+# M5 production state and compiler-materialized ERC-7201 structs.
+check_layout "AggregatorRouter" "test/fixtures/storage-layout/AggregatorRouter.json" "0x784dddfcc5dc24ad8c21b396c9b5a5253c01aab2d99136e8ef559eaf98a38e43"
+check_layout "RouterEngine" "test/fixtures/storage-layout/RouterEngine.json" "0xd4bb51ffd3ae5e727f253e24fa9011ff23db680a930ed2c80608b0e4b491948d"
+# Explicitly build test-only probes: forge inspect --no-cache resolves production sources only.
+# Use isolated artifacts so the gate and its shell regression never replace release bytecode.
+probe_artifacts="$(mktemp -d)"
+trap 'rm -rf "$probe_artifacts"' EXIT
+FOUNDRY_PROFILE=production forge build test/fixtures/m5-storage/LayoutProbes.sol \
+  --extra-output storageLayout --offline --no-cache --out "$probe_artifacts" >/dev/null
+check_layout "RouterLayoutProbe" "test/fixtures/storage-layout/RouterLayoutProbe.json" "0x148965c1e9acb858f1acfd528458568fff009bb124fef3eb854fb88995fc5222" \
+  "$probe_artifacts/LayoutProbes.sol/RouterLayoutProbe.json"
+check_layout "EngineLayoutProbe" "test/fixtures/storage-layout/EngineLayoutProbe.json" "0x220bb03a3291925e4e4bddbac5ac4ec50028674661b48b56461897e5fa281452" \
+  "$probe_artifacts/LayoutProbes.sol/EngineLayoutProbe.json"

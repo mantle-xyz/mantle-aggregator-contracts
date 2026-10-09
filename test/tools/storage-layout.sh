@@ -19,6 +19,23 @@ if [[ "${MOCK_FORGE_FAIL:-0}" != 0 ]]; then
   echo "mock forge: compilation failed" >&2
   exit 1
 fi
+if [[ "$1" == build ]]; then
+  output="${@: -1}"
+  mkdir -p "$output/LayoutProbes.sol"
+  for contract in RouterLayoutProbe EngineLayoutProbe; do
+    if [[ "${MOCK_M5_DRIFT:-0}" == 1 && "$contract" == EngineLayoutProbe ]]; then
+      jq '.types |= with_entries(if (.value.label // "") == "struct RouterEngine.EngineStorage" then .value.members[0].offset = 1 else . end)
+        | {storageLayout: .}' "$M5_LAYOUT_FIXTURE_ROOT/$contract.json" >"$output/LayoutProbes.sol/$contract.json"
+    else
+      jq '{storageLayout: .}' "$M5_LAYOUT_FIXTURE_ROOT/$contract.json" >"$output/LayoutProbes.sol/$contract.json"
+    fi
+  done
+  exit 0
+fi
+if [[ "$2" != src/MantleAggregator.sol:MantleAggregator ]]; then
+  cat "$M5_LAYOUT_FIXTURE_ROOT/${2##*:}.json"
+  exit 0
+fi
 cat "$MOCK_LAYOUT"
 MOCK_FORGE
 chmod +x "$test_dir/bin/forge"
@@ -30,7 +47,7 @@ run_gate() {
   local forge_fails="${3:-0}"
   : >"$test_dir/forge-calls.log"
   FOUNDRY_PROFILE=default FORGE_CALL_LOG="$test_dir/forge-calls.log" MOCK_LAYOUT="$layout" \
-    MOCK_FORGE_FAIL="$forge_fails" PATH="$test_dir/bin:$PATH" "$gate"
+    M5_LAYOUT_FIXTURE_ROOT="$repo_root/test/fixtures/storage-layout" MOCK_FORGE_FAIL="$forge_fails" PATH="$test_dir/bin:$PATH" "$gate"
 }
 
 expect_gate_failure() {
@@ -138,6 +155,12 @@ fixture="$fixture_root/test/fixtures/storage-layout/MantleAggregator.json"
 mkdir -p "$fixture_root/tools" "$fixture_root/src" "$(dirname "$fixture")"
 cp "$gate" "$fixture_gate"
 cp "$repo_root/src/MantleAggregator.sol" "$fixture_root/src/MantleAggregator.sol"
+cp -R "$repo_root/src/m5" "$fixture_root/src/m5"
+mkdir -p "$fixture_root/test/fixtures/m5-storage"
+cp "$repo_root/test/fixtures/m5-storage/LayoutProbes.sol" "$fixture_root/test/fixtures/m5-storage/"
+for contract in AggregatorRouter RouterEngine RouterLayoutProbe EngineLayoutProbe; do
+  cp "$repo_root/test/fixtures/storage-layout/$contract.json" "$fixture_root/test/fixtures/storage-layout/"
+done
 
 # Editing the fixture alone, without the reviewed hash in the gate, must not accept new state.
 cp "$test_dir/stateful-fixture.json" "$fixture"
@@ -175,4 +198,6 @@ expect_gate_failure "a variable moved to another slot" "MantleAggregator storage
 expect_gate_failure "two struct types with the same name" "two user-defined types with the same name" \
   run_gate "$fixture_gate" "$test_dir/layouts/same-name-types.json"
 
+MOCK_M5_DRIFT=1 expect_gate_failure "a moved M5 namespaced field" "EngineLayoutProbe storage layout changed" \
+  run_gate "$gate" "$test_dir/layouts/empty.json"
 printf 'storage-layout shell regression: OK\n'

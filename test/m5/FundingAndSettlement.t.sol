@@ -3,7 +3,7 @@ pragma solidity 0.8.28;
 
 import {Vm} from "forge-std/Vm.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
-import {M5Base, B, SwapRequest, ResolvedExecution, ExecutionReceipt, AggregatorRouter} from "./M5Base.sol";
+import {M5Base, B, SwapRequest, ExecutionReceipt, AggregatorRouter} from "./M5Base.sol";
 import {RejectNative} from "./Mocks.sol";
 import {SettlementToken, SettlementReentryReceiver} from "./SettlementMocks.sol";
 import {RouteDecoder} from "../../src/m5/libraries/RouteDecoder.sol";
@@ -21,7 +21,6 @@ contract M5FundingAndSettlementTest is M5Base {
         input = new SettlementToken(18);
         output = new SettlementToken(6);
         input.mint(user, 1e25);
-        input.mint(address(manager), 1e25);
         input.mint(address(v), 1e25);
         output.mint(address(v), 1e25);
         // Nonzero historical balances make accidental consumption observable.
@@ -34,21 +33,18 @@ contract M5FundingAndSettlementTest is M5Base {
         vm.deal(address(router), 41);
         vm.deal(address(engine), 43);
         _approveInput(user, AMOUNT);
-        _approveInput(address(manager), AMOUNT);
         route = routeFor(address(input), address(output), B.candidate(1, address(v), 1), 0);
     }
 
-    function testFuzzFundingRejectsAsymmetricTransfers(uint8 rawFault, bool strategy) public {
+    function testFuzzFundingRejectsAsymmetricTransfers(uint8 rawFault) public {
         SettlementToken.Fault fault = SettlementToken.Fault(bound(rawFault, 1, 3));
-        address payer = strategy ? address(manager) : user;
+        address payer = user;
         input.setFault(payer, address(engine), fault);
         bytes32 beforeState = _snapshot();
         SwapRequest memory spot = _spot(AMOUNT, 1);
-        ResolvedExecution memory order = _order(AMOUNT, 1);
         vm.prank(payer);
         vm.expectRevert(abi.encodeWithSelector(AggregatorRouter.InexactTransfer.selector, address(input)));
-        if (strategy) router.executeOrder(order, route);
-        else router.swap(spot, route);
+        router.swap(spot, route);
         assertEq(_snapshot(), beforeState, "failed funding changed balances, allowance or venue state");
     }
 
@@ -69,22 +65,24 @@ contract M5FundingAndSettlementTest is M5Base {
     function testFuzzFinalPayoutMustBeExact(uint8 rawFault, bool toTreasury) public {
         SettlementToken.Fault fault = SettlementToken.Fault(bound(rawFault, 1, 3));
         output.setFault(address(router), toTreasury ? treasury : recipient, fault);
-        ResolvedExecution memory req = _order(AMOUNT, AMOUNT - FEE);
+        enableTestFee(100);
+        SwapRequest memory req = _spot(AMOUNT, AMOUNT - FEE);
         bytes32 beforeState = _snapshot();
-        vm.prank(address(manager));
+        vm.prank(user);
         vm.expectRevert(abi.encodeWithSelector(AggregatorRouter.InexactTransfer.selector, address(output)));
-        router.executeOrder(req, route);
+        router.swap(req, route);
         // Recipient failures occur AFTER the fee transfer. That transfer must roll back too.
         assertEq(_snapshot(), beforeState, "inexact payout left partial execution or a fee behind");
     }
 
     function testFuzzRejectedPayoutRestoresFeeAndAllFunds(bool toTreasury) public {
         output.setFault(address(router), toTreasury ? treasury : recipient, SettlementToken.Fault.REJECT);
-        ResolvedExecution memory req = _order(AMOUNT, AMOUNT - FEE);
+        enableTestFee(100);
+        SwapRequest memory req = _spot(AMOUNT, AMOUNT - FEE);
         bytes32 beforeState = _snapshot();
-        vm.prank(address(manager));
+        vm.prank(user);
         vm.expectRevert(SettlementToken.TransferRejected.selector);
-        router.executeOrder(req, route);
+        router.swap(req, route);
         assertEq(_snapshot(), beforeState, "rejected payout was not atomic");
     }
 
@@ -99,24 +97,26 @@ contract M5FundingAndSettlementTest is M5Base {
     }
 
     function testNetMinimumFailureRestoresFiniteAllowanceAndDust() public {
-        ResolvedExecution memory req = _order(AMOUNT, AMOUNT - FEE + 1);
+        enableTestFee(100);
+        SwapRequest memory req = _spot(AMOUNT, AMOUNT - FEE + 1);
         bytes32 beforeState = _snapshot();
-        vm.prank(address(manager));
+        vm.prank(user);
         vm.expectRevert(abi.encodeWithSelector(AggregatorRouter.MinOutNotMet.selector, AMOUNT - FEE, req.minAmountOut));
-        router.executeOrder(req, route);
+        router.swap(req, route);
         assertEq(_snapshot(), beforeState);
     }
 
     function testFeeCalculationHandlesOverflowingIntermediateProduct() public {
         // gross * 100 overflows uint256, but the final 1% fee and net both fit.
         uint256 amount = uint256(1) << 250;
-        input.mint(address(manager), amount);
+        input.mint(user, amount);
         output.mint(address(v), amount);
-        _approveInput(address(manager), amount);
+        _approveInput(user, amount);
         uint256 fee = amount / 100;
-        ResolvedExecution memory req = _order(amount, amount - fee);
-        vm.prank(address(manager));
-        ExecutionReceipt memory r = router.executeOrder(req, route);
+        enableTestFee(100);
+        SwapRequest memory req = _spot(amount, amount - fee);
+        vm.prank(user);
+        ExecutionReceipt memory r = router.swap(req, route);
         assertEq(r.grossAmountOut, amount);
         assertEq(r.feeAmount, fee);
         assertEq(r.netAmountOut, amount - fee);
@@ -124,30 +124,29 @@ contract M5FundingAndSettlementTest is M5Base {
         assertEq(output.balanceOf(treasury), 37 + fee);
     }
 
-    function testFuzzSingleHopConservationAndReceipt(uint96 rawAmount, uint32 rawRate, bool strategy) public {
+    function testFuzzSingleHopConservationAndReceipt(uint96 rawAmount, uint32 rawRate, bool chargedFee) public {
         uint256 amount = bound(rawAmount, 1, 1e22);
         uint256 rate = bound(rawRate, 10_000, 40_000);
         // Rate models venue conversion in raw token units; Router must not rescale by decimals.
         uint256 gross = amount * rate / 10_000;
-        uint256 fee = strategy ? gross / 100 : 0;
+        uint256 fee = chargedFee ? gross / 100 : 0;
         uint256 net = gross - fee;
-        address payer = strategy ? address(manager) : user;
+        address payer = user;
         _approveInput(payer, amount);
         v.configure(rate, rate);
         uint256 payerBefore = input.balanceOf(payer);
         uint256 venueInputBefore = input.balanceOf(address(v));
         uint256 venueOutputBefore = output.balanceOf(address(v));
+        if (chargedFee) enableTestFee(100);
         SwapRequest memory spot = _spot(amount, net);
-        ResolvedExecution memory order = _order(amount, net);
         vm.recordLogs();
         vm.prank(payer);
-        ExecutionReceipt memory r = strategy ? router.executeOrder(order, route) : router.swap(spot, route);
+        ExecutionReceipt memory r = router.swap(spot, route);
         assertEq(payerBefore - input.balanceOf(payer), amount);
         assertEq(input.balanceOf(address(v)) - venueInputBefore, amount);
         assertEq(venueOutputBefore - output.balanceOf(address(v)), gross);
         assertEq(output.balanceOf(recipient) - 31, net);
         assertEq(output.balanceOf(treasury) - 37, fee);
-        assertEq(input.balanceOf(strategy ? user : address(manager)), 1e25, "unrelated wallet debited");
         assertEq(input.balanceOf(address(router)), 17);
         assertEq(input.balanceOf(address(engine)), 19);
         assertEq(output.balanceOf(address(router)), 23);
@@ -158,15 +157,14 @@ contract M5FundingAndSettlementTest is M5Base {
         assertEq(input.allowance(address(engine), address(v)), 0);
         assertEq(input.allowance(address(router), address(engine)), 0);
         ExecutionReceipt memory expected = ExecutionReceipt(
-            strategy ? order.orderHash : bytes32(0),
-            strategy ? order.executionKey : bytes32(0),
+            router.executionVersion(),
             keccak256(route),
             payer,
             recipient,
             address(input),
             address(output),
             amount,
-            strategy ? strategyHash : spotHash,
+            spotHash,
             address(output),
             gross,
             fee,
@@ -178,16 +176,17 @@ contract M5FundingAndSettlementTest is M5Base {
 
     function testNativeRecipientFailureAlsoRevertsWrappedFeeAndUnwrap() public {
         RejectNative receiver = new RejectNative();
-        ResolvedExecution memory req = _order(AMOUNT, AMOUNT - FEE);
+        enableTestFee(100);
+        SwapRequest memory req = _spot(AMOUNT, AMOUNT - FEE);
         req.tokenOut = router.NATIVE();
         req.recipient = address(receiver);
         bytes memory nativeRoute = routeFor(address(input), address(wrapped), B.candidate(1, address(v), 1), 0);
         _seedWrappedDust();
         bytes32 beforeState = _snapshot();
         bytes32 beforeWrapped = _wrappedSnapshot();
-        vm.prank(address(manager));
+        vm.prank(user);
         vm.expectRevert(AggregatorRouter.NativePaymentFailed.selector);
-        router.executeOrder(req, nativeRoute);
+        router.swap(req, nativeRoute);
         assertEq(_snapshot(), beforeState);
         assertEq(_wrappedSnapshot(), beforeWrapped, "wrapped fee or withdrawal survived failure");
         assertEq(address(receiver).balance, 0);
@@ -237,33 +236,27 @@ contract M5FundingAndSettlementTest is M5Base {
         }
     }
 
-    function testNativePayoutCannotReenterEitherRouterEntry() public {
-        SwapRequest memory nestedSpot = _spot(1, 1);
-        ResolvedExecution memory nestedOrder = _order(1, 1);
-        bytes[2] memory calls = [
-            abi.encodeCall(router.swap, (nestedSpot, route)), abi.encodeCall(router.executeOrder, (nestedOrder, route))
-        ];
+    function testNativePayoutCannotReenterSwap() public {
+        SwapRequest memory nested = _spot(1, 1);
         bytes memory nativeRoute = routeFor(address(input), address(wrapped), B.candidate(1, address(v), 1), 0);
-        for (uint256 i; i < calls.length; ++i) {
-            SettlementReentryReceiver receiver = new SettlementReentryReceiver(address(router), calls[i]);
-            SwapRequest memory req = _spot(AMOUNT, AMOUNT);
-            req.tokenOut = router.NATIVE();
-            req.recipient = address(receiver);
-            _approveInput(user, AMOUNT);
-            vm.prank(user);
-            ExecutionReceipt memory receipt = router.swap(req, nativeRoute);
-            assertFalse(receiver.reentrySucceeded());
-            assertEq(
-                receiver.reentryResult(),
-                abi.encodeWithSelector(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector)
-            );
-            assertEq(receiver.payments(), 1);
-            assertEq(address(receiver).balance, AMOUNT);
-            assertEq(receipt.netAmountOut, AMOUNT);
-            assertEq(receipt.tokenOut, router.NATIVE());
-            assertEq(receipt.feeToken, address(wrapped));
-            assertEq(address(router).balance, 41);
-        }
+        SettlementReentryReceiver receiver =
+            new SettlementReentryReceiver(address(router), abi.encodeCall(router.swap, (nested, route)));
+        SwapRequest memory req = _spot(AMOUNT, AMOUNT);
+        req.tokenOut = router.NATIVE();
+        req.recipient = address(receiver);
+        vm.prank(user);
+        ExecutionReceipt memory receipt = router.swap(req, nativeRoute);
+        assertEq(receiver.payments(), 1);
+        assertFalse(receiver.reentrySucceeded());
+        assertEq(
+            receiver.reentryResult(),
+            abi.encodeWithSelector(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector)
+        );
+        assertEq(address(receiver).balance, AMOUNT);
+        assertEq(receipt.netAmountOut, AMOUNT);
+        assertEq(receipt.tokenOut, router.NATIVE());
+        assertEq(receipt.feeToken, address(wrapped));
+        assertEq(address(router).balance, 41);
     }
 
     function _approveInput(address payer, uint256 amount) private {
@@ -281,17 +274,9 @@ contract M5FundingAndSettlementTest is M5Base {
         return swapReq(address(input), address(output), amount, minimum);
     }
 
-    function _order(uint256 amount, uint256 minimum) private view returns (ResolvedExecution memory req) {
-        req = orderReq(amount, minimum);
-        req.tokenIn = address(input);
-        req.tokenOut = address(output);
-    }
-
-    /// @dev Includes finite allowances, supply, venue mutations and every affected actor.
     function _snapshot() private view returns (bytes32) {
-        address[7] memory actors =
-            [user, address(manager), address(router), address(engine), address(v), treasury, recipient];
-        uint256[21] memory balances;
+        address[6] memory actors = [user, address(router), address(engine), address(v), treasury, recipient];
+        uint256[18] memory balances;
         for (uint256 i; i < actors.length; ++i) {
             balances[i * 3] = input.balanceOf(actors[i]);
             balances[i * 3 + 1] = output.balanceOf(actors[i]);
@@ -303,7 +288,6 @@ contract M5FundingAndSettlementTest is M5Base {
                 input.totalSupply(),
                 output.totalSupply(),
                 input.allowance(user, address(router)),
-                input.allowance(address(manager), address(router)),
                 input.allowance(address(engine), address(v)),
                 input.allowance(address(router), address(engine)),
                 v.calls(),
@@ -327,16 +311,16 @@ contract M5FundingAndSettlementTest is M5Base {
 
     function _assertSettlementEvent(Vm.Log[] memory logs, ExecutionReceipt memory expected) private view {
         bytes32 topic = keccak256(
-            "ExecutionSettled(bytes32,bytes32,bytes32,(bytes32,bytes32,bytes32,address,address,address,address,uint256,bytes32,address,uint256,uint256,uint256))"
+            "SwapSettled(bytes32,address,address,(bytes32,bytes32,address,address,address,address,uint256,bytes32,address,uint256,uint256,uint256))"
         );
         uint256 matches;
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].emitter != address(router) || logs[i].topics[0] != topic) continue;
             ++matches;
             assertEq(logs[i].topics.length, 4);
-            assertEq(logs[i].topics[1], expected.orderHash);
-            assertEq(logs[i].topics[2], expected.executionKey);
-            assertEq(logs[i].topics[3], expected.routeHash);
+            assertEq(logs[i].topics[1], expected.routeHash);
+            assertEq(logs[i].topics[2], bytes32(uint256(uint160(expected.payer))));
+            assertEq(logs[i].topics[3], bytes32(uint256(uint160(expected.recipient))));
             assertEq(logs[i].data, abi.encode(expected), "event differs from receipt and cash movements");
         }
         assertEq(matches, 1, "exactly one settlement event required");
