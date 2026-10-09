@@ -2,15 +2,15 @@
 pragma solidity 0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {M4RouterBase, IAdapterRegistry, ExecutionReceipt} from "./M4RouterBase.sol";
+import {AdapterTestBase, IAdapterRegistry, ExecutionReceipt} from "./AdapterTestBase.sol";
 import {IProtocolQuoter} from "../../src/router/interfaces/IProtocolAdapter.sol";
-import {MoeClassicExecutor, MoeClassicQuoter} from "../../src/MoeClassicAdapter.sol";
-import {MoeLBExecutor, MoeLBQuoter} from "../../src/MoeLBAdapter.sol";
-import {V3Executor, V3Quoter} from "../../src/V3Adapter.sol";
-import {AdapterBase} from "../../src/AdapterBase.sol";
+import {MoeClassicExecutor, MoeClassicQuoter} from "../../src/adapter/MoeClassicAdapter.sol";
+import {MoeLBExecutor, MoeLBQuoter} from "../../src/adapter/MoeLBAdapter.sol";
+import {V3Executor, V3Quoter} from "../../src/adapter/V3Adapter.sol";
+import {AdapterBase} from "../../src/adapter/AdapterBase.sol";
 
 /// @dev Opt-in, pinned mainnet fork. All writes and deployments occur in the local EVM only.
-contract M4MantleForkTest is M4RouterBase {
+contract AdapterMantleForkTest is AdapterTestBase {
     uint256 private constant FORK_BLOCK = 101698859;
     address private constant WMNT = 0x78c1b0C915c4FAA5FffA6CAbf0219DA63d7f4cb8;
     address private constant USDC = 0x09Bc4E0D864854c6aFB6eB9A9cdF58aC190D0dF9;
@@ -20,7 +20,7 @@ contract M4MantleForkTest is M4RouterBase {
     uint256 private inputStable = 1e6;
 
     function _fork() private {
-        vm.skip(!vm.envOr("M4_FORK", false));
+        vm.skip(!vm.envOr("ADAPTER_FORK", false));
         vm.createSelectFork(vm.envOr("MANTLE_RPC_URL", string("https://rpc.mantle.xyz")), FORK_BLOCK);
         assertEq(block.chainid, 5000);
         _deployStack(WMNT);

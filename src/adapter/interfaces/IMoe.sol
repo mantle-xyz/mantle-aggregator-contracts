@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-/// @notice Narrow ABI for Merchant Moe classic and LB 2.2; see M4 README for upstream references.
+/// @notice Narrow ABI for Merchant Moe classic and LB 2.2; see the adapter README for upstream references.
 interface IMoeClassicFactory {
     function getPair(address tokenA, address tokenB) external view returns (address);
 }

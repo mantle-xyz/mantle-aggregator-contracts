@@ -5,7 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {Token} from "../router/Mocks.sol";
 import {AdapterHarness} from "./AdapterFixtures.sol";
 import {V3FactoryFixture, V3PoolFixture} from "./V3Fixtures.sol";
-import {V3Quoter, V3Executor} from "../../src/V3Adapter.sol";
+import {V3Quoter, V3Executor} from "../../src/adapter/V3Adapter.sol";
 
 contract V3AdaptersTest is Test {
     Token internal a;

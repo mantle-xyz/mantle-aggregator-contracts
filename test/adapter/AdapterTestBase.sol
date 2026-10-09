@@ -5,14 +5,14 @@ import {Test} from "forge-std/Test.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
-import {AdapterRegistry} from "../../src/AdapterRegistry.sol";
+import {AdapterRegistry} from "../../src/adapter/AdapterRegistry.sol";
 import {IAdapterRegistry} from "../../src/router/interfaces/IAdapterRegistry.sol";
 import {AggregatorRouter} from "../../src/router/AggregatorRouter.sol";
 import {RouterEngine} from "../../src/router/RouterEngine.sol";
 import {SwapRequest, ExecutionReceipt, FeePolicy, FeeProduct} from "../../src/router/interfaces/RouterTypes.sol";
 import {RouteBuilder as B} from "../router/RouteBuilder.sol";
 
-abstract contract M4RouterBase is Test {
+abstract contract AdapterTestBase is Test {
     AdapterRegistry internal registry;
     AggregatorRouter internal router;
     RouterEngine internal engine;

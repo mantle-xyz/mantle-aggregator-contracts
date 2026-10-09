@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {M4RouterBase, IAdapterRegistry, RouterEngine, B} from "./M4RouterBase.sol";
+import {AdapterTestBase, IAdapterRegistry, RouterEngine, B} from "./AdapterTestBase.sol";
 import {Token, Wrapped} from "../router/Mocks.sol";
 import {ClassicFactoryFixture, ClassicPairFixture, LBFactoryFixture, LBPairFixture} from "./AdapterFixtures.sol";
-import {MoeClassicExecutor, MoeClassicQuoter} from "../../src/MoeClassicAdapter.sol";
-import {MoeLBExecutor, MoeLBQuoter} from "../../src/MoeLBAdapter.sol";
-import {V3Executor, V3Quoter} from "../../src/V3Adapter.sol";
+import {MoeClassicExecutor, MoeClassicQuoter} from "../../src/adapter/MoeClassicAdapter.sol";
+import {MoeLBExecutor, MoeLBQuoter} from "../../src/adapter/MoeLBAdapter.sol";
+import {V3Executor, V3Quoter} from "../../src/adapter/V3Adapter.sol";
 import {V3FactoryFixture, V3PoolFixture} from "./V3Fixtures.sol";
 import {RegistryV2Fixture} from "./RegistryUpgradeFixtures.sol";
 
-contract M4RouterIntegrationTest is M4RouterBase {
+contract AdapterRouterIntegrationTest is AdapterTestBase {
     Token private a;
     Token private b;
     ClassicPairFixture private cp;

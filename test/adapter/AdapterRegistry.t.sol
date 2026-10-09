@@ -5,9 +5,9 @@ import {Test} from "forge-std/Test.sol";
 import {stdStorage, StdStorage} from "forge-std/StdStorage.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
-import {AdapterRegistry} from "../../src/AdapterRegistry.sol";
+import {AdapterRegistry} from "../../src/adapter/AdapterRegistry.sol";
 import {IAdapterRegistry} from "../../src/router/interfaces/IAdapterRegistry.sol";
-import {IAdapterRegistryManagement} from "../../src/interfaces/IAdapterRegistryManagement.sol";
+import {IAdapterRegistryManagement} from "../../src/adapter/interfaces/IAdapterRegistryManagement.sol";
 
 contract RegistryCodeFixture {
     function version() external pure returns (uint256) {

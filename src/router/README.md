@@ -167,7 +167,7 @@ precede external calls, and temporary allowances are cleared. User allowances re
 which never delegates to protocol code and independently protects minimum net output.
 
 The adapter registry and the Moe classic, Moe LB, and configured V3 protocol adapters in
-[`src/`](../README.md) implement these interfaces.
+[`src/adapter/`](../adapter/README.md) implement these interfaces.
 
 ## Future extension boundary
 

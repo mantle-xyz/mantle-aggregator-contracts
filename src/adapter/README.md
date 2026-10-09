@@ -1,9 +1,9 @@
-# M4 adapter registry and external protocol execution
+# Adapter registry and external protocol execution
 
-This implementation uses the local M5 interfaces in `./router/interfaces/` and
+This implementation uses the router interfaces in `../router/interfaces/` and
 `StepContext` transient ABI v1 without changing either. It implements admission,
 protocol quotes, and swaps. Tracker, Simulator, Encoder, routing, order management,
-JIT winner selection, and final settlement remain outside M4's on-chain code.
+JIT winner selection, and final settlement remain outside the adapters' on-chain code.
 
 ## Contracts and deployment bindings
 
@@ -30,7 +30,7 @@ sources implemented here.
 
 ## Registry administration
 
-`IAdapterRegistryManagement` extends the unchanged M5 read interface.
+`IAdapterRegistryManagement` extends the unchanged router read interface.
 
 | Function | Authority | Effect |
 | --- | --- | --- |
@@ -39,16 +39,16 @@ sources implemented here.
 | `enableAdapter(uint16)` | Governance | Restore an existing entry |
 | `setGuardian(address)` | Governance | Replace the nonzero guardian |
 | `upgradeToAndCall(address, bytes)` | Governance | Install a compatible UUPS implementation and optionally run a migration |
-| `getAdapter(uint16)` | Anyone | Return the exact M5 `AdapterEntry`; unknown IDs revert |
+| `getAdapter(uint16)` | Anyone | Return the exact router `AdapterEntry`; unknown IDs revert |
 | `adapterCount()` | Anyone | Number of allocated IDs |
 
 Governance is a TimelockController address stored during proxy initialization,
 with no management setter. Its minimum delay of 48 hours is checked at initialization
-and on each governance action, including implementation upgrades. As in M5, the caller and
+and on each governance action, including implementation upgrades. As in the router, the caller and
 timelock configuration are trusted deployment inputs; checking `getMinDelay()`
 cannot prove arbitrary supplied bytecode is an authentic timelock. Use the standard
 OZ timelock with controlled multisig proposer/executor roles and no bypass admin.
-Guardian rotation and governance disabling intentionally follow M5's emergency
+Guardian rotation and governance disabling intentionally follow the router's emergency
 authority pattern. Guardian cannot restore entries, change implementation data,
 or upgrade the Registry.
 
@@ -63,7 +63,7 @@ must review that it binds compatible model, encoder, protocol deployment, and
 adapter semantics. The contract cannot infer this compatibility, detect every proxy,
 or prove that an implementation has the declared quote mode. New implementations
 or configuration require fresh contracts and a new ID. An enabled registration
-whose code hash no longer matches is still rejected by M5. These admission rules
+whose code hash no longer matches is still rejected by the router Engine. These admission rules
 apply to protocol Quoter/Executor contracts, which remain non-upgradeable even
 though the Registry itself uses UUPS.
 
@@ -125,7 +125,7 @@ still requires a fresh immutable Quoter/Executor and a new adapterId under this 
 
 Executors are non-upgradeable stateless contracts, executed by Engine delegatecall.
 They reject ordinary direct calls and check active executor, phase, tokens, and
-remaining budget against the M5 StepContext. They bind a canonical venue once and
+remaining budget against the router StepContext. They bind a canonical venue once and
 pay only through StepContext. Output always returns to `address(this)`, the Engine,
 never inherited `msg.sender`. No executor uses its own persistent storage.
 
@@ -146,7 +146,7 @@ V3 uses positive exact input and the protocol's extreme sqrt-price limits. Its
 Quoter optimistically calls the canonical pool, authenticates the active pool and
 configured callback selector, and reverts the callback with a typed result. Pool
 effects roll back; the Quoter catches that result and normally returns one uint256
-word. M5 supplies the outer sandbox rollback. The Quoter uses transient state and
+word. The router Engine supplies the outer sandbox rollback. The Quoter uses transient state and
 rejects reentrant quotes, nonempty callback data, invalid debt direction, partial
 input, and unexpected normal pool return. It must not be registered as STATIC.
 
@@ -166,24 +166,24 @@ malicious *admitted delegatecall code*; registration is a high-trust governance 
 ## Verification
 
 ```sh
-forge test --match-path 'test/m4/*' -vv
+forge test --match-path 'test/adapter/*' -vv
 forge test
-forge fmt --check src/*.sol src/interfaces test/m4
+forge fmt --check src/adapter test/adapter
 bash test/tools/contract-sizes.sh
 bash tools/check-contract-sizes.sh
 
 # Read-only RPC, with all deployments and swaps inside the local fork EVM:
-M4_FORK=true forge test --match-path test/m4/MantleFork.t.sol --threads 1 -vv
+ADAPTER_FORK=true forge test --match-path test/adapter/MantleFork.t.sol --threads 1 -vv
 ```
 
-`MANTLE_RPC_URL` optionally selects an archive-capable RPC. Without `M4_FORK=true`,
+`MANTLE_RPC_URL` optionally selects an archive-capable RPC. Without `ADAPTER_FORK=true`,
 fork tests explicitly skip and normal tests remain offline. The fork is fixed at
 Mantle block **101698859**, hash
 `0x2035f8847d6ee5979f8bd9b282137a07ba4e4b2bda85bdbc97609188d0465d7f`.
 
 The local tests cover governance delay/permissions/ID exhaustion, strict payloads,
 canonical pool validation, both directions, dust, callback authentication and budget,
-quote rollback, malformed/partial swaps, hooks failures, and real Registry plus M5
+quote rollback, malformed/partial swaps, hooks failures, and real Registry plus router
 fixed/JIT execution. Fixtures model protocol ABI/payment behavior; they do not
 replace native multi-tick or multi-bin implementations.
 
@@ -210,14 +210,14 @@ not imply usable liquidity.
 No deployment, governance scheduling, or broadcast is performed by this change.
 Production admission still requires review of deployed protocol implementations,
 asset behavior, matching off-chain IntegrationRevision, representative depth/gas
-measurements, and the configured governance roles. The existing M5 deployment
-script creates its own timelock: a shared-governance deployment must explicitly
+measurements, and the configured governance roles. The router deployment script
+(`script/router/DeployRouter.s.sol`) creates its own timelock: a shared-governance deployment must explicitly
 arrange the timelock/Registry/Router bootstrap rather than assume that script reuses
 the registry's governance address.
 
 ## Sources
 
-- Project [M4 design](https://github.com/mantle-xyz/mantle-aggregator-server/blob/refactor/docs/modules/protocol-integration.md), particularly sections 2.3, 3.3, 4.3, and 7–10; [M5 integration ABI](./router/README.md#trusted-executor-boundary).
+- Project [protocol integration design](https://github.com/mantle-xyz/mantle-aggregator-server/blob/refactor/docs/modules/protocol-integration.md), particularly sections 2.3, 3.3, 4.3, and 7–10; [router integration ABI](../router/README.md#trusted-executor-boundary).
 - [Moe classic pair](https://github.com/merchant-moe/moe-core/blob/f567b2cdee5b1a5024b185462599498fdafa591e/src/dex/MoePair.sol): reserve, fee, and push-payment semantics.
 - [Moe LB factory ABI](https://github.com/merchant-moe/joe-v2/blob/1297c3822f0605e643155c35948959c0a0d05e17/src/interfaces/ILBFactory.sol) and [pair ABI](https://github.com/merchant-moe/joe-v2/blob/1297c3822f0605e643155c35948959c0a0d05e17/src/interfaces/ILBPair.sol).
 - [Uniswap V3 Quoter](https://github.com/Uniswap/v3-periphery/blob/0682387198a24c7cd63566a2c58398533860a5d1/contracts/lens/Quoter.sol): reference for optimistic swap/reverting callback mechanics; this implementation adds explicit active context and exact-input enforcement.

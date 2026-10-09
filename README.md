@@ -30,9 +30,10 @@ run on the macOS system bash 3.2.
 | Path | Contents |
 |---|---|
 | `src/router/` | Router subsystem: `AggregatorRouter` and `RouterEngine` (both UUPS proxies), route validation, payment context, and settlement, with `interfaces/` and `libraries/` |
+| `src/adapter/` | Adapter registry (UUPS proxy) and the Moe classic, Moe LB, and V3 protocol Quoter/Executor pairs, with `interfaces/`; see the [adapter README](src/adapter/README.md) |
 | `src/MantleAggregator.sol` | Empty V2 placeholder, independent of the AggregatorRouter proxy |
 | `script/` | Forge deployment and verification scripts; `script/router/DeployRouter.s.sol` deploys both proxies and prepares the initial timelock configuration payloads, and `script/libraries/ScriptBroadcast.sol` resolves the Taskfile signer |
-| `test/` | `router/` holds the Router unit, fuzz, invariant, and deployment tests; `unit/` and `integration/` cover the placeholder and the deployment scripts; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
+| `test/` | `router/` holds the Router unit, fuzz, invariant, and deployment tests; `adapter/` holds the adapter unit, integration, and opt-in fork tests; `unit/` and `integration/` cover the placeholder and the deployment scripts; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
 | `tools/` | Release gates; `tools/deploy/` is the runtime behind `Taskfile.yaml` |
 | `deploy-config/<NETWORK>/<PROFILE>.yaml` | Network, wallets, and script inputs for one deployment profile |
 | `deployments/` | Deployment records; JSON and log files are ignored by Git |

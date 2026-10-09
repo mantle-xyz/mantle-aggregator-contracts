@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {AdapterRegistry} from "../../src/AdapterRegistry.sol";
+import {AdapterRegistry} from "../../src/adapter/AdapterRegistry.sol";
 
 /// @dev A compatible test implementation with separate extension storage and a migration.
 contract RegistryV2Fixture is AdapterRegistry {

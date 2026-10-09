@@ -94,7 +94,7 @@ contract AdapterRegistry is Initializable, UUPSUpgradeable, IAdapterRegistryMana
     }
 
     function disableAdapter(uint16 adapterId) external {
-        // Governance observes the same delay floor even on emergency actions, as in M5.
+        // Governance observes the same delay floor even on emergency actions, as in the router.
         if (msg.sender == governance()) _requireGovernance();
         else if (msg.sender != guardian()) revert Unauthorized();
         _adapter(adapterId).enabled = false;
