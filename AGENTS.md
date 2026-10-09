@@ -209,7 +209,21 @@ When several skills overlap, prefer the smallest set that adequately covers the 
 
 ---
 
-## 8. Final Principle
+## 8. Language
+
+Write all repository content in English. Do not use Chinese in:
+
+- Source code, identifiers, comments, and NatSpec
+- Documentation, including `README.md` and everything under `docs/`
+- Configuration files and their comments
+- Script, tool, and error messages
+- Commit messages, pull request titles, and pull request descriptions
+
+This applies even when the task or the reference material is written in Chinese.
+
+---
+
+## 9. Final Principle
 
 **Superpowers should increase engineering quality without creating unnecessary process overhead.**
 
