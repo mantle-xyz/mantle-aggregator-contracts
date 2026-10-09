@@ -1,0 +1,10 @@
+out/
+cache/
+out-production/
+cache-production/
+broadcast/
+snapshots/
+.worktrees/
+deployments/**/*.json
+deployments/**/*.log
+!deployments/.gitkeep
