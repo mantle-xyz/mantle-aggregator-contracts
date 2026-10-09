@@ -30,6 +30,25 @@ if [[ "$1" == build ]]; then
       jq '{storageLayout: .}' "$ROUTER_LAYOUT_FIXTURE_ROOT/$contract.json" >"$output/LayoutProbes.sol/$contract.json"
     fi
   done
+  # The registry probe is emitted only when the gate asks for it, so dropping it from the build fails.
+  if [[ " $* " == *" test/fixtures/adapter-storage/RegistryLayoutProbe.sol "* ]]; then
+    mkdir -p "$output/RegistryLayoutProbe.sol"
+    if [[ "${MOCK_REGISTRY_DRIFT:-0}" == 1 ]]; then
+      jq '.types["t_struct(AdapterEntry)_storage"].members |= map(if .label == "enabled" then .offset = 26 else . end)
+        | {storageLayout: .}' "$ROUTER_LAYOUT_FIXTURE_ROOT/RegistryLayoutProbe.json" \
+        >"$output/RegistryLayoutProbe.sol/RegistryLayoutProbe.json"
+    else
+      jq '{storageLayout: .}' "$ROUTER_LAYOUT_FIXTURE_ROOT/RegistryLayoutProbe.json" \
+        >"$output/RegistryLayoutProbe.sol/RegistryLayoutProbe.json"
+    fi
+  fi
+  exit 0
+fi
+if [[ "$2" == src/adapter/AdapterRegistry.sol:AdapterRegistry && "${MOCK_REGISTRY_STATE:-0}" == 1 ]]; then
+  # A plain state variable outside the ERC-7201 namespace.
+  jq '.storage += [{label: "_extra", offset: 0, slot: "0", type: "t_address"}]
+    | .types["t_address"] = {encoding: "inplace", label: "address", numberOfBytes: "20"}' \
+    "$ROUTER_LAYOUT_FIXTURE_ROOT/AdapterRegistry.json"
   exit 0
 fi
 if [[ "$2" != src/MantleAggregator.sol:MantleAggregator ]]; then
@@ -131,11 +150,25 @@ jq '.types["t_struct(Config)40_storage"] = .types["t_struct(Config)9_storage"]
 
 gate="$repo_root/tools/check-storage-layout.sh"
 
-run_gate "$gate" "$test_dir/layouts/empty.json" >/dev/null \
+run_gate "$gate" "$test_dir/layouts/empty.json" >"$test_dir/gate.out" \
   || { printf 'storage-layout gate rejected the committed empty MantleAggregator layout\n' >&2; exit 1; }
 grep -Fx 'inspect src/MantleAggregator.sol:MantleAggregator storage-layout --json --offline --no-cache FOUNDRY_PROFILE=production' \
   "$test_dir/forge-calls.log" >/dev/null \
   || { printf 'storage-layout gate did not inspect the production MantleAggregator layout\n' >&2; exit 1; }
+grep -Fx 'inspect src/adapter/AdapterRegistry.sol:AdapterRegistry storage-layout --json --offline --no-cache FOUNDRY_PROFILE=production' \
+  "$test_dir/forge-calls.log" >/dev/null \
+  || { printf 'storage-layout gate did not inspect the production AdapterRegistry layout\n' >&2; exit 1; }
+# Every pinned target must report, so a check_layout line dropped from the gate fails here.
+for target in MantleAggregator AggregatorRouter RouterEngine AdapterRegistry \
+  RouterLayoutProbe EngineLayoutProbe RegistryLayoutProbe; do
+  grep -Fq "storage-layout gate: $target OK (" "$test_dir/gate.out" \
+    || { printf 'storage-layout gate did not check %s\n' "$target" >&2; exit 1; }
+done
+
+MOCK_REGISTRY_STATE=1 expect_gate_failure "a plain state variable added to AdapterRegistry" \
+  "AdapterRegistry storage layout changed" run_gate "$gate" "$test_dir/layouts/empty.json"
+MOCK_REGISTRY_DRIFT=1 expect_gate_failure "a repacked AdapterEntry in the registry namespace" \
+  "RegistryLayoutProbe storage layout changed" run_gate "$gate" "$test_dir/layouts/empty.json"
 
 expect_gate_failure "a state variable added to MantleAggregator" \
   "MantleAggregator storage layout changed" run_gate "$gate" "$test_dir/layouts/stateful.json"
@@ -155,14 +188,30 @@ fixture="$fixture_root/test/fixtures/storage-layout/MantleAggregator.json"
 mkdir -p "$fixture_root/tools" "$fixture_root/src" "$(dirname "$fixture")"
 cp "$gate" "$fixture_gate"
 cp "$repo_root/src/MantleAggregator.sol" "$fixture_root/src/MantleAggregator.sol"
-for module in router engine interfaces; do
+for module in router engine interfaces adapter; do
   cp -R "$repo_root/src/$module" "$fixture_root/src/$module"
 done
-mkdir -p "$fixture_root/test/fixtures/router-storage"
+mkdir -p "$fixture_root/test/fixtures/router-storage" "$fixture_root/test/fixtures/adapter-storage"
 cp "$repo_root/test/fixtures/router-storage/LayoutProbes.sol" "$fixture_root/test/fixtures/router-storage/"
-for contract in AggregatorRouter RouterEngine RouterLayoutProbe EngineLayoutProbe; do
+cp "$repo_root/test/fixtures/adapter-storage/RegistryLayoutProbe.sol" "$fixture_root/test/fixtures/adapter-storage/"
+for contract in MantleAggregator AggregatorRouter RouterEngine AdapterRegistry RouterLayoutProbe EngineLayoutProbe \
+  RegistryLayoutProbe; do
   cp "$repo_root/test/fixtures/storage-layout/$contract.json" "$fixture_root/test/fixtures/storage-layout/"
 done
+
+# Editing a registry fixture without its reviewed hash must fail, whichever of the two is edited.
+registry_fixture="$fixture_root/test/fixtures/storage-layout/AdapterRegistry.json"
+jq '.storage += [{label: "_extra", offset: 0, slot: "0", type: "t_address"}]' \
+  "$repo_root/test/fixtures/storage-layout/AdapterRegistry.json" >"$registry_fixture"
+expect_gate_failure "an AdapterRegistry fixture edited without its pinned hash" \
+  "reviewed fixture changed for AdapterRegistry" run_gate "$fixture_gate" "$test_dir/layouts/empty.json"
+cp "$repo_root/test/fixtures/storage-layout/AdapterRegistry.json" "$registry_fixture"
+probe_fixture="$fixture_root/test/fixtures/storage-layout/RegistryLayoutProbe.json"
+jq '.types["t_struct(AdapterEntry)_storage"].members |= map(if .label == "enabled" then .offset = 26 else . end)' \
+  "$repo_root/test/fixtures/storage-layout/RegistryLayoutProbe.json" >"$probe_fixture"
+expect_gate_failure "a RegistryLayoutProbe fixture edited without its pinned hash" \
+  "reviewed fixture changed for RegistryLayoutProbe" run_gate "$fixture_gate" "$test_dir/layouts/empty.json"
+cp "$repo_root/test/fixtures/storage-layout/RegistryLayoutProbe.json" "$probe_fixture"
 
 # Editing the fixture alone, without the reviewed hash in the gate, must not accept new state.
 cp "$test_dir/stateful-fixture.json" "$fixture"
