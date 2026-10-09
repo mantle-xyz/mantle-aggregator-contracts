@@ -195,11 +195,57 @@ variables. Replacing limits requires a new Engine and a governed pointer switch.
 
 ## Validation
 
+### Delivery status and incremental acceptance
+
+M5 is a development draft, not a production-approved release. Passing the local
+suite is evidence for its tested cases, not an audit or a substitute for M3/M4/M6
+integration. The first hardening increment focuses on the single-hop funding and
+settlement boundary from M5 sections 1.1, 3.2, 6.1 and 10. It does not freeze the
+proposed integration ABI or approve the execution limits.
+
+| Design obligation | Evidence in `test/m5/FundingAndSettlement.t.sol` |
+| --- | --- |
+| Debit the actual caller and credit Engine by exactly the requested amount | Asymmetric-transfer fuzz tests reject a payer surcharge, short credit and extra credit on both entrypoints; successful orders debit only the manager |
+| Preserve old balances and grant no lasting Engine spending rights | Successful single-hop fuzz tests reconcile payer, venue, recipient and treasury deltas, Router/Engine dust, finite payer allowance and cleared venue allowance |
+| Reject invalid programs atomically after funding | A truncated program restores transferred input and finite allowance; a subsequent valid swap succeeds |
+| Check net output and charge once in the output asset | Non-unit venue rates, different token decimals, net-minimum rejection, zero-fee transfer skipping and a fee numerator larger than uint256 |
+| Roll back even after the fee was transferred | Faults scoped to the final recipient transfer restore balances, token supply, allowances and venue state; faults on the treasury edge are also rejected |
+| Keep native handling at Router's boundary | Exact `msg.value`, wrapped/native dust preservation, failed native payout rolling back the wrapped fee and unwrap, and rejected reentry into both Router entrypoints during payout |
+| Emit the same result that was actually settled | Successful single-hop fuzz tests compare every receipt field and the single Router settlement event with independently calculated cash movements |
+
+`SettlementMocks.sol` injects faults only on a selected sender/recipient edge.
+This allows the tests to reach the final payout instead of failing earlier during
+funding or Engine handback. Rollback snapshots include both token supplies, the
+affected actors' balances, finite allowances and venue mutations. The native
+failure case also checks wrapped supply and its native backing balance.
+
+A local mutation check independently removed the payer-debit check, removed the
+recipient-credit check, and compared the minimum against gross instead of net.
+The corresponding acceptance tests failed for each mutation; the Router source
+was restored before the final regression run. This increment adds tests and acceptance evidence
+without changing contract behavior, storage or interfaces.
+
+These checks assume truthful ERC20 balance reporting and a trusted wrapped-native
+contract. They demonstrate rejection of the modeled non-exact transfers, not
+support for arbitrary fee-on-transfer, rebasing or malicious tokens. The venue,
+Executor, Registry and OrderManager are test doubles; signatures, real protocol
+pricing, production admission and OrderManager progress remain outside this
+increment.
+
+Remaining acceptance stages are whole-program/slot accounting; JIT and bounded
+quote execution; callback/payment capabilities; governance and upgrade storage;
+then actual M3/M4/M6 integration and Mantle fork measurements. The repository's
+current release/storage/size gate tables still target the V2 placeholder and do
+not constitute release approval for M5. Each stage needs its own design mapping,
+adversarial evidence and unresolved integration decisions before sign-off.
+
+### Commands and existing coverage
+
 ```
 git submodule update --init --recursive
 forge fmt --check src/m5 test/m5 script/m5
-forge test --match-path 'test/m5/*.t.sol' -vv
-forge test -vv
+forge test --match-path 'test/m5/*.t.sol' --threads 1 -vv
+forge test --threads 1 -vv
 forge build --sizes
 ```
 
