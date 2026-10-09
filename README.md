@@ -33,13 +33,14 @@ run on the macOS system bash 3.2.
 | `src/router/` | `AggregatorRouter`, protocol fees, governance, caller funding, and final settlement |
 | `src/engine/` | `RouterEngine` and execution libraries: route decoding/validation, JIT, quote sandbox, and step payment/callback context |
 | `src/interfaces/` | Shared Router/Engine ABI and request/receipt types, plus Registry and protocol adapter integration interfaces |
+| `src/adapter/` | Adapter registry (UUPS proxy) and the Moe classic, Moe LB, and V3 protocol Quoter/Executor pairs, with their own `interfaces/`; see the [adapter README](src/adapter/README.md) |
 | `src/MantleAggregator.sol` | Empty V2 placeholder, independent of the AggregatorRouter proxy |
 | `script/` | Forge deployment and verification scripts; `script/router/DeployRouter.s.sol` deploys both proxies and prepares the initial timelock configuration payloads, and `script/libraries/ScriptBroadcast.sol` resolves the Taskfile signer |
-| `test/` | `router/` covers Router settlement, governance, and proxy integration; `engine/` covers execution, JIT, and route validation; `helpers/` holds shared fixtures and mocks; `unit/` and `integration/` cover the placeholder and the deployment scripts; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
+| `test/` | `router/` covers Router settlement, governance, and proxy integration; `engine/` covers execution, JIT, and route validation; `adapter/` covers the adapters, their Registry and Engine integration, and the opt-in fork suite; `helpers/` holds shared fixtures and mocks; `unit/` and `integration/` cover the placeholder and the deployment scripts; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
 | `tools/` | Release gates; `tools/deploy/` is the runtime behind `Taskfile.yaml` |
 | `deploy-config/<NETWORK>/<PROFILE>.yaml` | Network, wallets, and script inputs for one deployment profile |
 | `deployments/` | Deployment records; JSON and log files are ignored by Git |
-| `docs/superpowers/specs/`, `docs/superpowers/plans/` | Designs and implementation plans produced under `AGENTS.md`, created when needed |
+| `docs/` | Local design notes and implementation plans produced under `AGENTS.md`; ignored by Git and never committed |
 
 ## Build and verify
 

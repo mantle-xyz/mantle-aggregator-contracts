@@ -71,3 +71,11 @@ check_contract MantleAggregator.sol MantleAggregator
 
 check_contract AggregatorRouter.sol AggregatorRouter
 check_contract RouterEngine.sol RouterEngine
+
+check_contract AdapterRegistry.sol AdapterRegistry
+check_contract MoeClassicAdapter.sol MoeClassicExecutor
+check_contract MoeClassicAdapter.sol MoeClassicQuoter
+check_contract MoeLBAdapter.sol MoeLBExecutor
+check_contract MoeLBAdapter.sol MoeLBQuoter
+check_contract V3Adapter.sol V3Executor
+check_contract V3Adapter.sol V3Quoter

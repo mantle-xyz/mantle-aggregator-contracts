@@ -180,6 +180,9 @@ canonical venue and debt direction. Payment uses the current input token and bud
 precede external calls, and temporary allowances are cleared. User allowances remain on Router,
 which never delegates to protocol code and independently protects minimum net output.
 
+The adapter registry and the Moe classic, Moe LB, and configured V3 protocol adapters in
+[`src/adapter/`](../adapter/README.md) implement these interfaces.
+
 ## Future extension boundary
 
 A future entry module can validate its own authorization and derive a single-execution context,
