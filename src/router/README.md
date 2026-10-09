@@ -1,4 +1,4 @@
-# Router: phase-one swap execution and settlement
+# Router and Engine: phase-one swap execution and settlement
 
 The router subsystem is the on-chain execution boundary for the aggregator. Phase one implements exact-input
 `swap` only. `AggregatorRouter` and `RouterEngine` are independently upgradeable UUPS
@@ -32,6 +32,20 @@ mock protocols allow Router behavior to be exercised; they are not production pr
 The published route format and protocol payload/payment rules remain the integration contract.
 Solidity selectors and the shared StepContext transient ABI must match protocol implementations
 before release.
+
+## Source boundaries
+
+- `src/router/`: Router entrypoint, funding, governance, protocol fees, and final settlement.
+- `src/engine/`: Engine implementation and execution-only libraries, including decoding, validation,
+  JIT, quote sandboxing, and step payment/callback context.
+- `src/interfaces/`: shared integration ABI. `IRouterEngine.sol` defines the Router-to-Engine
+  boundary independently of `IProtocolAdapter.sol`. The two implementations communicate through
+  interfaces rather than importing each other. Protocol Executors share
+  `src/engine/libraries/StepContext.sol` for the transient payment/callback ABI.
+
+`script/router/DeployRouter.s.sol` remains a coordinated deployment entrypoint for both proxies.
+Directory organization does not change ABI selectors, route encoding, storage namespaces, or
+transient-context/version domains.
 
 ## Responsibilities and money flow
 

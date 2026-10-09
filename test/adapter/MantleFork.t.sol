@@ -3,7 +3,7 @@ pragma solidity 0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {AdapterTestBase, IAdapterRegistry, ExecutionReceipt} from "./AdapterTestBase.sol";
-import {IProtocolQuoter} from "../../src/router/interfaces/IProtocolAdapter.sol";
+import {IProtocolQuoter} from "../../src/interfaces/IProtocolAdapter.sol";
 import {MoeClassicExecutor, MoeClassicQuoter} from "../../src/adapter/MoeClassicAdapter.sol";
 import {MoeLBExecutor, MoeLBQuoter} from "../../src/adapter/MoeLBAdapter.sol";
 import {V3Executor, V3Quoter} from "../../src/adapter/V3Adapter.sol";

@@ -2,8 +2,8 @@
 pragma solidity 0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {StepContext} from "../../src/router/libraries/StepContext.sol";
-import {IProtocolExecutor} from "../../src/router/interfaces/IProtocolAdapter.sol";
+import {StepContext} from "../../src/engine/libraries/StepContext.sol";
+import {IProtocolExecutor} from "../../src/interfaces/IProtocolAdapter.sol";
 
 /// @dev Test-only Engine context. Real RouterEngine integration is tested separately.
 contract AdapterHarness {

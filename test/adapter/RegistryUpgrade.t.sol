@@ -8,7 +8,7 @@ import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.s
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import {AdapterRegistry} from "../../src/adapter/AdapterRegistry.sol";
-import {IAdapterRegistry} from "../../src/router/interfaces/IAdapterRegistry.sol";
+import {IAdapterRegistry} from "../../src/interfaces/IAdapterRegistry.sol";
 import {IAdapterRegistryManagement} from "../../src/adapter/interfaces/IAdapterRegistryManagement.sol";
 import {
     RegistryV2Fixture,

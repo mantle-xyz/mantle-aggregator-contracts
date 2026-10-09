@@ -1,6 +1,6 @@
 # Adapter registry and external protocol execution
 
-This implementation uses the router interfaces in `../router/interfaces/` and
+This implementation uses the shared interfaces in `../interfaces/` and
 `StepContext` transient ABI v1 without changing either. It implements admission,
 protocol quotes, and swaps. Tracker, Simulator, Encoder, routing, order management,
 JIT winner selection, and final settlement remain outside the adapters' on-chain code.
@@ -30,7 +30,7 @@ sources implemented here.
 
 ## Registry administration
 
-`IAdapterRegistryManagement` extends the unchanged router read interface.
+`IAdapterRegistryManagement` extends the unchanged `IAdapterRegistry` read interface.
 
 | Function | Authority | Effect |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ sources implemented here.
 | `enableAdapter(uint16)` | Governance | Restore an existing entry |
 | `setGuardian(address)` | Governance | Replace the nonzero guardian |
 | `upgradeToAndCall(address, bytes)` | Governance | Install a compatible UUPS implementation and optionally run a migration |
-| `getAdapter(uint16)` | Anyone | Return the exact router `AdapterEntry`; unknown IDs revert |
+| `getAdapter(uint16)` | Anyone | Return the exact `IAdapterRegistry.AdapterEntry`; unknown IDs revert |
 | `adapterCount()` | Anyone | Number of allocated IDs |
 
 Governance is a TimelockController address stored during proxy initialization,
@@ -63,7 +63,7 @@ must review that it binds compatible model, encoder, protocol deployment, and
 adapter semantics. The contract cannot infer this compatibility, detect every proxy,
 or prove that an implementation has the declared quote mode. New implementations
 or configuration require fresh contracts and a new ID. An enabled registration
-whose code hash no longer matches is still rejected by the router Engine. These admission rules
+whose code hash no longer matches is still rejected by the Engine. These admission rules
 apply to protocol Quoter/Executor contracts, which remain non-upgradeable even
 though the Registry itself uses UUPS.
 
@@ -125,7 +125,7 @@ still requires a fresh immutable Quoter/Executor and a new adapterId under this 
 
 Executors are non-upgradeable stateless contracts, executed by Engine delegatecall.
 They reject ordinary direct calls and check active executor, phase, tokens, and
-remaining budget against the router StepContext. They bind a canonical venue once and
+remaining budget against the Engine's StepContext. They bind a canonical venue once and
 pay only through StepContext. Output always returns to `address(this)`, the Engine,
 never inherited `msg.sender`. No executor uses its own persistent storage.
 
@@ -146,7 +146,7 @@ V3 uses positive exact input and the protocol's extreme sqrt-price limits. Its
 Quoter optimistically calls the canonical pool, authenticates the active pool and
 configured callback selector, and reverts the callback with a typed result. Pool
 effects roll back; the Quoter catches that result and normally returns one uint256
-word. The router Engine supplies the outer sandbox rollback. The Quoter uses transient state and
+word. The Engine supplies the outer sandbox rollback. The Quoter uses transient state and
 rejects reentrant quotes, nonempty callback data, invalid debt direction, partial
 input, and unexpected normal pool return. It must not be registered as STATIC.
 
@@ -183,7 +183,7 @@ Mantle block **101698859**, hash
 
 The local tests cover governance delay/permissions/ID exhaustion, strict payloads,
 canonical pool validation, both directions, dust, callback authentication and budget,
-quote rollback, malformed/partial swaps, hooks failures, and real Registry plus router
+quote rollback, malformed/partial swaps, hooks failures, and real Registry plus Router and Engine
 fixed/JIT execution. Fixtures model protocol ABI/payment behavior; they do not
 replace native multi-tick or multi-bin implementations.
 

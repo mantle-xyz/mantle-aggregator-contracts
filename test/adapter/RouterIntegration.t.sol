@@ -2,7 +2,7 @@
 pragma solidity 0.8.28;
 
 import {AdapterTestBase, IAdapterRegistry, RouterEngine, B} from "./AdapterTestBase.sol";
-import {Token, Wrapped} from "../router/Mocks.sol";
+import {Token, Wrapped} from "../helpers/Mocks.sol";
 import {ClassicFactoryFixture, ClassicPairFixture, LBFactoryFixture, LBPairFixture} from "./AdapterFixtures.sol";
 import {MoeClassicExecutor, MoeClassicQuoter} from "../../src/adapter/MoeClassicAdapter.sol";
 import {MoeLBExecutor, MoeLBQuoter} from "../../src/adapter/MoeLBAdapter.sol";

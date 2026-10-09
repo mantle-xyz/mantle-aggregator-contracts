@@ -5,8 +5,9 @@
 the same compiler settings, dependency pins, Taskfile multi-wallet deployment runner, and release
 gates. The V1 implementation lives on `develop`; this branch does not inherit its code.
 
-The router execution and settlement subsystem lives in `src/router/`. Its scope, integration ABI, and
-design baseline are in the [Router implementation guide](src/router/README.md). AdapterRegistry, Quoter,
+The swap subsystem separates entry and settlement in `src/router/` from route execution in
+`src/engine/`. Shared integration contracts live in `src/interfaces/`. Its scope, integration ABI,
+and design baseline are in the [Router and Engine implementation guide](src/router/README.md). AdapterRegistry, Quoter,
 and Executor production implementations are outside the Router scope; Router provides their integration
 interfaces and test doubles only. `src/MantleAggregator.sol` is an empty placeholder, independent
 of the AggregatorRouter proxy.
@@ -29,11 +30,13 @@ run on the macOS system bash 3.2.
 
 | Path | Contents |
 |---|---|
-| `src/router/` | Router subsystem: `AggregatorRouter` and `RouterEngine` (both UUPS proxies), route validation, payment context, and settlement, with `interfaces/` and `libraries/` |
-| `src/adapter/` | Adapter registry (UUPS proxy) and the Moe classic, Moe LB, and V3 protocol Quoter/Executor pairs, with `interfaces/`; see the [adapter README](src/adapter/README.md) |
+| `src/router/` | `AggregatorRouter`, protocol fees, governance, caller funding, and final settlement |
+| `src/engine/` | `RouterEngine` and execution libraries: route decoding/validation, JIT, quote sandbox, and step payment/callback context |
+| `src/interfaces/` | Shared Router/Engine ABI and request/receipt types, plus Registry and protocol adapter integration interfaces |
+| `src/adapter/` | Adapter registry (UUPS proxy) and the Moe classic, Moe LB, and V3 protocol Quoter/Executor pairs, with their own `interfaces/`; see the [adapter README](src/adapter/README.md) |
 | `src/MantleAggregator.sol` | Empty V2 placeholder, independent of the AggregatorRouter proxy |
 | `script/` | Forge deployment and verification scripts; `script/router/DeployRouter.s.sol` deploys both proxies and prepares the initial timelock configuration payloads, and `script/libraries/ScriptBroadcast.sol` resolves the Taskfile signer |
-| `test/` | `router/` holds the Router unit, fuzz, invariant, and deployment tests; `adapter/` holds the adapter unit, integration, and opt-in fork tests; `unit/` and `integration/` cover the placeholder and the deployment scripts; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
+| `test/` | `router/` covers Router settlement, governance, and proxy integration; `engine/` covers execution, JIT, and route validation; `adapter/` covers the adapters, their Registry and Engine integration, and the opt-in fork suite; `helpers/` holds shared fixtures and mocks; `unit/` and `integration/` cover the placeholder and the deployment scripts; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
 | `tools/` | Release gates; `tools/deploy/` is the runtime behind `Taskfile.yaml` |
 | `deploy-config/<NETWORK>/<PROFILE>.yaml` | Network, wallets, and script inputs for one deployment profile |
 | `deployments/` | Deployment records; JSON and log files are ignored by Git |
@@ -167,7 +170,7 @@ English.
 - The provisional-to-finalized deployment manifest and receipt evidence chain, the Safe and
   Timelock governance bundles, and the activation, upgrade, and governance tasks.
 - `check-interface-abi.sh`, which pins published interface ABIs, selectors, and event topics. Router
-  now publishes interfaces in `src/router/interfaces/` and `AggregatorRouter` is a UUPS proxy, so this
+  now publishes interfaces in `src/interfaces/` and `AggregatorRouter` is a UUPS proxy, so this
   gate is due for Router.
 - `monitor/` (the Go monitor and rebalancer), the vendored DODO code, and its Apache-2.0 license
   files.

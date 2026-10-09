@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
-import {RouterTestBase, B} from "./RouterTestBase.sol";
-import {RouteDecoder} from "../../src/router/libraries/RouteDecoder.sol";
-import {ProgramValidator} from "../../src/router/libraries/ProgramValidator.sol";
-import {RouteTypes as T} from "../../src/router/libraries/RouteTypes.sol";
+import {RouterTestBase, B} from "../helpers/RouterTestBase.sol";
+import {RouteDecoder} from "../../src/engine/libraries/RouteDecoder.sol";
+import {ProgramValidator} from "../../src/engine/libraries/ProgramValidator.sol";
+import {RouteTypes as T} from "../../src/engine/libraries/RouteTypes.sol";
 
 contract DecoderHarness {
     function check(bytes memory data, address input, address output) external pure {
@@ -12,7 +12,7 @@ contract DecoderHarness {
     }
 }
 
-contract RouterValidationTest is RouterTestBase {
+contract EngineValidationTest is RouterTestBase {
     DecoderHarness internal harness;
 
     function setUp() public override {

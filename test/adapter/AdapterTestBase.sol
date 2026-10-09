@@ -6,11 +6,11 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {AdapterRegistry} from "../../src/adapter/AdapterRegistry.sol";
-import {IAdapterRegistry} from "../../src/router/interfaces/IAdapterRegistry.sol";
+import {IAdapterRegistry} from "../../src/interfaces/IAdapterRegistry.sol";
 import {AggregatorRouter} from "../../src/router/AggregatorRouter.sol";
-import {RouterEngine} from "../../src/router/RouterEngine.sol";
-import {SwapRequest, ExecutionReceipt, FeePolicy, FeeProduct} from "../../src/router/interfaces/RouterTypes.sol";
-import {RouteBuilder as B} from "../router/RouteBuilder.sol";
+import {RouterEngine} from "../../src/engine/RouterEngine.sol";
+import {SwapRequest, ExecutionReceipt, FeePolicy, FeeProduct} from "../../src/interfaces/RouterTypes.sol";
+import {RouteBuilder as B} from "../helpers/RouteBuilder.sol";
 
 abstract contract AdapterTestBase is Test {
     AdapterRegistry internal registry;

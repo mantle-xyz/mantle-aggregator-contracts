@@ -3,9 +3,9 @@ pragma solidity 0.8.28;
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
-import {IAdapterRegistry} from "../../src/router/interfaces/IAdapterRegistry.sol";
-import {IProtocolQuoter, IProtocolExecutor} from "../../src/router/interfaces/IProtocolAdapter.sol";
-import {StepContext} from "../../src/router/libraries/StepContext.sol";
+import {IAdapterRegistry} from "../../src/interfaces/IAdapterRegistry.sol";
+import {IProtocolQuoter, IProtocolExecutor} from "../../src/interfaces/IProtocolAdapter.sol";
+import {StepContext} from "../../src/engine/libraries/StepContext.sol";
 
 // Deliberately permissive TEST doubles. These are not production protocol implementations.
 contract Token is ERC20 {

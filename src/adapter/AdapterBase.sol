@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {StepContext} from "../router/libraries/StepContext.sol";
+import {StepContext} from "../engine/libraries/StepContext.sol";
 
 /// @notice Common validation only; protocol identities remain immutable deployment bindings.
 abstract contract AdapterBase {
@@ -19,7 +19,7 @@ abstract contract AdapterBase {
     }
 }
 
-/// @dev Not an authorization sandbox: admitted delegatecalled code is trusted by the router Engine.
+/// @dev Not an authorization sandbox: admitted delegatecalled code is trusted by the Engine.
 abstract contract ExecutorBase is AdapterBase {
     address private immutable SELF = address(this);
 

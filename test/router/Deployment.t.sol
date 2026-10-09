@@ -3,10 +3,10 @@ pragma solidity 0.8.28;
 import {Test} from "forge-std/Test.sol";
 import {DeployRouter} from "../../script/router/DeployRouter.s.sol";
 import {AggregatorRouter} from "../../src/router/AggregatorRouter.sol";
-import {RouterEngine} from "../../src/router/RouterEngine.sol";
+import {RouterEngine} from "../../src/engine/RouterEngine.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
-import {FeeProduct} from "../../src/router/interfaces/RouterTypes.sol";
-import {RegistryMock, Wrapped, RoleMock} from "./Mocks.sol";
+import {FeeProduct} from "../../src/interfaces/RouterTypes.sol";
+import {RegistryMock, Wrapped, RoleMock} from "../helpers/Mocks.sol";
 
 contract RouterDeploymentTest is Test {
     function testScriptDeploysPausedWithOnlyMultisigGovernance() public {

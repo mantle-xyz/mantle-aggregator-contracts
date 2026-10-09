@@ -9,9 +9,9 @@ import {
     RouterGovernance,
     IAdapterRegistry,
     FeeProduct
-} from "./RouterTestBase.sol";
-import {IRouterEngine} from "../../src/router/interfaces/IProtocolAdapter.sol";
-import {RegistryMock, RoleMock} from "./Mocks.sol";
+} from "../helpers/RouterTestBase.sol";
+import {IRouterEngine} from "../../src/interfaces/IRouterEngine.sol";
+import {RegistryMock, RoleMock} from "../helpers/Mocks.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";

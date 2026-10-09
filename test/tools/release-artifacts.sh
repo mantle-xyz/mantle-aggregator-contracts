@@ -69,10 +69,12 @@ write_output() {
   mkdir -p "$dir"
   [[ -n "$edit" ]] || return 0
   jq "$edit" "$TEST_DIR/artifact.json" >"$dir/MantleAggregator.json"
-  local contract
+  local contract source
   for contract in AggregatorRouter RouterEngine; do
     mkdir -p "$OUTPUTS/$name/$contract.sol"
-    jq --arg source "src/router/$contract.sol" --arg contract "$contract" \
+    source="src/router/$contract.sol"
+    [[ "$contract" != RouterEngine ]] || source="src/engine/$contract.sol"
+    jq --arg source "$source" --arg contract "$contract" \
       '.metadata.settings.compilationTarget = {($source): $contract}' \
       "$TEST_DIR/artifact.json" >"$OUTPUTS/$name/$contract.sol/$contract.json"
   done

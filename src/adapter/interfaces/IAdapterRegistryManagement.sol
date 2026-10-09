@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {IAdapterRegistry} from "../../router/interfaces/IAdapterRegistry.sol";
+import {IAdapterRegistry} from "../../interfaces/IAdapterRegistry.sol";
 
 /// @notice Management surface for the append-only adapter registry.
 /// @dev The router read interface remains independent of registry administration.

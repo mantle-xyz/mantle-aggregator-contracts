@@ -2,7 +2,7 @@
 pragma solidity 0.8.28;
 
 import {Test} from "forge-std/Test.sol";
-import {Token} from "../router/Mocks.sol";
+import {Token} from "../helpers/Mocks.sol";
 import {MoeClassicExecutor, MoeClassicQuoter} from "../../src/adapter/MoeClassicAdapter.sol";
 import {MoeLBExecutor, MoeLBQuoter} from "../../src/adapter/MoeLBAdapter.sol";
 import {AdapterBase} from "../../src/adapter/AdapterBase.sol";

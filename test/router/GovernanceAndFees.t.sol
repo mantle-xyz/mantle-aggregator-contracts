@@ -10,8 +10,8 @@ import {
     AggregatorRouter,
     RouterFees,
     RouterGovernance
-} from "./RouterTestBase.sol";
-import {IAggregatorRouter} from "../../src/router/interfaces/IAggregatorRouter.sol";
+} from "../helpers/RouterTestBase.sol";
+import {IAggregatorRouter} from "../../src/interfaces/IAggregatorRouter.sol";
 
 contract RouterGovernanceAndFeesTest is RouterTestBase {
     function testZeroFeePolicyAndReceipt() public {
