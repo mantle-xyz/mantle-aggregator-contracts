@@ -22,7 +22,8 @@ of the M5 router proxy.
 | Dependencies | forge-std `v1.9.7`, OpenZeppelin Contracts and Contracts Upgradeable `v5.6.1`, at the same commits as PropAMM V4 and pinned in `foundry.lock` |
 
 Local tools: Foundry (verified with 1.4.1), [go-task](https://taskfile.dev/), mikefarah `yq` v4,
-`jq` 1.6 or later, and Git 2.23 or later. All scripts run on the macOS system bash 3.2.
+`jq` 1.6 or later, Git 2.23 or later, and [ShellCheck](https://www.shellcheck.net/). All scripts
+run on the macOS system bash 3.2.
 
 ## Layout
 
@@ -42,6 +43,7 @@ Local tools: Foundry (verified with 1.4.1), [go-task](https://taskfile.dev/), mi
 ```bash
 git submodule update --init
 forge fmt --check
+shellcheck tools/*.sh tools/deploy/*.sh test/tools/*.sh
 forge build --offline
 forge test --offline --threads 1
 forge build --offline --sizes --skip test --skip script

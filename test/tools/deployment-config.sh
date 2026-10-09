@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Tests declared as `name() ( ... )` run in subshells on purpose, so the environment one test sets
+# up can never leak into the next.
+# shellcheck disable=SC2030,SC2031
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
@@ -472,6 +475,8 @@ test_every_profile_env_key_is_scrubbed() {
     || fail "profile env keys missing from _profile_script_name: ${missing[*]}"
 }
 
+# The fake tools are written with literal $-expressions, which expand only when the tools run.
+# shellcheck disable=SC2016
 write_fake_task_tools() {
   local fake_bin="$temp_dir/fake-bin"
   mkdir -p "$fake_bin"
