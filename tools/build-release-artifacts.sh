@@ -11,8 +11,12 @@ command -v forge >/dev/null || { echo "release-artifact gate: forge is required"
 command -v jq >/dev/null || { echo "release-artifact gate: jq is required" >&2; exit 1; }
 
 # --force clears out-production and cache-production first, so every artifact checked below comes
-# from this build and nothing left by an earlier configuration reaches a release.
-FOUNDRY_PROFILE=production forge build --offline --force
+# from this build and nothing left by an earlier configuration reaches a release. --ast records each
+# source unit's AST in its artifacts for the target-list completeness check at the end.
+FOUNDRY_PROFILE=production forge build --offline --force --ast
+
+# source:contract of every target checked below, for the completeness check.
+CHECKED=()
 
 expect_setting() {
   local artifact="$1"
@@ -60,14 +64,62 @@ check_release_artifact() {
   expect_setting "$artifact" "$contract" "bytecode metadata" \
     '.metadata.settings.metadata' '{"appendCBOR":false,"bytecodeHash":"none"}'
 
+  CHECKED+=("$source:$contract")
   echo "release-artifact gate: $contract OK ($artifact)"
 }
 
+# The checked targets must be exactly the concrete contracts the compiler sees under src/: kind
+# "contract" and not abstract. Reading the AST rather than matching source text means that comments,
+# line breaks or spacing inside a declaration cannot hide a deployable contract. Interfaces,
+# libraries and abstract contracts deploy nothing on their own and are excluded.
+check_target_list_complete() {
+  local found missing_ast concrete checked
+  # shellcheck disable=SC2016 # $source and $ast are jq variables, not shell expansions.
+  found="$(find "$ARTIFACT_ROOT" -name '*.json' -not -path "$ARTIFACT_ROOT/build-info/*" -print0 \
+    | xargs -0 jq -r '
+      ((.metadata.settings.compilationTarget // {}) | keys | first // "") as $source
+      | select($source | startswith("src/"))
+      | if (.ast | type) != "object" then "missing-ast \($source)"
+        else .ast as $ast
+          | $ast.nodes[]
+          | select(.nodeType == "ContractDefinition" and .contractKind == "contract" and (.abstract | not))
+          | "\($ast.absolutePath):\(.name)"
+        end
+    ')" || {
+    echo "release-artifact gate: unreadable production artifacts in $ARTIFACT_ROOT" >&2
+    exit 1
+  }
+  missing_ast="$(grep '^missing-ast ' <<<"$found" | sort -u || true)"
+  [[ -z "$missing_ast" ]] || {
+    echo "release-artifact gate: production artifact without an AST: ${missing_ast//missing-ast /}" >&2
+    exit 1
+  }
+  concrete="$(sort -u <<<"$found")"
+  checked="$(printf '%s\n' "${CHECKED[@]}" | sort -u)"
+  [[ "$concrete" == "$checked" ]] || {
+    echo "release-artifact gate: checked targets differ from the concrete contracts under src/" >&2
+    diff <(printf '%s\n' "$checked") <(printf '%s\n' "$concrete") \
+      | sed -n -e 's/^> /  not checked: /p' -e 's/^< /  not a concrete contract under src\/: /p' >&2 || true
+    exit 1
+  }
+  echo "release-artifact gate: target list covers every concrete contract under src/"
+}
+
 # Exact production source/contract pairs, as in tools/check-contract-sizes.sh. Add every new
-# production contract to both.
+# production contract to both; check_target_list_complete rejects any that is missing.
 check_release_artifact src/MantleAggregator.sol MantleAggregator
 
 check_release_artifact src/router/AggregatorRouter.sol AggregatorRouter
 check_release_artifact src/engine/RouterEngine.sol RouterEngine
+
+check_release_artifact src/adapter/AdapterRegistry.sol AdapterRegistry
+check_release_artifact src/adapter/MoeClassicAdapter.sol MoeClassicExecutor
+check_release_artifact src/adapter/MoeClassicAdapter.sol MoeClassicQuoter
+check_release_artifact src/adapter/MoeLBAdapter.sol MoeLBExecutor
+check_release_artifact src/adapter/MoeLBAdapter.sol MoeLBQuoter
+check_release_artifact src/adapter/V3Adapter.sol V3Executor
+check_release_artifact src/adapter/V3Adapter.sol V3Quoter
+
+check_target_list_complete
 
 echo "Release compiler artifact pipelines verified"

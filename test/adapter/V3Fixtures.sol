@@ -6,7 +6,9 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 contract V3CallbackProxy {
     function forward(address target, bytes calldata data) external {
         (bool ok, bytes memory reason) = target.call(data);
-        if (!ok) assembly ("memory-safe") { revert(add(reason, 32), mload(reason)) }
+        if (!ok) {
+            assembly ("memory-safe") { revert(add(reason, 32), mload(reason)) }
+        }
     }
 }
 
@@ -74,17 +76,23 @@ contract V3PoolFixture {
         if (mode == 2) (d0, d1) = (int256(used), int256(used));
         if (mode == 3) (d0, d1) = (d1, d0);
         if (mode == 4) (d0, d1) = (int256(0), int256(0));
-        if (mode == 9) if (zeroForOne) d1 = type(int256).min;
-        else d0 = type(int256).min;
+        if (mode == 9) {
+            if (zeroForOne) d1 = type(int256).min;
+            else d0 = type(int256).min;
+        }
         if (mode == 5) return (d0, d1);
         if (mode == 11) {
             bytes memory reason = revertData;
             assembly ("memory-safe") { revert(add(reason, 32), mload(reason)) }
         }
-        if (mode == 12) if (zeroForOne) d0 = amount + 1;
-        else d1 = amount + 1;
-        if (mode == 13) if (zeroForOne) d0 = type(int256).min;
-        else d1 = type(int256).min;
+        if (mode == 12) {
+            if (zeroForOne) d0 = amount + 1;
+            else d1 = amount + 1;
+        }
+        if (mode == 13) {
+            if (zeroForOne) d0 = type(int256).min;
+            else d1 = type(int256).min;
+        }
         if (mode == 8) {
             (bool nested,) = msg.sender
                 .call(
@@ -109,6 +117,8 @@ contract V3PoolFixture {
 
     function _callback(address target, bytes memory callData) private {
         (bool ok, bytes memory reason) = target.call(callData);
-        if (!ok) assembly ("memory-safe") { revert(add(reason, 32), mload(reason)) }
+        if (!ok) {
+            assembly ("memory-safe") { revert(add(reason, 32), mload(reason)) }
+        }
     }
 }

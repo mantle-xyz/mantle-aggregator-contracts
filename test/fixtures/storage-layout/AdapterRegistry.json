@@ -1,0 +1,6 @@
+{
+  "contract": "AdapterRegistry",
+  "source": "src/adapter/AdapterRegistry.sol",
+  "storage": [],
+  "types": {}
+}

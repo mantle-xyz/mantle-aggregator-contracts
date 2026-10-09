@@ -105,7 +105,9 @@ contract VenueMock {
 
     function quote(uint256 amount) external returns (uint256 out) {
         if (badQuote == 1) revert("bad quote");
-        if (badQuote == 2) assembly ("memory-safe") { return(mload(0x40), 4096) }
+        if (badQuote == 2) {
+            assembly ("memory-safe") { return(mload(0x40), 4096) }
+        }
         if (badQuote == 3) {
             bytes memory spoof = abi.encodeWithSignature("QuoteResult(uint256)", type(uint256).max);
             assembly ("memory-safe") { revert(add(spoof, 32), mload(spoof)) }

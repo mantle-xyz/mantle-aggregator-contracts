@@ -22,7 +22,7 @@ of the AggregatorRouter proxy.
 | Release artifacts | The `production` profile writes `out-production/` with its own `cache-production/`; deployment scripts and release gates read only these |
 | Dependencies | forge-std `v1.9.7`, OpenZeppelin Contracts and Contracts Upgradeable `v5.6.1`, at the same commits as PropAMM V4 and pinned in `foundry.lock` |
 
-Local tools: Foundry (verified with 1.4.1), [go-task](https://taskfile.dev/), mikefarah `yq` v4,
+Local tools: Foundry (verified with 1.8.5), [go-task](https://taskfile.dev/), mikefarah `yq` v4,
 `jq` 1.6 or later, Git 2.23 or later, and [ShellCheck](https://www.shellcheck.net/). All scripts
 run on the macOS system bash 3.2.
 
@@ -74,7 +74,9 @@ What each gate protects:
 - `build-release-artifacts.sh` force-rebuilds `out-production/` and requires each production
   artifact to exist under its plain name, with no profile-suffixed sibling, and to record the
   reviewed pipeline: solc 0.8.28, optimizer 200, Prague, via-IR, and no metadata hash or CBOR.
-  Drift caused by `FOUNDRY_*` environment overrides fails too.
+  Drift caused by `FOUNDRY_*` environment overrides fails too. Its target list must be exactly the
+  concrete contracts under `src/`, as declared in the compiler AST, so a new deployable contract
+  fails the gate until it is listed.
 - `check-contract-sizes.sh` checks exact production source/contract pairs and fails when runtime
   code reaches the EIP-170 limit (24,576 bytes) or initcode reaches the EIP-3860 limit
   (49,152 bytes). Test, script, and mock artifacts are excluded.

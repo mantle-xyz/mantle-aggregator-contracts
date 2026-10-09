@@ -36,6 +36,12 @@ case " $* " in
 esac
 mkdir -p out-production
 cp -R "$FAKE_FORGE_OUTPUT"/. out-production/
+# Like real Forge, artifacts carry the AST only when the build asks for it.
+if [[ " $* " != *" --ast "* ]]; then
+  find out-production -name '*.json' | while IFS= read -r artifact; do
+    jq 'del(.ast)' "$artifact" >"$artifact.tmp" && mv "$artifact.tmp" "$artifact"
+  done
+fi
 EOF
 chmod +x "$FAKE_BIN/forge"
 
@@ -56,12 +62,43 @@ cat >"$TEST_DIR/artifact.json" <<'EOF'
       "remappings": [],
       "viaIR": true
     }
+  },
+  "ast": {
+    "absolutePath": "src/MantleAggregator.sol",
+    "nodeType": "SourceUnit",
+    "nodes": [{"nodeType": "ContractDefinition", "name": "MantleAggregator", "contractKind": "contract", "abstract": false}]
   }
 }
 EOF
 
+# Every production target other than MantleAggregator, as source:contract. Together with
+# MantleAggregator these are exactly the targets the gate must check.
+TARGETS=(
+  src/router/AggregatorRouter.sol:AggregatorRouter
+  src/engine/RouterEngine.sol:RouterEngine
+  src/adapter/AdapterRegistry.sol:AdapterRegistry
+  src/adapter/MoeClassicAdapter.sol:MoeClassicExecutor
+  src/adapter/MoeClassicAdapter.sol:MoeClassicQuoter
+  src/adapter/MoeLBAdapter.sol:MoeLBExecutor
+  src/adapter/MoeLBAdapter.sol:MoeLBQuoter
+  src/adapter/V3Adapter.sol:V3Executor
+  src/adapter/V3Adapter.sol:V3Quoter
+)
+readonly TARGETS
+
+# Writes one valid artifact whose compilation target and AST declare the given contract.
+write_artifact() {
+  local name="$1" source="$2" contract="$3" kind="$4" abstract="$5"
+  mkdir -p "$OUTPUTS/$name/${source##*/}"
+  jq --arg source "$source" --arg contract "$contract" --arg kind "$kind" --argjson abstract "$abstract" \
+    '.metadata.settings.compilationTarget = {($source): $contract}
+      | .ast = {absolutePath: $source, nodeType: "SourceUnit",
+          nodes: [{nodeType: "ContractDefinition", name: $contract, contractKind: $kind, abstract: $abstract}]}' \
+    "$TEST_DIR/artifact.json" >"$OUTPUTS/$name/${source##*/}/$contract.json"
+}
+
 # Writes outputs/<name>/MantleAggregator.sol/MantleAggregator.json from the valid artifact after a
-# jq edit; an empty edit leaves the artifact set empty.
+# jq edit, plus a valid artifact for every other target; an empty edit leaves the artifact set empty.
 write_output() {
   local name="$1"
   local edit="$2"
@@ -69,15 +106,16 @@ write_output() {
   mkdir -p "$dir"
   [[ -n "$edit" ]] || return 0
   jq "$edit" "$TEST_DIR/artifact.json" >"$dir/MantleAggregator.json"
-  local contract source
-  for contract in AggregatorRouter RouterEngine; do
-    mkdir -p "$OUTPUTS/$name/$contract.sol"
-    source="src/router/$contract.sol"
-    [[ "$contract" != RouterEngine ]] || source="src/engine/$contract.sol"
-    jq --arg source "$source" --arg contract "$contract" \
-      '.metadata.settings.compilationTarget = {($source): $contract}' \
-      "$TEST_DIR/artifact.json" >"$OUTPUTS/$name/$contract.sol/$contract.json"
+  local target
+  for target in "${TARGETS[@]}"; do
+    write_artifact "$name" "${target%%:*}" "${target##*:}" contract false
   done
+  # Artifacts the completeness check must ignore: a concrete contract outside src/, and an abstract
+  # contract, an interface and a library under src/.
+  write_artifact "$name" test/mocks/MockToken.sol MockToken contract false
+  write_artifact "$name" src/adapter/AdapterBase.sol AdapterBase contract true
+  write_artifact "$name" src/interfaces/IProtocolAdapter.sol IProtocolQuoter interface false
+  write_artifact "$name" src/engine/libraries/StepContext.sol StepContext library false
 }
 
 run_build() {
@@ -110,14 +148,24 @@ expect_build_failure() {
 
 write_output valid '.'
 run_build valid >"$BUILD_OUTPUT"
-grep -Fq 'release-artifact gate: MantleAggregator OK (out-production/MantleAggregator.sol/MantleAggregator.json)' \
-  "$BUILD_OUTPUT" || {
-  echo "release-artifact test: MantleAggregator was not verified:" >&2
+for target in src/MantleAggregator.sol:MantleAggregator "${TARGETS[@]}"; do
+  source="${target%%:*}"
+  contract="${target##*:}"
+  grep -Fq "release-artifact gate: $contract OK (out-production/${source##*/}/$contract.json)" \
+    "$BUILD_OUTPUT" || {
+    echo "release-artifact test: $contract was not verified:" >&2
+    sed 's/^/  /' "$BUILD_OUTPUT" >&2
+    exit 1
+  }
+done
+grep -Fq 'release-artifact gate: target list covers every concrete contract under src/' "$BUILD_OUTPUT" || {
+  echo "release-artifact test: the target list was not checked for completeness:" >&2
   sed 's/^/  /' "$BUILD_OUTPUT" >&2
   exit 1
 }
-# The release build is always a forced, offline, production-profile build, whatever the caller set.
-grep -Fx 'build --offline --force FOUNDRY_PROFILE=production' "$FORGE_LOG" >/dev/null || {
+# The release build is always a forced, offline, production-profile build with ASTs, whatever the
+# caller set.
+grep -Fx 'build --offline --force --ast FOUNDRY_PROFILE=production' "$FORGE_LOG" >/dev/null || {
   echo "release-artifact test: unexpected Forge invocation:" >&2
   sed 's/^/  /' "$FORGE_LOG" >&2
   exit 1
@@ -179,5 +227,81 @@ test -s "$FIXTURE_ROOT/out-production/MantleAggregator.sol/MantleAggregator.json
   echo "release-artifact test: the failed-build case ran without stale artifacts present" >&2
   exit 1
 }
+
+# Each target is checked on its own: a missing artifact or drifted compiler settings for any one of
+# them must stop the release while every other target stays valid. A target dropped from the gate
+# would let both cases through.
+for target in "${TARGETS[@]}"; do
+  source="${target%%:*}"
+  contract="${target##*:}"
+  artifact="${source##*/}/$contract.json"
+  cp -R "$OUTPUTS/valid" "$OUTPUTS/missing-$contract"
+  rm "$OUTPUTS/missing-$contract/$artifact"
+  expect_build_failure "a build without the $contract artifact" \
+    "missing production artifact out-production/$artifact" run_build "missing-$contract"
+  cp -R "$OUTPUTS/valid" "$OUTPUTS/drift-$contract"
+  jq '.metadata.settings.optimizer.runs = 10000' "$OUTPUTS/valid/$artifact" >"$OUTPUTS/drift-$contract/$artifact"
+  expect_build_failure "drifted compiler settings for $contract" \
+    "$contract optimizer is {\"enabled\":true,\"runs\":10000}, expected {\"enabled\":true,\"runs\":200}" \
+    run_build "drift-$contract"
+done
+
+# Completeness comes from the compiler's AST, so no declaration style can hide a concrete contract.
+# A real source declares two concrete contracts with a comment and a line break between the keyword
+# and the name, next to an abstract contract, an interface and a library. Its compiled artifacts are
+# added to an otherwise valid release.
+review_project="$TEST_DIR/review-project"
+mkdir -p "$review_project/src/adapter"
+printf '%s\n' '[profile.default]' 'src = "src"' 'solc_version = "0.8.28"' 'offline = true' \
+  >"$review_project/foundry.toml"
+cat >"$review_project/src/adapter/UnlistedReviewContract.sol" <<'SOL'
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.28;
+
+abstract contract /* decoy */ ReviewBase {}
+
+interface /* decoy */ IReview {}
+
+library /* decoy */ ReviewLib {}
+
+contract /* deployment target */ UnlistedReviewContract is ReviewBase {}
+
+contract
+    UnlistedSplitContract {}
+SOL
+(cd "$review_project" && FOUNDRY_PROFILE=default forge build --offline --ast >/dev/null) || {
+  echo "release-artifact test: the review source did not compile" >&2
+  exit 1
+}
+cp -R "$OUTPUTS/valid" "$OUTPUTS/unlisted"
+cp -R "$review_project/out/UnlistedReviewContract.sol" "$OUTPUTS/unlisted/"
+expect_build_failure "a concrete contract declared with a comment and missing from the target list" \
+  "not checked: src/adapter/UnlistedReviewContract.sol:UnlistedReviewContract" run_build unlisted
+grep -Fq 'not checked: src/adapter/UnlistedReviewContract.sol:UnlistedSplitContract' "$BUILD_OUTPUT" || {
+  echo "release-artifact test: a concrete contract declared across lines was not reported:" >&2
+  sed 's/^/  /' "$BUILD_OUTPUT" >&2
+  exit 1
+}
+if grep -Eq 'ReviewBase|IReview|ReviewLib' "$BUILD_OUTPUT"; then
+  echo "release-artifact test: an abstract contract, interface or library was reported as a target:" >&2
+  sed 's/^/  /' "$BUILD_OUTPUT" >&2
+  exit 1
+fi
+
+# Missing ASTs fail closed rather than shrinking the set of contracts to compare: first for one src/
+# artifact, then for a build that no longer requests ASTs at all.
+cp -R "$OUTPUTS/valid" "$OUTPUTS/no-ast"
+jq 'del(.ast)' "$OUTPUTS/valid/AdapterRegistry.sol/AdapterRegistry.json" \
+  >"$OUTPUTS/no-ast/AdapterRegistry.sol/AdapterRegistry.json"
+expect_build_failure "a production artifact without an AST" \
+  "production artifact without an AST: src/adapter/AdapterRegistry.sol" run_build no-ast
+sed 's/forge build --offline --force --ast$/forge build --offline --force/' \
+  "$ROOT_DIR/tools/build-release-artifacts.sh" >"$FIXTURE_SCRIPT"
+if grep -Fq -- '--force --ast' "$FIXTURE_SCRIPT"; then
+  echo "release-artifact test: could not remove --ast from the gate copy" >&2
+  exit 1
+fi
+expect_build_failure "a release build without ASTs" "production artifact without an AST" run_build valid
+cp "$ROOT_DIR/tools/build-release-artifacts.sh" "$FIXTURE_SCRIPT"
 
 echo "release-artifact build: PASS"

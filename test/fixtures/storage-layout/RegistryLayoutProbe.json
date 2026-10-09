@@ -1,0 +1,142 @@
+{
+  "contract": "RegistryLayoutProbe",
+  "source": "test/fixtures/adapter-storage/RegistryLayoutProbe.sol",
+  "storage": [
+    {
+      "label": "registryLayout",
+      "offset": 0,
+      "slot": "0",
+      "type": "t_struct(RegistryStorage)_storage"
+    }
+  ],
+  "types": {
+    "t_address": {
+      "encoding": "inplace",
+      "label": "address",
+      "numberOfBytes": "20"
+    },
+    "t_bool": {
+      "encoding": "inplace",
+      "label": "bool",
+      "numberOfBytes": "1"
+    },
+    "t_bytes32": {
+      "encoding": "inplace",
+      "label": "bytes32",
+      "numberOfBytes": "32"
+    },
+    "t_enum(QuoteMode)": {
+      "encoding": "inplace",
+      "label": "enum IAdapterRegistry.QuoteMode",
+      "numberOfBytes": "1"
+    },
+    "t_mapping(t_uint16,t_struct(AdapterEntry)_storage)": {
+      "encoding": "mapping",
+      "key": "t_uint16",
+      "label": "mapping(uint16 => struct IAdapterRegistry.AdapterEntry)",
+      "numberOfBytes": "32",
+      "value": "t_struct(AdapterEntry)_storage"
+    },
+    "t_struct(AdapterEntry)_storage": {
+      "encoding": "inplace",
+      "label": "struct IAdapterRegistry.AdapterEntry",
+      "members": [
+        {
+          "label": "executor",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_address"
+        },
+        {
+          "label": "quoter",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_address"
+        },
+        {
+          "label": "quoteMode",
+          "offset": 20,
+          "slot": "1",
+          "type": "t_enum(QuoteMode)"
+        },
+        {
+          "label": "quoteGasLimit",
+          "offset": 21,
+          "slot": "1",
+          "type": "t_uint32"
+        },
+        {
+          "label": "enabled",
+          "offset": 25,
+          "slot": "1",
+          "type": "t_bool"
+        },
+        {
+          "label": "executorCodehash",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_bytes32"
+        },
+        {
+          "label": "quoterCodehash",
+          "offset": 0,
+          "slot": "3",
+          "type": "t_bytes32"
+        },
+        {
+          "label": "revision",
+          "offset": 0,
+          "slot": "4",
+          "type": "t_bytes32"
+        }
+      ],
+      "numberOfBytes": "160"
+    },
+    "t_struct(RegistryStorage)_storage": {
+      "encoding": "inplace",
+      "label": "struct AdapterRegistry.RegistryStorage",
+      "members": [
+        {
+          "label": "governance",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_address"
+        },
+        {
+          "label": "guardian",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_address"
+        },
+        {
+          "label": "adapterCount",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_uint256"
+        },
+        {
+          "label": "adapters",
+          "offset": 0,
+          "slot": "3",
+          "type": "t_mapping(t_uint16,t_struct(AdapterEntry)_storage)"
+        }
+      ],
+      "numberOfBytes": "128"
+    },
+    "t_uint16": {
+      "encoding": "inplace",
+      "label": "uint16",
+      "numberOfBytes": "2"
+    },
+    "t_uint256": {
+      "encoding": "inplace",
+      "label": "uint256",
+      "numberOfBytes": "32"
+    },
+    "t_uint32": {
+      "encoding": "inplace",
+      "label": "uint32",
+      "numberOfBytes": "4"
+    }
+  }
+}
