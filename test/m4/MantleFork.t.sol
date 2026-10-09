@@ -4,10 +4,10 @@ pragma solidity 0.8.28;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {M4RouterBase, IAdapterRegistry, ExecutionReceipt} from "./M4RouterBase.sol";
 import {IProtocolQuoter} from "../../src/m5/interfaces/IProtocolAdapter.sol";
-import {MoeClassicExecutor, MoeClassicQuoter} from "../../src/m4/MoeClassicAdapter.sol";
-import {MoeLBExecutor, MoeLBQuoter} from "../../src/m4/MoeLBAdapter.sol";
-import {V3Executor, V3Quoter} from "../../src/m4/V3Adapter.sol";
-import {AdapterBase} from "../../src/m4/AdapterBase.sol";
+import {MoeClassicExecutor, MoeClassicQuoter} from "../../src/MoeClassicAdapter.sol";
+import {MoeLBExecutor, MoeLBQuoter} from "../../src/MoeLBAdapter.sol";
+import {V3Executor, V3Quoter} from "../../src/V3Adapter.sol";
+import {AdapterBase} from "../../src/AdapterBase.sol";
 
 /// @dev Opt-in, pinned mainnet fork. All writes and deployments occur in the local EVM only.
 contract M4MantleForkTest is M4RouterBase {

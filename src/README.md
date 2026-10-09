@@ -1,6 +1,6 @@
 # M4 adapter registry and external protocol execution
 
-This implementation uses the local M5 interfaces in `../m5/interfaces/` and
+This implementation uses the local M5 interfaces in `./m5/interfaces/` and
 `StepContext` transient ABI v1 without changing either. It implements admission,
 protocol quotes, and swaps. Tracker, Simulator, Encoder, routing, order management,
 JIT winner selection, and final settlement remain outside M4's on-chain code.
@@ -115,7 +115,7 @@ malicious *admitted delegatecall code*; registration is a high-trust governance 
 ```sh
 forge test --match-path 'test/m4/*' -vv
 forge test
-forge fmt --check src/m4 test/m4
+forge fmt --check src/*.sol src/interfaces test/m4
 bash test/tools/contract-sizes.sh
 bash tools/check-contract-sizes.sh
 
@@ -164,7 +164,7 @@ the registry's governance address.
 
 ## Sources
 
-- Project [M4 design](https://github.com/mantle-xyz/mantle-aggregator-server/blob/refactor/docs/modules/protocol-integration.md), particularly sections 2.3, 3.3, 4.3, and 7–10; [M5 integration ABI](../m5/README.md#m4-abi-to-integrate).
+- Project [M4 design](https://github.com/mantle-xyz/mantle-aggregator-server/blob/refactor/docs/modules/protocol-integration.md), particularly sections 2.3, 3.3, 4.3, and 7–10; [M5 integration ABI](./m5/README.md#m4-abi-to-integrate).
 - [Moe classic pair](https://github.com/merchant-moe/moe-core/blob/f567b2cdee5b1a5024b185462599498fdafa591e/src/dex/MoePair.sol): reserve, fee, and push-payment semantics.
 - [Moe LB factory ABI](https://github.com/merchant-moe/joe-v2/blob/1297c3822f0605e643155c35948959c0a0d05e17/src/interfaces/ILBFactory.sol) and [pair ABI](https://github.com/merchant-moe/joe-v2/blob/1297c3822f0605e643155c35948959c0a0d05e17/src/interfaces/ILBPair.sol).
 - [Uniswap V3 Quoter](https://github.com/Uniswap/v3-periphery/blob/0682387198a24c7cd63566a2c58398533860a5d1/contracts/lens/Quoter.sol): reference for optimistic swap/reverting callback mechanics; this implementation adds explicit active context and exact-input enforcement.

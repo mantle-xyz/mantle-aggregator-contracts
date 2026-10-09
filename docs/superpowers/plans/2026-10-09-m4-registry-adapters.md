@@ -24,7 +24,7 @@
 - [x] Registry: write governance/append-only/validation tests, observe missing implementation failure, implement registry and management interface, run focused tests.
 - [x] Protocol sources: verify exact external ABIs against official source before defining narrow interfaces; record references.
 - [x] Adapter tests: build protocol-faithful fixtures and an Engine-context harness; cover payload lengths, direction, canonical venues, direct-call rejection, quote and execution, partial input, callback authentication, cleanup and dust preservation.
-- [x] Adapters: implement shared executor guard, Moe classic, Moe LB and configured V3 Quoter/Executor pairs in `src/m4/`; run focused tests and fuzz relevant amount/direction boundaries.
+- [x] Adapters: implement shared executor guard, Moe classic, Moe LB and configured V3 Quoter/Executor pairs in `src/`; run focused tests and fuzz relevant amount/direction boundaries.
 - [x] Integration: use real Registry and adapters through AggregatorRouter/RouterEngine for fixed swaps and JIT; exercise disabling, sandbox rollback, callbacks and input completeness.
 - [x] Readiness documentation: describe management ABI, immutable configuration, exact payload encoding, quote modes, protocol sources, and mock-versus-fork validation limits.
 - [x] Review and verification: independent spec then code review, fix findings, run all Foundry tests, formatting, build and relevant existing tooling checks. Inspect final diff.

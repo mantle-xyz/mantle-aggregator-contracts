@@ -35,7 +35,7 @@ OrderManager, signatures, order cancellation/progress, keeper, solver or compile
 `interfaces/` only declares the external boundaries. Implementations under
 `test/m5/Mocks.sol` are deliberately permissive test doubles, not deployable M4
 adapters. The legacy demo on `develop` uses a different Adapter ABI.
-The separate [M4 implementation](../m4/README.md) now provides the registry and
+The separate [M4 implementation](../README.md) now provides the registry and
 Moe classic, Moe LB, and configured V3 protocol adapters against these interfaces.
 Adjacent pool-to-pool delivery is not part of phase one: every hop returns funds
 to Engine. There is no swap fallback, partial fill, persistent user vault, token

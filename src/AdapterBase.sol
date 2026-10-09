@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {StepContext} from "../m5/libraries/StepContext.sol";
+import {StepContext} from "./m5/libraries/StepContext.sol";
 
 /// @notice Common validation only; protocol identities remain immutable deployment bindings.
 abstract contract AdapterBase {

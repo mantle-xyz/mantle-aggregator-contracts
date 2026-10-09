@@ -4,9 +4,9 @@ pragma solidity 0.8.28;
 import {Test} from "forge-std/Test.sol";
 import {stdStorage, StdStorage} from "forge-std/StdStorage.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
-import {AdapterRegistry} from "../../src/m4/AdapterRegistry.sol";
+import {AdapterRegistry} from "../../src/AdapterRegistry.sol";
 import {IAdapterRegistry} from "../../src/m5/interfaces/IAdapterRegistry.sol";
-import {IAdapterRegistryManagement} from "../../src/m4/interfaces/IAdapterRegistryManagement.sol";
+import {IAdapterRegistryManagement} from "../../src/interfaces/IAdapterRegistryManagement.sol";
 
 contract RegistryCodeFixture {
     function version() external pure returns (uint256) {

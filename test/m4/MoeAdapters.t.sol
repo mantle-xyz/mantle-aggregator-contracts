@@ -3,9 +3,9 @@ pragma solidity 0.8.28;
 
 import {Test} from "forge-std/Test.sol";
 import {Token} from "../m5/Mocks.sol";
-import {MoeClassicExecutor, MoeClassicQuoter} from "../../src/m4/MoeClassicAdapter.sol";
-import {MoeLBExecutor, MoeLBQuoter} from "../../src/m4/MoeLBAdapter.sol";
-import {AdapterBase} from "../../src/m4/AdapterBase.sol";
+import {MoeClassicExecutor, MoeClassicQuoter} from "../../src/MoeClassicAdapter.sol";
+import {MoeLBExecutor, MoeLBQuoter} from "../../src/MoeLBAdapter.sol";
+import {AdapterBase} from "../../src/AdapterBase.sol";
 import {
     AdapterHarness,
     ClassicFactoryFixture,

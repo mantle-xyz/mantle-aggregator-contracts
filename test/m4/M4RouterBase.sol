@@ -5,7 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
-import {AdapterRegistry} from "../../src/m4/AdapterRegistry.sol";
+import {AdapterRegistry} from "../../src/AdapterRegistry.sol";
 import {IAdapterRegistry} from "../../src/m5/interfaces/IAdapterRegistry.sol";
 import {AggregatorRouter} from "../../src/m5/AggregatorRouter.sol";
 import {RouterEngine} from "../../src/m5/RouterEngine.sol";

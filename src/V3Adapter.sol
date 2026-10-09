@@ -3,8 +3,8 @@ pragma solidity 0.8.28;
 
 import {AdapterBase, ExecutorBase} from "./AdapterBase.sol";
 import {IV3Factory, IV3Pool} from "./interfaces/IV3.sol";
-import {IProtocolQuoter, IProtocolExecutor} from "../m5/interfaces/IProtocolAdapter.sol";
-import {StepContext} from "../m5/libraries/StepContext.sol";
+import {IProtocolQuoter, IProtocolExecutor} from "./m5/interfaces/IProtocolAdapter.sol";
+import {StepContext} from "./m5/libraries/StepContext.sol";
 
 abstract contract V3Binding is AdapterBase {
     address public immutable FACTORY;

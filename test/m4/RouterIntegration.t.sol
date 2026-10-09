@@ -4,9 +4,9 @@ pragma solidity 0.8.28;
 import {M4RouterBase, IAdapterRegistry, RouterEngine, B} from "./M4RouterBase.sol";
 import {Token, Wrapped} from "../m5/Mocks.sol";
 import {ClassicFactoryFixture, ClassicPairFixture, LBFactoryFixture, LBPairFixture} from "./AdapterFixtures.sol";
-import {MoeClassicExecutor, MoeClassicQuoter} from "../../src/m4/MoeClassicAdapter.sol";
-import {MoeLBExecutor, MoeLBQuoter} from "../../src/m4/MoeLBAdapter.sol";
-import {V3Executor, V3Quoter} from "../../src/m4/V3Adapter.sol";
+import {MoeClassicExecutor, MoeClassicQuoter} from "../../src/MoeClassicAdapter.sol";
+import {MoeLBExecutor, MoeLBQuoter} from "../../src/MoeLBAdapter.sol";
+import {V3Executor, V3Quoter} from "../../src/V3Adapter.sol";
 import {V3FactoryFixture, V3PoolFixture} from "./V3Fixtures.sol";
 
 contract M4RouterIntegrationTest is M4RouterBase {
