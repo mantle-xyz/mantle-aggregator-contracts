@@ -68,3 +68,10 @@ check_contract() {
 # mocks and harnesses, must not enter this production deployment gate. Add every new production
 # contract here explicitly.
 check_contract MantleAggregator.sol MantleAggregator
+check_contract AdapterRegistry.sol AdapterRegistry
+check_contract MoeClassicAdapter.sol MoeClassicExecutor
+check_contract MoeClassicAdapter.sol MoeClassicQuoter
+check_contract MoeLBAdapter.sol MoeLBExecutor
+check_contract MoeLBAdapter.sol MoeLBQuoter
+check_contract V3Adapter.sol V3Executor
+check_contract V3Adapter.sol V3Quoter

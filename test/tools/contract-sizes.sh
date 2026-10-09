@@ -42,6 +42,13 @@ write_artifact() {
 
 write_valid_targets() {
   write_artifact MantleAggregator.sol MantleAggregator 12000 12500
+  write_artifact AdapterRegistry.sol AdapterRegistry 2000 2500
+  write_artifact MoeClassicAdapter.sol MoeClassicExecutor 2000 2500
+  write_artifact MoeClassicAdapter.sol MoeClassicQuoter 2000 2500
+  write_artifact MoeLBAdapter.sol MoeLBExecutor 2000 2500
+  write_artifact MoeLBAdapter.sol MoeLBQuoter 2000 2500
+  write_artifact V3Adapter.sol V3Executor 2000 2500
+  write_artifact V3Adapter.sol V3Quoter 2000 2500
 }
 
 run_gate() {
@@ -74,6 +81,12 @@ grep -q 'MantleAggregator runtime=12000' <<<"$pass_output" || {
   echo "contract-size test: MantleAggregator was not measured" >&2
   exit 1
 }
+for target in AdapterRegistry MoeClassicExecutor MoeClassicQuoter MoeLBExecutor MoeLBQuoter V3Executor V3Quoter; do
+  grep -q "$target runtime=2000" <<<"$pass_output" || {
+    echo "contract-size test: $target was not measured" >&2
+    exit 1
+  }
+done
 if grep -q 'OversizedMock' <<<"$pass_output"; then
   echo "contract-size test: unrelated OversizedMock entered the production result" >&2
   exit 1
@@ -130,7 +143,7 @@ case " $* " in
   *" --force "*) ;;
   *) echo "fake forge: refusing to reuse a cached build" >&2; exit 42 ;;
 esac
-cp -R "$CONTRACT_SIZE_FAKE_SOURCE"/MantleAggregator.sol "$CONTRACT_SIZE_ARTIFACT_ROOT"/
+cp -R "$CONTRACT_SIZE_FAKE_SOURCE"/. "$CONTRACT_SIZE_ARTIFACT_ROOT"/
 EOF
 chmod +x "$FAKE_BIN/forge"
 
