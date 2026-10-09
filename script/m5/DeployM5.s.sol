@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.26;
+import {Script, console2} from "forge-std/Script.sol";
+import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
+import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {AggregatorRouter} from "../../src/m5/AggregatorRouter.sol";
+import {RouterFees} from "../../src/m5/RouterFees.sol";
+import {RouterEngine} from "../../src/m5/RouterEngine.sol";
+import {IAdapterRegistry} from "../../src/m5/interfaces/IAdapterRegistry.sol";
+import {FeePolicy, FeeProduct} from "../../src/m5/interfaces/IM5Types.sol";
+
+/// @notice Deploys M5 only. Registry and protocol implementations must already exist.
+/// @dev Leaves both entries paused. Initial configuration still requires the 48h timelock.
+contract DeployM5 is Script {
+    function run() external returns (AggregatorRouter router, RouterEngine engine, TimelockController timelock) {
+        address multisig = vm.envAddress("GOVERNANCE_MULTISIG");
+        address operator_ = vm.envAddress("OPERATOR_MULTISIG");
+        address guardian_ = vm.envAddress("GUARDIAN");
+        address registry = vm.envAddress("ADAPTER_REGISTRY");
+        address wrapped = vm.envAddress("WRAPPED_NATIVE");
+        address treasury = vm.envAddress("FEE_RECIPIENT");
+        require(multisig.code.length > 0 && operator_.code.length > 0, "multisigs must be deployed contracts");
+        require(guardian_ != address(0) && treasury != address(0), "missing role/treasury");
+        require(treasury != multisig && treasury != operator_ && treasury != guardian_, "separate treasury from roles");
+        uint256 instructionLimit = vm.envOr("M5_MAX_INSTRUCTIONS", uint256(32));
+        uint256 candidateLimit = vm.envOr("M5_MAX_JIT_CANDIDATES", uint256(8));
+        uint256 mergeLimit = vm.envOr("M5_MAX_MERGE_INPUTS", uint256(4));
+        uint256 routeLimit = vm.envOr("M5_MAX_ROUTE_BYTES", uint256(65_536));
+        uint256 quoteGas = vm.envOr("M5_MAX_QUOTE_GAS", uint256(2_000_000));
+        uint256 reserve = vm.envOr("M5_QUOTE_GAS_RESERVE", uint256(50_000));
+        require(
+            instructionLimit <= type(uint16).max && candidateLimit <= type(uint8).max && mergeLimit <= type(uint8).max,
+            "limit overflow"
+        );
+        require(
+            routeLimit <= type(uint32).max && quoteGas <= type(uint32).max && reserve <= type(uint32).max,
+            "limit overflow"
+        );
+        RouterEngine.Limits memory limits = RouterEngine.Limits(
+            uint16(instructionLimit),
+            uint8(candidateLimit),
+            uint8(mergeLimit),
+            uint32(routeLimit),
+            uint32(quoteGas),
+            uint32(reserve)
+        );
+        address[] memory roles = new address[](1);
+        roles[0] = multisig;
+        vm.startBroadcast();
+        timelock = new TimelockController(48 hours, roles, roles, address(0));
+        AggregatorRouter impl = new AggregatorRouter();
+        router = AggregatorRouter(
+            payable(address(
+                    new ERC1967Proxy(
+                        address(impl),
+                        abi.encodeCall(
+                            AggregatorRouter.initialize, (address(timelock), operator_, guardian_, wrapped, registry)
+                        )
+                    )
+                ))
+        );
+        engine = new RouterEngine(address(router), IAdapterRegistry(registry), limits);
+        vm.stopBroadcast();
+        console2.log("Timelock", address(timelock));
+        console2.log("Router implementation", address(impl));
+        console2.log("Router proxy", address(router));
+        console2.log("Engine (not activated)", address(engine));
+        _writeConfiguration(router, engine, timelock, treasury);
+    }
+
+    function _writeConfiguration(
+        AggregatorRouter router,
+        RouterEngine engine,
+        TimelockController timelock,
+        address treasury
+    ) private {
+        FeePolicy memory spot = FeePolicy(FeeProduct.SPOT, 0, treasury);
+        // Both initial policies are free. Commercial strategy rates must be a separate governance decision.
+        FeePolicy memory strategy = FeePolicy(FeeProduct.STRATEGY, 0, treasury);
+        bytes32 spotHash = router.hashFeePolicy(spot);
+        bytes32 strategyHash = router.hashFeePolicy(strategy);
+        address[] memory targets = new address[](5);
+        uint256[] memory values = new uint256[](5);
+        bytes[] memory payloads = new bytes[](5);
+        for (uint256 i; i < 5; ++i) {
+            targets[i] = address(router);
+        }
+        payloads[0] = abi.encodeCall(router.setEngine, (address(engine)));
+        payloads[1] = abi.encodeCall(RouterFees.registerFeePolicy, (spot));
+        payloads[2] = abi.encodeCall(RouterFees.registerFeePolicy, (strategy));
+        payloads[3] = abi.encodeCall(RouterFees.setCurrentFeePolicy, (FeeProduct.SPOT, spotHash));
+        payloads[4] = abi.encodeCall(RouterFees.setCurrentFeePolicy, (FeeProduct.STRATEGY, strategyHash));
+        bytes32 salt =
+            keccak256(abi.encode("M5_INITIAL_CONFIGURATION", block.chainid, address(router), address(engine)));
+        bytes memory schedule =
+            abi.encodeCall(TimelockController.scheduleBatch, (targets, values, payloads, bytes32(0), salt, 48 hours));
+        bytes memory execute =
+            abi.encodeCall(TimelockController.executeBatch, (targets, values, payloads, bytes32(0), salt));
+        string memory object = "m5";
+        vm.serializeUint(object, "chainId", block.chainid);
+        vm.serializeAddress(object, "router", address(router));
+        vm.serializeAddress(object, "engine", address(engine));
+        vm.serializeAddress(object, "timelock", address(timelock));
+        vm.serializeBytes(object, "scheduleCalldata", schedule);
+        string memory json = vm.serializeBytes(object, "executeCalldata", execute);
+        vm.writeJson(
+            json,
+            string.concat("deployments/m5-", vm.toString(block.chainid), "-", vm.toString(address(router)), ".json")
+        );
+    }
+}

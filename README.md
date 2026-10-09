@@ -3,6 +3,17 @@
 Standalone Foundry implementation of a bounded, execution-time JIT aggregator
 for Mantle.
 
+## New M5 development
+
+The new Router/Engine implementation lives in [`src/m5`](src/m5/README.md), based
+on the refactor architecture and M5 design. It includes its own unit/fuzz/invariant
+tests in `test/m5` and a separate deployment script in `script/m5`.
+
+AdapterRegistry, Quoter and Executor production implementations are outside this
+work; only integration interfaces and test doubles are provided for them.
+The existing demo below is retained unchanged and is not storage/ABI compatible
+with the new M5 proxy. See the M5 README for interfaces, governance and validation.
+
 ## Toolchain
 
 - Solidity `0.8.26`
