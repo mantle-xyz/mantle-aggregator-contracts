@@ -70,4 +70,12 @@ check_release_artifact src/MantleAggregator.sol MantleAggregator
 check_release_artifact src/router/AggregatorRouter.sol AggregatorRouter
 check_release_artifact src/engine/RouterEngine.sol RouterEngine
 
+check_release_artifact src/adapter/AdapterRegistry.sol AdapterRegistry
+check_release_artifact src/adapter/MoeClassicAdapter.sol MoeClassicExecutor
+check_release_artifact src/adapter/MoeClassicAdapter.sol MoeClassicQuoter
+check_release_artifact src/adapter/MoeLBAdapter.sol MoeLBExecutor
+check_release_artifact src/adapter/MoeLBAdapter.sol MoeLBQuoter
+check_release_artifact src/adapter/V3Adapter.sol V3Executor
+check_release_artifact src/adapter/V3Adapter.sol V3Quoter
+
 echo "Release compiler artifact pipelines verified"

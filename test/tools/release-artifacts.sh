@@ -60,8 +60,23 @@ cat >"$TEST_DIR/artifact.json" <<'EOF'
 }
 EOF
 
+# Every production target other than MantleAggregator, as source:contract. Together with
+# MantleAggregator these are exactly the targets the gate must check.
+TARGETS=(
+  src/router/AggregatorRouter.sol:AggregatorRouter
+  src/engine/RouterEngine.sol:RouterEngine
+  src/adapter/AdapterRegistry.sol:AdapterRegistry
+  src/adapter/MoeClassicAdapter.sol:MoeClassicExecutor
+  src/adapter/MoeClassicAdapter.sol:MoeClassicQuoter
+  src/adapter/MoeLBAdapter.sol:MoeLBExecutor
+  src/adapter/MoeLBAdapter.sol:MoeLBQuoter
+  src/adapter/V3Adapter.sol:V3Executor
+  src/adapter/V3Adapter.sol:V3Quoter
+)
+readonly TARGETS
+
 # Writes outputs/<name>/MantleAggregator.sol/MantleAggregator.json from the valid artifact after a
-# jq edit; an empty edit leaves the artifact set empty.
+# jq edit, plus a valid artifact for every other target; an empty edit leaves the artifact set empty.
 write_output() {
   local name="$1"
   local edit="$2"
@@ -69,14 +84,14 @@ write_output() {
   mkdir -p "$dir"
   [[ -n "$edit" ]] || return 0
   jq "$edit" "$TEST_DIR/artifact.json" >"$dir/MantleAggregator.json"
-  local contract source
-  for contract in AggregatorRouter RouterEngine; do
-    mkdir -p "$OUTPUTS/$name/$contract.sol"
-    source="src/router/$contract.sol"
-    [[ "$contract" != RouterEngine ]] || source="src/engine/$contract.sol"
+  local target contract source
+  for target in "${TARGETS[@]}"; do
+    source="${target%%:*}"
+    contract="${target##*:}"
+    mkdir -p "$OUTPUTS/$name/${source##*/}"
     jq --arg source "$source" --arg contract "$contract" \
       '.metadata.settings.compilationTarget = {($source): $contract}' \
-      "$TEST_DIR/artifact.json" >"$OUTPUTS/$name/$contract.sol/$contract.json"
+      "$TEST_DIR/artifact.json" >"$OUTPUTS/$name/${source##*/}/$contract.json"
   done
 }
 
@@ -110,12 +125,16 @@ expect_build_failure() {
 
 write_output valid '.'
 run_build valid >"$BUILD_OUTPUT"
-grep -Fq 'release-artifact gate: MantleAggregator OK (out-production/MantleAggregator.sol/MantleAggregator.json)' \
-  "$BUILD_OUTPUT" || {
-  echo "release-artifact test: MantleAggregator was not verified:" >&2
-  sed 's/^/  /' "$BUILD_OUTPUT" >&2
-  exit 1
-}
+for target in src/MantleAggregator.sol:MantleAggregator "${TARGETS[@]}"; do
+  source="${target%%:*}"
+  contract="${target##*:}"
+  grep -Fq "release-artifact gate: $contract OK (out-production/${source##*/}/$contract.json)" \
+    "$BUILD_OUTPUT" || {
+    echo "release-artifact test: $contract was not verified:" >&2
+    sed 's/^/  /' "$BUILD_OUTPUT" >&2
+    exit 1
+  }
+done
 # The release build is always a forced, offline, production-profile build, whatever the caller set.
 grep -Fx 'build --offline --force FOUNDRY_PROFILE=production' "$FORGE_LOG" >/dev/null || {
   echo "release-artifact test: unexpected Forge invocation:" >&2
@@ -177,6 +196,39 @@ expect_build_failure "a failed production build over stale artifacts" "fake forg
   run_build valid 1
 test -s "$FIXTURE_ROOT/out-production/MantleAggregator.sol/MantleAggregator.json" || {
   echo "release-artifact test: the failed-build case ran without stale artifacts present" >&2
+  exit 1
+}
+
+# Each target is checked on its own: a missing artifact or drifted compiler settings for any one of
+# them must stop the release while every other target stays valid. A target dropped from the gate
+# would let both cases through.
+for target in "${TARGETS[@]}"; do
+  source="${target%%:*}"
+  contract="${target##*:}"
+  artifact="${source##*/}/$contract.json"
+  cp -R "$OUTPUTS/valid" "$OUTPUTS/missing-$contract"
+  rm "$OUTPUTS/missing-$contract/$artifact"
+  expect_build_failure "a build without the $contract artifact" \
+    "missing production artifact out-production/$artifact" run_build "missing-$contract"
+  cp -R "$OUTPUTS/valid" "$OUTPUTS/drift-$contract"
+  jq '.metadata.settings.optimizer.runs = 10000' "$OUTPUTS/valid/$artifact" >"$OUTPUTS/drift-$contract/$artifact"
+  expect_build_failure "drifted compiler settings for $contract" \
+    "$contract optimizer is {\"enabled\":true,\"runs\":10000}, expected {\"enabled\":true,\"runs\":200}" \
+    run_build "drift-$contract"
+done
+
+# The gate must list exactly the concrete contracts under src/, so a new production contract cannot
+# ship without its pipeline check, and the list above must match the gate.
+gate_targets="$(sed -nE 's/^check_release_artifact ([^ ]+) ([A-Za-z0-9_]+)$/\1:\2/p' \
+  "$ROOT_DIR/tools/build-release-artifacts.sh" | sort)"
+source_targets="$(cd "$ROOT_DIR" && grep -rE '^contract [A-Za-z0-9_]+' src --include='*.sol' \
+  | sed -E 's/^([^:]+):contract ([A-Za-z0-9_]+).*/\1:\2/' | sort)"
+expected_targets="$(printf '%s\n' src/MantleAggregator.sol:MantleAggregator "${TARGETS[@]}" | sort)"
+[[ "$gate_targets" == "$source_targets" && "$gate_targets" == "$expected_targets" ]] || {
+  echo "release-artifact test: the gate, this test and the concrete contracts under src/ disagree:" >&2
+  echo "  gate:     $(tr '\n' ' ' <<<"$gate_targets")" >&2
+  echo "  src:      $(tr '\n' ' ' <<<"$source_targets")" >&2
+  echo "  expected: $(tr '\n' ' ' <<<"$expected_targets")" >&2
   exit 1
 }
 
