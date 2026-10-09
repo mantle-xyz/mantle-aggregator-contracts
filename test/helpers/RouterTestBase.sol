@@ -5,11 +5,11 @@ import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.s
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {AggregatorRouter} from "../../src/router/AggregatorRouter.sol";
-import {RouterEngine} from "../../src/router/RouterEngine.sol";
+import {RouterEngine} from "../../src/engine/RouterEngine.sol";
 import {RouterFees} from "../../src/router/RouterFees.sol";
 import {RouterGovernance} from "../../src/router/RouterGovernance.sol";
-import {IAdapterRegistry} from "../../src/router/interfaces/IAdapterRegistry.sol";
-import {SwapRequest, ExecutionReceipt, FeePolicy, FeeProduct} from "../../src/router/interfaces/RouterTypes.sol";
+import {IAdapterRegistry} from "../../src/interfaces/IAdapterRegistry.sol";
+import {SwapRequest, ExecutionReceipt, FeePolicy, FeeProduct} from "../../src/interfaces/RouterTypes.sol";
 import {Token, Wrapped, RegistryMock, ExecutorMock, QuoterMock, VenueMock} from "./Mocks.sol";
 import {RouteBuilder as B} from "./RouteBuilder.sol";
 

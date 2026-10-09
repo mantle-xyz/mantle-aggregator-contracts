@@ -68,6 +68,6 @@ check_release_artifact() {
 check_release_artifact src/MantleAggregator.sol MantleAggregator
 
 check_release_artifact src/router/AggregatorRouter.sol AggregatorRouter
-check_release_artifact src/router/RouterEngine.sol RouterEngine
+check_release_artifact src/engine/RouterEngine.sol RouterEngine
 
 echo "Release compiler artifact pipelines verified"

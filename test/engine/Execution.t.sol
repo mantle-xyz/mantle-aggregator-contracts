@@ -9,13 +9,13 @@ import {
     RouterEngine,
     IAdapterRegistry,
     AggregatorRouter
-} from "./RouterTestBase.sol";
-import {RejectNative, ForwardNative} from "./Mocks.sol";
-import {StepContext} from "../../src/router/libraries/StepContext.sol";
-import {RouteDecoder} from "../../src/router/libraries/RouteDecoder.sol";
-import {ProgramValidator} from "../../src/router/libraries/ProgramValidator.sol";
+} from "../helpers/RouterTestBase.sol";
+import {RejectNative, ForwardNative} from "../helpers/Mocks.sol";
+import {StepContext} from "../../src/engine/libraries/StepContext.sol";
+import {RouteDecoder} from "../../src/engine/libraries/RouteDecoder.sol";
+import {ProgramValidator} from "../../src/engine/libraries/ProgramValidator.sol";
 
-contract RouterExecutionTest is RouterTestBase {
+contract EngineExecutionTest is RouterTestBase {
     function testFixedSwapAllPaymentModesPreserveDust() public {
         a.mint(address(engine), 19);
         b.mint(address(engine), 23);

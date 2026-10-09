@@ -155,7 +155,9 @@ fixture="$fixture_root/test/fixtures/storage-layout/MantleAggregator.json"
 mkdir -p "$fixture_root/tools" "$fixture_root/src" "$(dirname "$fixture")"
 cp "$gate" "$fixture_gate"
 cp "$repo_root/src/MantleAggregator.sol" "$fixture_root/src/MantleAggregator.sol"
-cp -R "$repo_root/src/router" "$fixture_root/src/router"
+for module in router engine interfaces; do
+  cp -R "$repo_root/src/$module" "$fixture_root/src/$module"
+done
 mkdir -p "$fixture_root/test/fixtures/router-storage"
 cp "$repo_root/test/fixtures/router-storage/LayoutProbes.sol" "$fixture_root/test/fixtures/router-storage/"
 for contract in AggregatorRouter RouterEngine RouterLayoutProbe EngineLayoutProbe; do

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
-import {IAdapterRegistry} from "../interfaces/IAdapterRegistry.sol";
+import {IAdapterRegistry} from "../../interfaces/IAdapterRegistry.sol";
 
 library RouteTypes {
     uint8 internal constant SWAP = 0;

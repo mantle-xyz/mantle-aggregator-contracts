@@ -5,8 +5,8 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import {RouterFees} from "./RouterFees.sol";
-import {SwapRequest, ExecutionReceipt, FeePolicy} from "./interfaces/RouterTypes.sol";
-import {IRouterEngine} from "./interfaces/IProtocolAdapter.sol";
+import {SwapRequest, ExecutionReceipt, FeePolicy} from "../interfaces/RouterTypes.sol";
+import {IRouterEngine} from "../interfaces/IRouterEngine.sol";
 
 interface IWrappedMNT is IERC20 {
     function deposit() external payable;

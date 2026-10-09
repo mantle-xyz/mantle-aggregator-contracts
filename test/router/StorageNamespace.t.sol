@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 import {RouterLayoutProbe, EngineLayoutProbe} from "../fixtures/router-storage/LayoutProbes.sol";
-import {RouterTestBase, FeeProduct} from "./RouterTestBase.sol";
+import {RouterTestBase, FeeProduct} from "../helpers/RouterTestBase.sol";
 
 /// @notice Check actual proxy writes against ERC-7201, including nested fee mappings.
 contract RouterStorageNamespaceTest is RouterTestBase {

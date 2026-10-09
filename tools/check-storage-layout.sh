@@ -112,7 +112,7 @@ check_layout \
 
 # Router production state and compiler-materialized ERC-7201 structs.
 check_layout "AggregatorRouter" "test/fixtures/storage-layout/AggregatorRouter.json" "0x82cacf16d453ec166b29f142af5258518c8a6a6106770210c1c73893ff751830"
-check_layout "RouterEngine" "test/fixtures/storage-layout/RouterEngine.json" "0x47fb4399b86e7a8d3234922a70e259d138df30a5b7b1e1bca9431ad53c4798c9"
+check_layout "RouterEngine" "test/fixtures/storage-layout/RouterEngine.json" "0x91728c8b9109a8f12b1d6af92664b723e109d56af73f4ea777a494d5aa37a7c7"
 # Explicitly build test-only probes: forge inspect --no-cache resolves production sources only.
 # Use isolated artifacts so the gate and its shell regression never replace release bytecode.
 probe_artifacts="$(mktemp -d)"

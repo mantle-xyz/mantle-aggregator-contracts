@@ -6,9 +6,9 @@ import {TimelockController} from "@openzeppelin/contracts/governance/TimelockCon
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {AggregatorRouter} from "../../src/router/AggregatorRouter.sol";
 import {RouterFees} from "../../src/router/RouterFees.sol";
-import {RouterEngine} from "../../src/router/RouterEngine.sol";
-import {IAdapterRegistry} from "../../src/router/interfaces/IAdapterRegistry.sol";
-import {FeePolicy, FeeProduct} from "../../src/router/interfaces/RouterTypes.sol";
+import {RouterEngine} from "../../src/engine/RouterEngine.sol";
+import {IAdapterRegistry} from "../../src/interfaces/IAdapterRegistry.sol";
+import {FeePolicy, FeeProduct} from "../../src/interfaces/RouterTypes.sol";
 
 /// @notice Deploys Router only. Registry and protocol implementations must already exist.
 /// @dev Leaves swap paused. Initial configuration still requires the 48h timelock.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 import {RouterGovernance} from "./RouterGovernance.sol";
-import {FeePolicy, FeeProduct} from "./interfaces/RouterTypes.sol";
+import {FeePolicy, FeeProduct} from "../interfaces/RouterTypes.sol";
 
 abstract contract RouterFees is RouterGovernance {
     bytes32 public constant FEE_POLICY_TYPEHASH =
