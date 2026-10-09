@@ -26,7 +26,14 @@ abstract contract M4RouterBase is Test {
         address[] memory roles = new address[](1);
         roles[0] = address(this);
         timelock = new TimelockController(48 hours, roles, roles, address(0));
-        registry = new AdapterRegistry(address(timelock), GUARDIAN);
+        registry = AdapterRegistry(
+            address(
+                new ERC1967Proxy(
+                    address(new AdapterRegistry()),
+                    abi.encodeCall(AdapterRegistry.initialize, (address(timelock), GUARDIAN))
+                )
+            )
+        );
         AggregatorRouter impl = new AggregatorRouter();
         router = AggregatorRouter(
             payable(address(

@@ -34,6 +34,9 @@ interface IAdapterRegistryManagement is IAdapterRegistry {
     function guardian() external view returns (address);
     function adapterCount() external view returns (uint256);
 
+    /// @notice Set initial governance and guardian through an atomic proxy deployment.
+    function initialize(address timelock, address guardian) external;
+
     /// @notice Register a new immutable adapter identity under the next ID.
     /// @dev IDs start at one; disabled entries are never replaced or reused.
     function registerAdapter(

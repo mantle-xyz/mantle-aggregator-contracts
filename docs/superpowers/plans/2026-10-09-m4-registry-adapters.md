@@ -10,6 +10,10 @@
 
 ## Design decisions and scope
 
+The original ordinary-Registry deployment decision below is superseded by the
+user-approved [UUPS upgrade plan](2026-10-09-registry-uups.md). Adapter deployment
+and admission semantics remain unchanged.
+
 - Registry constructor binds a TimelockController with minimum delay 48 hours and a nonzero guardian. Governance registers/restores entries and changes guardian; guardian (or governance) may disable. Management never overwrites entry identity. IDs 1..65535 match the existing uint16 route ABI; exhaustion explicitly reverts. Record runtime codehashes at registration. Reject missing code, NONE quote mode, zero gas/revision. The governance delay is checked on governance actions as in M5.
 - Use a shared V3 implementation parameterized by immutable factory and allowed callback selector rather than four duplicated implementations. Each deployment is separately admitted. Factory getPool resolves the venue; pool token ordering/fee are verified. Only the configured callback selector is accepted. No price-limit payload; use the V3 extreme limits. Exact input must fit int256 and be positive.
 - Quoter V3 calls pool.swap and recovers deltas from its authenticated callback revert, returning exactly one word to M5; the Engine sandbox remains the outer rollback boundary. Callback requires an active quote context and canonical pool, matching selector and debt direction; partial input and unexpected successful pool calls are rejected.

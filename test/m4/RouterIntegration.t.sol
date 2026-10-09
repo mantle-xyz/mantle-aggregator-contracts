@@ -8,6 +8,7 @@ import {MoeClassicExecutor, MoeClassicQuoter} from "../../src/MoeClassicAdapter.
 import {MoeLBExecutor, MoeLBQuoter} from "../../src/MoeLBAdapter.sol";
 import {V3Executor, V3Quoter} from "../../src/V3Adapter.sol";
 import {V3FactoryFixture, V3PoolFixture} from "./V3Fixtures.sol";
+import {RegistryV2Fixture} from "./RegistryUpgradeFixtures.sol";
 
 contract M4RouterIntegrationTest is M4RouterBase {
     Token private a;
@@ -73,6 +74,31 @@ contract M4RouterIntegrationTest is M4RouterBase {
                 assertEq(b.balanceOf(address(router)), 19);
             }
         }
+    }
+
+    function testRegistryUpgradePreservesExistingEngineBinding() public {
+        address originalRegistry = address(registry);
+        address originalEngine = address(engine);
+        bytes memory entry = abi.encode(registry.getAdapter(v3Id));
+        bytes memory route = _route(address(a), address(b), v3Id, hex"0001f4", true);
+        _swap(address(a), address(b), 1e18, 1e18, route);
+
+        RegistryV2Fixture next = new RegistryV2Fixture();
+        bytes memory upgrade = abi.encodeCall(registry.upgradeToAndCall, (address(next), ""));
+        bytes32 salt = keccak256("registry-upgrade-integration");
+        timelock.schedule(address(registry), 0, upgrade, bytes32(0), salt, 48 hours);
+        vm.warp(block.timestamp + 48 hours);
+        timelock.execute(address(registry), 0, upgrade, bytes32(0), salt);
+
+        assertEq(address(registry), originalRegistry);
+        assertEq(address(engine), originalEngine);
+        assertEq(address(engine.REGISTRY()), originalRegistry);
+        assertEq(RegistryV2Fixture(address(registry)).version(), 2);
+        assertEq(abi.encode(registry.getAdapter(v3Id)), entry);
+        _swap(address(a), address(b), 1e18, 1e18, route);
+        assertEq(b.balanceOf(RECIPIENT), 2e18);
+        assertEq(a.balanceOf(address(engine)), 11);
+        assertEq(b.balanceOf(address(engine)), 13);
     }
 
     function testMixedJITChoosesV3AndQuoteDoesNotLeavePoolChanges() public {

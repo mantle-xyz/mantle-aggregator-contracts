@@ -3,6 +3,7 @@ pragma solidity 0.8.28;
 
 import {Test} from "forge-std/Test.sol";
 import {stdStorage, StdStorage} from "forge-std/StdStorage.sol";
+import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {AdapterRegistry} from "../../src/AdapterRegistry.sol";
 import {IAdapterRegistry} from "../../src/m5/interfaces/IAdapterRegistry.sol";
@@ -21,37 +22,39 @@ contract AdapterRegistryTest is Test {
     TimelockController internal timelock;
     address internal guardian = address(0x1234);
     address internal outsider = address(0x5678);
+    AdapterRegistry internal implementation;
     address internal executor;
     address internal quoter;
     bytes32 internal constant REVISION = keccak256("registry-test-v1");
 
     function setUp() public {
         timelock = _timelock(48 hours);
-        registry = new AdapterRegistry(address(timelock), guardian);
+        implementation = new AdapterRegistry();
+        registry = _proxy(address(timelock), guardian);
         executor = address(new RegistryCodeFixture());
         quoter = address(new RegistryCodeFixture());
     }
 
-    function testConstructorBindsGovernanceAndGuardian() public view {
+    function testInitializerBindsGovernanceAndGuardian() public view {
         assertEq(registry.governance(), address(timelock));
         assertEq(registry.guardian(), guardian);
         assertEq(registry.MIN_GOVERNANCE_DELAY(), 48 hours);
         assertEq(registry.adapterCount(), 0);
     }
 
-    function testConstructorRejectsMissingGovernanceCode() public {
+    function testInitializerRejectsMissingGovernanceCode() public {
         vm.expectRevert(IAdapterRegistryManagement.InvalidGovernance.selector);
-        new AdapterRegistry(address(0), guardian);
+        _proxy(address(0), guardian);
         vm.expectRevert(IAdapterRegistryManagement.InvalidGovernance.selector);
-        new AdapterRegistry(outsider, guardian);
+        _proxy(outsider, guardian);
     }
 
-    function testConstructorRejectsShortDelayAndZeroGuardian() public {
+    function testInitializerRejectsShortDelayAndZeroGuardian() public {
         TimelockController shortDelay = _timelock(48 hours - 1);
         vm.expectRevert(IAdapterRegistryManagement.InvalidGovernance.selector);
-        new AdapterRegistry(address(shortDelay), guardian);
+        _proxy(address(shortDelay), guardian);
         vm.expectRevert(IAdapterRegistryManagement.InvalidGuardian.selector);
-        new AdapterRegistry(address(timelock), address(0));
+        _proxy(address(timelock), address(0));
     }
 
     function testRegistrationRequiresActualTimelockDelay() public {
@@ -267,6 +270,16 @@ contract AdapterRegistryTest is Test {
         assertTrue(entry.enabled);
         assertEq(entry.executorCodehash, executor.codehash);
         assertEq(entry.quoterCodehash, quoter.codehash);
+    }
+
+    function _proxy(address governor, address guardian_) internal returns (AdapterRegistry) {
+        return AdapterRegistry(
+            address(
+                new ERC1967Proxy(
+                    address(implementation), abi.encodeCall(AdapterRegistry.initialize, (governor, guardian_))
+                )
+            )
+        );
     }
 
     function _register() internal returns (uint16) {

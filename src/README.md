@@ -5,11 +5,11 @@ This implementation uses the local M5 interfaces in `./m5/interfaces/` and
 protocol quotes, and swaps. Tracker, Simulator, Encoder, routing, order management,
 JIT winner selection, and final settlement remain outside M4's on-chain code.
 
-## Contracts and immutable bindings
+## Contracts and deployment bindings
 
-| Contract | Constructor | Registry quote mode | Exact payload |
+| Contract | Configuration | Registry quote mode | Exact payload |
 | --- | --- | --- | --- |
-| `AdapterRegistry` | Existing timelock, guardian | N/A | N/A |
+| `AdapterRegistry` | ERC1967Proxy, atomic `initialize(timelock, guardian)` | N/A | N/A |
 | `MoeClassicExecutor` / `MoeClassicQuoter` | Moe classic factory | `STATIC` (1) | Empty |
 | `MoeLBExecutor` / `MoeLBQuoter` | Moe LB factory | `STATIC` (1) | Packed `uint16 binStep`, 2 bytes |
 | `V3Executor` / `V3Quoter` | Protocol factory, callback selector | `SANDBOX_CALL` (2) | Packed `uint24 fee`, 3 bytes |
@@ -38,16 +38,19 @@ sources implemented here.
 | `disableAdapter(uint16)` | Guardian or governance | Disable an existing entry |
 | `enableAdapter(uint16)` | Governance | Restore an existing entry |
 | `setGuardian(address)` | Governance | Replace the nonzero guardian |
+| `upgradeToAndCall(address, bytes)` | Governance | Install a compatible UUPS implementation and optionally run a migration |
 | `getAdapter(uint16)` | Anyone | Return the exact M5 `AdapterEntry`; unknown IDs revert |
 | `adapterCount()` | Anyone | Number of allocated IDs |
 
-Governance is an immutable TimelockController address with minimum delay 48 hours,
-checked at construction and on each governance action. As in M5, the caller and
+Governance is a TimelockController address stored during proxy initialization,
+with no management setter. Its minimum delay of 48 hours is checked at initialization
+and on each governance action, including implementation upgrades. As in M5, the caller and
 timelock configuration are trusted deployment inputs; checking `getMinDelay()`
 cannot prove arbitrary supplied bytecode is an authentic timelock. Use the standard
 OZ timelock with controlled multisig proposer/executor roles and no bypass admin.
 Guardian rotation and governance disabling intentionally follow M5's emergency
-authority pattern. Guardian cannot restore entries or change implementation data.
+authority pattern. Guardian cannot restore entries, change implementation data,
+or upgrade the Registry.
 
 ID 0 is invalid. IDs 1 through 65535 are allocated once; exhaustion reverts without
 wrapping. Entry metadata cannot be edited or deleted. Registration requires code
@@ -60,13 +63,63 @@ must review that it binds compatible model, encoder, protocol deployment, and
 adapter semantics. The contract cannot infer this compatibility, detect every proxy,
 or prove that an implementation has the declared quote mode. New implementations
 or configuration require fresh contracts and a new ID. An enabled registration
-whose code hash no longer matches is still rejected by M5.
+whose code hash no longer matches is still rejected by M5. These admission rules
+apply to protocol Quoter/Executor contracts, which remain non-upgradeable even
+though the Registry itself uses UUPS.
 
 Registry does not register individual pools. Disabling one entry disables every
 pool reachable through that deployment binding, including references as losing
 JIT candidates. Per-pool selection remains off-chain; LB additionally respects its
 factory's `ignoredForRouting` flag. Quote gas must fit the target Engine's
 `MAX_QUOTE_GAS`; registry registration alone does not prove a budget is sufficient.
+
+## Registry proxy deployment and upgrades
+
+Deploy the implementation with no constructor arguments and initialize the proxy
+atomically. Pass the **proxy address** to Router and Engine:
+
+```solidity
+AdapterRegistry implementation = new AdapterRegistry();
+AdapterRegistry registry = AdapterRegistry(address(new ERC1967Proxy(
+    address(implementation),
+    abi.encodeCall(AdapterRegistry.initialize, (timelock, guardian))
+)));
+```
+
+The implementation constructor disables initialization; the proxy initializer can
+run only once. Do not deploy a proxy with empty initialization data. A previously
+deployed standalone Registry has no upgrade entrypoint and cannot be converted
+in place; any such deployment needs a separately reviewed migration and binding
+plan. No live migration is part of this implementation change.
+
+To upgrade, deploy a compatible new implementation, then have the governance
+multisig schedule a TimelockController call to the Registry proxy containing
+`upgradeToAndCall(newImplementation, migrationData)`. Execute only after the
+timelock delay; use empty migrationData when no migration is needed. Registry also
+rejects governance calls if the timelock's configured delay drops below 48 hours.
+The proxy address remains unchanged, so existing Engine bindings continue working.
+A failed migration atomically rolls back the implementation switch and state.
+
+Registry state uses ERC-7201 namespace `mantle.aggregator.adapter.registry`, rooted
+at `0x17ef8dfa248f7b8897c6615b08de0af98a0b3dcdeb91fe43883ce891d7ba8b00`:
+
+| Relative slot | Field |
+| --- | --- |
+| 0 | governance address |
+| 1 | guardian address |
+| 2 | adapterCount uint256 |
+| 3 | mapping(uint16 => AdapterEntry) |
+
+Preserve these types, order, mapping key and AdapterEntry packing in every upgrade.
+Append compatible fields or use a new namespaced storage area for extensions.
+`RegistryUpgrade.t.sol` pins raw slots and entry packing independently of getters,
+and verifies roles, disabled entries, hashes, revisions and subsequent IDs across
+an upgrade. UUPS UUID validation alone does not prove storage compatibility.
+
+Governance can install arbitrary new implementation logic. Consequently, preserving
+append-only identities and the governance policy across upgrades is a reviewed
+governance commitment, not an immutable guarantee of the proxy. Changing an adapter
+still requires a fresh immutable Quoter/Executor and a new adapterId under this design.
 
 ## Execution and quote boundaries
 
