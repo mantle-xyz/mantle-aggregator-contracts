@@ -6,11 +6,11 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {AdapterRegistry} from "../../src/AdapterRegistry.sol";
-import {IAdapterRegistry} from "../../src/m5/interfaces/IAdapterRegistry.sol";
-import {AggregatorRouter} from "../../src/m5/AggregatorRouter.sol";
-import {RouterEngine} from "../../src/m5/RouterEngine.sol";
-import {SwapRequest, ExecutionReceipt, FeePolicy, FeeProduct} from "../../src/m5/interfaces/IM5Types.sol";
-import {RouteBuilder as B} from "../m5/RouteBuilder.sol";
+import {IAdapterRegistry} from "../../src/router/interfaces/IAdapterRegistry.sol";
+import {AggregatorRouter} from "../../src/router/AggregatorRouter.sol";
+import {RouterEngine} from "../../src/router/RouterEngine.sol";
+import {SwapRequest, ExecutionReceipt, FeePolicy, FeeProduct} from "../../src/router/interfaces/RouterTypes.sol";
+import {RouteBuilder as B} from "../router/RouteBuilder.sol";
 
 abstract contract M4RouterBase is Test {
     AdapterRegistry internal registry;
@@ -46,13 +46,23 @@ abstract contract M4RouterBase is Test {
                     )
                 ))
         );
-        engine = new RouterEngine(address(router), registry, RouterEngine.Limits(32, 8, 4, 65_536, 2_000_000, 100_000));
+        engine = RouterEngine(
+            address(
+                new ERC1967Proxy(
+                    address(new RouterEngine()),
+                    abi.encodeCall(
+                        RouterEngine.initialize,
+                        (address(router), registry, RouterEngine.Limits(32, 8, 4, 65_536, 2_000_000, 100_000))
+                    )
+                )
+            )
+        );
         vm.startPrank(address(timelock));
         router.setEngine(address(engine));
         spot = router.registerFeePolicy(FeePolicy(FeeProduct.SPOT, 0, address(0x10004)));
         router.setCurrentFeePolicy(FeeProduct.SPOT, spot);
         vm.stopPrank();
-        router.setEntryPaused(false, false);
+        router.setPaused(false);
     }
 
     function _register(address executor, address quoter, IAdapterRegistry.QuoteMode mode) internal returns (uint16 id) {
@@ -83,9 +93,12 @@ abstract contract M4RouterBase is Test {
         internal
         returns (ExecutionReceipt memory receipt)
     {
+        bytes32 version = router.executionVersion();
         vm.startPrank(USER);
         IERC20(input).approve(address(router), amount);
-        receipt = router.swap(SwapRequest(input, output, amount, minOut, RECIPIENT, block.timestamp + 60, spot), route);
+        receipt = router.swap(
+            SwapRequest(input, output, amount, minOut, RECIPIENT, block.timestamp + 60, spot, version), route
+        );
         vm.stopPrank();
     }
 }

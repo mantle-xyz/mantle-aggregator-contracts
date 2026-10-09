@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 import {Test} from "forge-std/Test.sol";
-import {M5Base, AggregatorRouter, RouterEngine, SwapRequest, ExecutionReceipt, B} from "./M5Base.sol";
+import {RouterTestBase, AggregatorRouter, RouterEngine, SwapRequest, ExecutionReceipt, B} from "./RouterTestBase.sol";
 import {Token, VenueMock} from "./Mocks.sol";
 
 contract TradingHandler is Test {
@@ -49,8 +49,16 @@ contract TradingHandler is Test {
         tokens[0] = address(input);
         tokens[1] = address(output);
         bytes memory route = B.route(tokens, hex"000101", ins);
-        SwapRequest memory req =
-            SwapRequest(address(input), address(output), amount, amount, recipient, block.timestamp, feePolicy);
+        SwapRequest memory req = SwapRequest(
+            address(input),
+            address(output),
+            amount,
+            amount,
+            recipient,
+            block.timestamp,
+            feePolicy,
+            router.executionVersion()
+        );
         uint256 beforeInput = input.balanceOf(trader);
         uint256 beforeOutput = output.balanceOf(recipient);
         vm.prank(trader);
@@ -68,7 +76,7 @@ contract TradingHandler is Test {
     }
 }
 
-contract M5InvariantTest is M5Base {
+contract RouterInvariantTest is RouterTestBase {
     TradingHandler internal handler;
 
     function setUp() public override {

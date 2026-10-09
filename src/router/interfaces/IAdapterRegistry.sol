@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-/// @notice M4 integration boundary only; registry implementation is outside M5.
+/// @notice Registry integration boundary only; its implementation is outside the router subsystem.
 interface IAdapterRegistry {
     enum QuoteMode {
         NONE,

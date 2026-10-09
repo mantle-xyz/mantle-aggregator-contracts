@@ -1,0 +1,6 @@
+{
+  "contract": "AggregatorRouter",
+  "source": "src/router/AggregatorRouter.sol",
+  "storage": [],
+  "types": {}
+}

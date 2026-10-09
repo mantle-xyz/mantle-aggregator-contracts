@@ -4,8 +4,8 @@ pragma solidity 0.8.28;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {AdapterBase, ExecutorBase} from "./AdapterBase.sol";
 import {IMoeClassicFactory, IMoeClassicPair} from "./interfaces/IMoe.sol";
-import {IProtocolQuoter, IProtocolExecutor} from "./m5/interfaces/IProtocolAdapter.sol";
-import {StepContext} from "./m5/libraries/StepContext.sol";
+import {IProtocolQuoter, IProtocolExecutor} from "./router/interfaces/IProtocolAdapter.sol";
+import {StepContext} from "./router/libraries/StepContext.sol";
 
 abstract contract MoeClassicBinding is AdapterBase {
     address public immutable FACTORY;

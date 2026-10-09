@@ -7,20 +7,20 @@ import {TimelockController} from "@openzeppelin/contracts/governance/TimelockCon
 abstract contract RouterGovernance is Initializable, ReentrancyGuardTransient {
     uint256 public constant MIN_GOVERNANCE_DELAY = 48 hours;
 
-    /// @custom:storage-location erc7201:mantle.aggregator.m5.governance
+    /// @custom:storage-location erc7201:mantle.aggregator.governance
     struct GovernanceStorage {
         address governance;
         address operator;
         address guardian;
         bool swapPaused;
-        bool ordersPaused;
     }
-    bytes32 private constant GOVERNANCE_SLOT = 0x72ced92b9363b5673e27625c5b34044d9eddbff0fc7fe623c2bcdbe7a290b600;
+    bytes32 private constant GOVERNANCE_SLOT = 0x085207670290df59a4c6fc587afcd78e0c400ebee70d958f9479b3122ccfb800;
     error Unauthorized();
     error InvalidGovernance();
     error EntryPaused();
     event RolesSet(address indexed operator, address indexed guardian);
-    event EntryPauseSet(bool indexed orderEntry, bool paused);
+    event PauseSet(bool paused);
+    error UpgradeRequiresPause();
 
     function _governanceStorage() private pure returns (GovernanceStorage storage s) {
         bytes32 slot = GOVERNANCE_SLOT;
@@ -38,7 +38,6 @@ abstract contract RouterGovernance is Initializable, ReentrancyGuardTransient {
         s.guardian = guardian_;
         // Initial Engine and fee configuration are scheduled through the same timelock.
         s.swapPaused = true;
-        s.ordersPaused = true;
         emit RolesSet(operator_, guardian_);
     }
 
@@ -54,8 +53,13 @@ abstract contract RouterGovernance is Initializable, ReentrancyGuardTransient {
         return _governanceStorage().guardian;
     }
 
-    function entryPaused(bool orderEntry) public view returns (bool) {
-        return orderEntry ? _governanceStorage().ordersPaused : _governanceStorage().swapPaused;
+    function paused() public view returns (bool) {
+        return _governanceStorage().swapPaused;
+    }
+
+    /// @notice Also guards Engine upgrades during Router funding and final payout.
+    function executionActive() public view returns (bool) {
+        return _reentrancyGuardEntered();
     }
 
     function _requireGovernance() internal view {
@@ -76,12 +80,11 @@ abstract contract RouterGovernance is Initializable, ReentrancyGuardTransient {
         emit RolesSet(operator_, guardian_);
     }
 
-    function setEntryPaused(bool orderEntry, bool paused) external nonReentrant {
-        if (paused) _requireEmergency();
+    function setPaused(bool pause_) external nonReentrant {
+        if (pause_) _requireEmergency();
         else if (msg.sender != operator()) _requireGovernance();
         GovernanceStorage storage s = _governanceStorage();
-        if (orderEntry) s.ordersPaused = paused;
-        else s.swapPaused = paused;
-        emit EntryPauseSet(orderEntry, paused);
+        s.swapPaused = pause_;
+        emit PauseSet(pause_);
     }
 }

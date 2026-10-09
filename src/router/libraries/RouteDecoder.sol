@@ -2,7 +2,7 @@
 pragma solidity 0.8.28;
 import {RouteTypes as T} from "./RouteTypes.sol";
 
-/// @notice M3 formatVersion=1, big endian; consumes every byte at every nesting level.
+/// @notice Route compiler formatVersion=1, big endian; consumes every byte at every nesting level.
 library RouteDecoder {
     error MalformedRoute(uint256 offset);
     error UnsupportedFormat(uint8 version);

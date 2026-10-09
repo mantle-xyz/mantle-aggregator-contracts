@@ -2,7 +2,7 @@
 pragma solidity 0.8.28;
 
 import {Test} from "forge-std/Test.sol";
-import {Token} from "../m5/Mocks.sol";
+import {Token} from "../router/Mocks.sol";
 import {AdapterHarness} from "./AdapterFixtures.sol";
 import {V3FactoryFixture, V3PoolFixture} from "./V3Fixtures.sol";
 import {V3Quoter, V3Executor} from "../../src/V3Adapter.sol";

@@ -6,7 +6,7 @@ import {stdStorage, StdStorage} from "forge-std/StdStorage.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {AdapterRegistry} from "../../src/AdapterRegistry.sol";
-import {IAdapterRegistry} from "../../src/m5/interfaces/IAdapterRegistry.sol";
+import {IAdapterRegistry} from "../../src/router/interfaces/IAdapterRegistry.sol";
 import {IAdapterRegistryManagement} from "../../src/interfaces/IAdapterRegistryManagement.sol";
 
 contract RegistryCodeFixture {

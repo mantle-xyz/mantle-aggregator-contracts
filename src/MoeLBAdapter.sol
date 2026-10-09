@@ -3,8 +3,8 @@ pragma solidity 0.8.28;
 
 import {AdapterBase, ExecutorBase} from "./AdapterBase.sol";
 import {IMoeLBFactory, IMoeLBPair} from "./interfaces/IMoe.sol";
-import {IProtocolQuoter, IProtocolExecutor} from "./m5/interfaces/IProtocolAdapter.sol";
-import {StepContext} from "./m5/libraries/StepContext.sol";
+import {IProtocolQuoter, IProtocolExecutor} from "./router/interfaces/IProtocolAdapter.sol";
+import {StepContext} from "./router/libraries/StepContext.sol";
 
 abstract contract MoeLBBinding is AdapterBase {
     address public immutable FACTORY;

@@ -2,7 +2,7 @@
 pragma solidity 0.8.28;
 import {IAdapterRegistry} from "./IAdapterRegistry.sol";
 
-/// @notice ABI proposed for M4 integration. No production Quoter/Executor is implemented here.
+/// @notice ABI proposed for protocol adapter integration. No production Quoter/Executor is implemented here.
 interface IProtocolQuoter {
     /// @dev Return exactly one ABI word. STATIC or sandboxed CALL is selected by the registry.
     function quoteExactIn(address tokenIn, address tokenOut, uint256 amountIn, bytes calldata data)
@@ -22,6 +22,8 @@ interface IRouterEngine {
     function ROUTER() external view returns (address);
     function REGISTRY() external view returns (IAdapterRegistry);
     function FORMAT_VERSION() external view returns (uint8);
+    function INTERFACE_VERSION() external view returns (uint32);
+    function executionRevision() external view returns (uint64);
     function execute(address tokenIn, address tokenOut, uint256 amountIn, bytes calldata route)
         external
         returns (uint256 grossAmountOut);

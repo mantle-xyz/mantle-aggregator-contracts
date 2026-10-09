@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {IAdapterRegistry} from "../m5/interfaces/IAdapterRegistry.sol";
+import {IAdapterRegistry} from "../router/interfaces/IAdapterRegistry.sol";
 
 /// @notice Management surface for the append-only M4 adapter registry.
 /// @dev The M5 read interface remains independent of registry administration.

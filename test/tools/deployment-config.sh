@@ -501,7 +501,7 @@ write_fake_task_tools() {
     ': "${FAKE_FORGE_LOG:?}"' \
     '{' \
     '  printf "BEGIN\n"' \
-    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY; do' \
+    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_MAX_QUOTE_GAS DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY; do' \
     '    printf "ENV_%s=%s\n" "$key" "${!key-}"' \
     '  done' \
     '  for arg in "$@"; do printf "ARG=%s\n" "$arg"; done' \
@@ -569,7 +569,7 @@ test_taskfile_public_surface_and_mappings() {
   [[ -f "$ROOT_DIR/Taskfile.yaml" ]] || fail "Taskfile.yaml missing"
   local actual_tasks expected_args
   actual_tasks="$(task --list --json | jq -r '.tasks[].name' | sort | tr '\n' ' ' | sed 's/ $//')"
-  assert_eq "$actual_tasks" 'DeployAggregator VerifyAggregator'
+  assert_eq "$actual_tasks" 'DeployAggregator DeployRouter VerifyAggregator'
 
   prepare_task_profile
   task_env task DeployAggregator -- --broadcast -vvvv >/dev/null
@@ -606,6 +606,32 @@ test_taskfile_public_surface_and_mappings() {
   expected_args="$(printf '%s\n' script "$ROOT_DIR/script/VerifyAggregator.s.sol:VerifyAggregator" \
     --rpc-url http://task.invalid)"
   assert_eq "$(forge_args)" "$expected_args"
+}
+
+# Router inputs must come from the selected profile; inherited dependency addresses never fill gaps.
+test_router_task_profile_and_arguments() {
+  local key expected_args
+  prepare_task_profile
+  expect_fail task_env GOVERNANCE_MULTISIG="$TASK_AGGREGATOR" task DeployRouter
+  assert_no_tool_calls "DeployRouter without profile dependencies"
+  for key in GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT; do
+    KEY="$key" ADDRESS="$TASK_AGGREGATOR" yq -i '.envs[strenv(KEY)] = strenv(ADDRESS)' "$task_profile"
+  done
+  yq -i '.envs.ROUTER_MAX_QUOTE_GAS = "1000000"' "$task_profile"
+  task_env GOVERNANCE_MULTISIG=stale ROUTER_MAX_QUOTE_GAS=123 task DeployRouter >/dev/null
+  expected_args="$(printf '%s\n' script "$ROOT_DIR/script/router/DeployRouter.s.sol:DeployRouter" \
+    --rpc-url http://task.invalid --private-key "$DEV_KEY" --sender "$DEV_SENDER")"
+  assert_eq "$(forge_args)" "$expected_args"
+  assert_log_line 'ENV_FOUNDRY_PROFILE=production'
+  assert_log_line 'ENV_BROADCAST_MODE=EXTERNAL'
+  assert_log_line "ENV_BROADCAST_SENDER=$DEV_SENDER"
+  for key in GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT; do
+    assert_log_line "ENV_$key=$TASK_AGGREGATOR"
+  done
+  assert_log_line 'ENV_ROUTER_MAX_QUOTE_GAS=1000000'
+  yq -i 'del(.envs.ADAPTER_REGISTRY)' "$task_profile"
+  expect_fail task_env ADAPTER_REGISTRY="$TASK_AGGREGATOR" task DeployRouter
+  assert_no_tool_calls "DeployRouter with an inherited registry only"
 }
 
 # Each wallet type reaches Forge as exactly one signer selection through the full Task path.
@@ -873,6 +899,7 @@ test_committed_profiles
 test_every_profile_env_key_is_scrubbed
 write_fake_task_tools
 test_taskfile_public_surface_and_mappings
+test_router_task_profile_and_arguments
 test_task_wallet_types
 test_read_only_tasks_reject_mutating_cli_flags
 test_taskfile_fail_closed_boundaries

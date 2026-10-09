@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
-import {M5Base, B, ExecutionReceipt, RouterEngine, IAdapterRegistry} from "./M5Base.sol";
+import {RouterTestBase, B, ExecutionReceipt, RouterEngine, IAdapterRegistry} from "./RouterTestBase.sol";
 
-contract M5JITTest is M5Base {
+contract RouterJITTest is RouterTestBase {
     function testThresholdCannotOverflowOnHugeQuotes() public {
         v.setQuoteBehavior(5, false);
         v2.setQuoteBehavior(5, false);

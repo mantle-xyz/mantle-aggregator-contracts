@@ -5,17 +5,17 @@
 the same compiler settings, dependency pins, Taskfile multi-wallet deployment runner, and release
 gates. The V1 implementation lives on `develop`; this branch does not inherit its code.
 
-The M5 router execution and settlement engine lives in `src/m5/`. Its scope, integration ABI, and
-design baseline are in the [M5 implementation guide](src/m5/README.md). AdapterRegistry, Quoter,
-and Executor production implementations are outside the M5 scope; M5 provides their integration
+The router execution and settlement subsystem lives in `src/router/`. Its scope, integration ABI, and
+design baseline are in the [Router implementation guide](src/router/README.md). AdapterRegistry, Quoter,
+and Executor production implementations are outside the Router scope; Router provides their integration
 interfaces and test doubles only. `src/MantleAggregator.sol` is an empty placeholder, independent
-of the M5 router proxy.
+of the AggregatorRouter proxy.
 
 ## Toolchain
 
 | Setting | Value |
 |---|---|
-| Compiler | Solidity `0.8.28`, Prague EVM, optimizer 200 runs, `via_ir = true` (the M5 execution and settlement stack needs the IR pipeline) |
+| Compiler | Solidity `0.8.28`, Prague EVM, optimizer 200 runs, `via_ir = true` (the Router execution and settlement stack needs the IR pipeline) |
 | Metadata | `bytecode_hash = "none"` and `cbor_metadata = false`: runtime code carries no metadata, so a source always compiles to the same bytes |
 | Builds | `offline = true`: Forge never downloads a compiler, so solc 0.8.28 must already be installed |
 | Release artifacts | The `production` profile writes `out-production/` with its own `cache-production/`; deployment scripts and release gates read only these |
@@ -29,10 +29,10 @@ run on the macOS system bash 3.2.
 
 | Path | Contents |
 |---|---|
-| `src/m5/` | M5 router: `AggregatorRouter` (UUPS proxy), `RouterEngine`, route validation, payment context, and settlement, with `interfaces/` and `libraries/` |
-| `src/MantleAggregator.sol` | Empty V2 placeholder, independent of the M5 router proxy |
-| `script/` | Forge deployment and verification scripts; `script/m5/DeployM5.s.sol` deploys M5 and prepares the initial timelock configuration payloads, and `script/libraries/ScriptBroadcast.sol` resolves the Taskfile signer |
-| `test/` | `m5/` holds the M5 unit, fuzz, invariant, and deployment tests; `unit/` and `integration/` cover the placeholder and the deployment scripts; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
+| `src/router/` | Router subsystem: `AggregatorRouter` and `RouterEngine` (both UUPS proxies), route validation, payment context, and settlement, with `interfaces/` and `libraries/` |
+| `src/MantleAggregator.sol` | Empty V2 placeholder, independent of the AggregatorRouter proxy |
+| `script/` | Forge deployment and verification scripts; `script/router/DeployRouter.s.sol` deploys both proxies and prepares the initial timelock configuration payloads, and `script/libraries/ScriptBroadcast.sol` resolves the Taskfile signer |
+| `test/` | `router/` holds the Router unit, fuzz, invariant, and deployment tests; `unit/` and `integration/` cover the placeholder and the deployment scripts; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
 | `tools/` | Release gates; `tools/deploy/` is the runtime behind `Taskfile.yaml` |
 | `deploy-config/<NETWORK>/<PROFILE>.yaml` | Network, wallets, and script inputs for one deployment profile |
 | `deployments/` | Deployment records; JSON and log files are ignored by Git |
@@ -63,7 +63,7 @@ bash test/tools/script-broadcast.sh
 process-wide environment variables, so test functions running in parallel would overwrite each
 other's values. The external-wallet tests skip in the default run; `test/tools/script-broadcast.sh`
 runs them in dedicated processes. `forge build --sizes` prints the size of every production
-contract, including the M5 contracts that the size gate does not list yet.
+contract; the production size gate also explicitly covers the Router and Engine implementations.
 
 What each gate protects:
 
@@ -79,17 +79,16 @@ What each gate protects:
   the three pinned libraries, so an unpinned addition fails. Each import prefix must resolve to its
   pinned library; `@openzeppelin/contracts/` may not point at the copy nested inside the
   upgradeable library.
-- `check-storage-layout.sh` compares the compiled storage layout of `MantleAggregator` with
-  `test/fixtures/storage-layout/MantleAggregator.json`, whose hash is pinned in the script. The
-  layout is empty today, so the first state variable fails the gate until the fixture and its hash
-  are updated together in review.
+- `check-storage-layout.sh` compares compiled production layouts and Router ERC-7201 struct probes
+  against fixtures in `test/fixtures/storage-layout/`, with hashes pinned in the script. Router namespace
+  tests separately check actual proxy writes. Layout changes require fixture and hash review.
 - `test/tools/*.sh` are regression tests for the gates and the deployment runner. They run offline,
   using fake Forge and Cast binaries, prepared artifacts, or local `--shared` clones where needed,
   and show that each check fails closed on bad input.
 
 When a production contract is added, list it in `check-contract-sizes.sh`,
-`build-release-artifacts.sh`, and `check-storage-layout.sh`. The gate tables list only
-`MantleAggregator` today; the M5 contracts still need entries. The nested submodules under
+`build-release-artifacts.sh`, and `check-storage-layout.sh`. The gates cover
+`MantleAggregator`, `AggregatorRouter`, and `RouterEngine`, including their namespaced structs. The nested submodules under
 `lib/openzeppelin-contracts-upgradeable/lib` are not compiled, so `--recursive` is not needed.
 
 ## Deploy
@@ -107,9 +106,11 @@ NETWORK=mantle-sepolia task VerifyAggregator
 |---|---|---|
 | `DeployAggregator` | `deployer` | Deploys `MantleAggregator`, checks its CREATE address and runtime code, and prints the address |
 | `VerifyAggregator` | none (read-only) | Requires the code at `envs.MANTLE_AGGREGATOR` to equal the compiled runtime exactly |
+| `DeployRouter` | `deployer` | Deploys the Router and Engine proxies paused and emits a manifest plus initial timelock configuration calldata |
 
 After a deployment, record the printed address as `envs.MANTLE_AGGREGATOR` in the profile and run
-`VerifyAggregator`. M5 deploys through `script/m5/DeployM5.s.sol`, which has no Taskfile task yet.
+`VerifyAggregator`. `DeployRouter` uses `script/router/DeployRouter.s.sol`; its required profile inputs and
+separate timelock activation are documented in [the Router guide](src/router/README.md#deployment-and-verification).
 
 ### Profiles
 
@@ -164,11 +165,9 @@ English.
   and their tests, fixtures, and gas baselines.
 - The provisional-to-finalized deployment manifest and receipt evidence chain, the Safe and
   Timelock governance bundles, and the activation, upgrade, and governance tasks.
-- `check-interface-abi.sh`, which pins published interface ABIs, selectors, and event topics. M5
-  now publishes interfaces in `src/m5/interfaces/` and `AggregatorRouter` is a UUPS proxy, so this
-  gate is due for M5.
-- The ERC-7201 namespace check in `check-storage-layout.sh`. The M5 router uses namespaced storage
-  (`erc7201:mantle.aggregator.m5.*`), so port it together with M5 storage-layout fixtures.
+- `check-interface-abi.sh`, which pins published interface ABIs, selectors, and event topics. Router
+  now publishes interfaces in `src/router/interfaces/` and `AggregatorRouter` is a UUPS proxy, so this
+  gate is due for Router.
 - `monitor/` (the Go monitor and rebalancer), the vendored DODO code, and its Apache-2.0 license
   files.
 - The qa6 and qa7 network profiles.
