@@ -1,0 +1,48 @@
+version: "3"
+
+tasks:
+  _script:
+    internal: true
+    silent: true
+    requires:
+      vars: [NETWORK, SCRIPT_TARGET, ROLE]
+    cmd: >-
+      bash -euo pipefail -c
+      'source "$1/tools/deploy/config.sh"; source "$1/tools/deploy/wallet.sh"; run_deploy_script "$@"'
+      _
+      {{ .ROOT_DIR | shellQuote }}
+      {{ .NETWORK | shellQuote }}
+      {{ default "default" .PROFILE | shellQuote }}
+      mutating
+      {{ .ROLE | shellQuote }}
+      {{ .SCRIPT_TARGET | shellQuote }}
+      {{ range .CLI_ARGS_LIST }}{{ . | shellQuote }} {{ end }}
+
+  _read_only_script:
+    internal: true
+    silent: true
+    requires:
+      vars: [NETWORK, SCRIPT_TARGET]
+    cmd: >-
+      bash -euo pipefail -c
+      'source "$1/tools/deploy/config.sh"; source "$1/tools/deploy/wallet.sh"; run_deploy_script "$@"'
+      _
+      {{ .ROOT_DIR | shellQuote }}
+      {{ .NETWORK | shellQuote }}
+      {{ default "default" .PROFILE | shellQuote }}
+      read-only
+      NONE
+      {{ .SCRIPT_TARGET | shellQuote }}
+      {{ range .CLI_ARGS_LIST }}{{ . | shellQuote }} {{ end }}
+
+  DeployAggregator:
+    desc: Deploy MantleAggregator from the deployer wallet and print its address
+    cmds:
+      - task: _script
+        vars: {ROLE: deployer, SCRIPT_TARGET: script/DeployAggregator.s.sol:DeployAggregator}
+
+  VerifyAggregator:
+    desc: Verify that MANTLE_AGGREGATOR holds the compiled MantleAggregator runtime
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/VerifyAggregator.s.sol:VerifyAggregator}

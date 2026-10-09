@@ -1,0 +1,55 @@
+# Fixture for test/tools/deployment-config.sh. Every secret here is a public Anvil development value
+# or an obvious placeholder, so nothing in this file can sign for real funds.
+network:
+  name: mantle-sepolia
+  chainId: 5003
+  rpcUrl: http://127.0.0.1:8545
+
+# deployer is the only entry the role table accepts. The other entries are wallet variants the test
+# copies over wallets.deployer one at a time; on their own they must never be selectable.
+wallets:
+  deployer:
+    type: PRIVATE_KEY
+    privateKey: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+    sender: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+  privateRole:
+    type: PRIVATE_KEY
+    privateKey: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+    sender: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+  mnemonicRole:
+    type: MNEMONIC
+    mnemonic: "test test test test test test test test test test test junk"
+    mnemonicIndex: 0
+    sender: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+  mnemonicIndexRole:
+    type: MNEMONIC
+    mnemonic: "test test test test test test test test test test test junk"
+    mnemonicIndex: 10
+    sender: "0xBcd4042DE499D14e55001CcbB24a551F3b954096"
+  mnemonicPathRole:
+    type: MNEMONIC
+    mnemonic: "test test test test test test test test test test test junk"
+    derivationPath: "m/44'/60'/0'/0/0"
+    sender: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+  ledgerRole:
+    type: LEDGER
+    mnemonicIndex: 0
+    sender: "0x1000000000000000000000000000000000000001"
+  ledgerPathRole:
+    type: LEDGER
+    derivationPath: "m/44'/60'/0'/0/0"
+    sender: "0x1000000000000000000000000000000000000002"
+  kmsRole:
+    type: AWS_KMS
+    awsKmsKeyId: "00000000-0000-0000-0000-000000000001"
+    sender: "0x1000000000000000000000000000000000000003"
+
+envs:
+  MANTLE_AGGREGATOR: "0x1000000000000000000000000000000000000101"
+  SAFE_TEXT: "value with spaces; not shell syntax"
+  # Unquoted scalars must reach the script exactly as written, never re-rendered by a JSON round trip.
+  LARGE_UINT: 1000000000000000000000000
+  HEX_UINT: 0x00ff
+  SIGNED_INT: -6000000
+  DECIMAL_TEXT: 1.50
+  FLAG: true

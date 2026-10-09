@@ -8,3 +8,5 @@ snapshots/
 deployments/**/*.json
 deployments/**/*.log
 !deployments/.gitkeep
+# Operator-local deployment profiles carry per-operator signer material and endpoints.
+deploy-config/*/local-*.yaml

@@ -1,0 +1,881 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+FIXTURE="$ROOT_DIR/test/fixtures/deployment-config.yaml"
+SEP_PROFILE="$ROOT_DIR/deploy-config/mantle-sepolia/default.yaml"
+MAINNET_PROFILE="$ROOT_DIR/deploy-config/mantle-mainnet/default.yaml"
+# Public Anvil development values, the only signing material any committed file may contain.
+DEV_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+DEV_SENDER=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+DEV_MNEMONIC='test test test test test test test test test test test junk'
+TASK_AGGREGATOR=0x1000000000000000000000000000000000000101
+cd "$ROOT_DIR"
+
+# shellcheck source=tools/deploy/config.sh
+source "$ROOT_DIR/tools/deploy/config.sh"
+# shellcheck source=tools/deploy/wallet.sh
+source "$ROOT_DIR/tools/deploy/wallet.sh"
+
+# The cases below decide the runtime RPC injection themselves; an endpoint exported in the caller's
+# shell must not decide it for them.
+unset DEPLOY_RPC_URL
+
+fail() {
+  printf 'FAIL: %s (%s; %s)\n' "$1" "$(caller 0)" "$(caller 1 2>/dev/null || true)" >&2
+  exit 1
+}
+
+assert_eq() {
+  [[ "$1" == "$2" ]] || fail "expected [$2], got [$1]"
+}
+
+assert_wallet_args() {
+  [[ "${#expected[@]}" -eq "${#FORGE_WALLET_ARGS[@]}" ]] || fail "array length mismatch"
+  local i
+  for ((i = 0; i < ${#expected[@]}; i++)); do
+    assert_eq "${FORGE_WALLET_ARGS[$i]}" "${expected[$i]}"
+  done
+}
+
+expect_fail() {
+  if "$@" >/dev/null 2>&1; then
+    fail "expected failure: $*"
+  fi
+}
+
+temp_dir="$(mktemp -d)"
+task_profile_name="local-task-test-$$"
+task_profile="$ROOT_DIR/deploy-config/mantle-sepolia/$task_profile_name.yaml"
+trap 'rm -rf "$temp_dir"; rm -f "$task_profile"' EXIT
+
+# Copies the fixture with wallets.deployer replaced by one named variant, so every wallet type is
+# exercised through the only role the table accepts.
+deployer_variant() {
+  local variant="$1" out="$temp_dir/deployer-$1.yaml"
+  cp "$FIXTURE" "$out"
+  VARIANT="$variant" yq -i '.wallets.deployer = .wallets[strenv(VARIANT)]' "$out"
+  printf '%s\n' "$out"
+}
+
+test_wallet_arrays() (
+  local -a expected
+
+  build_wallet_args "$FIXTURE" deployer
+  expected=(--private-key "$DEV_KEY" --sender "$DEV_SENDER")
+  assert_wallet_args
+  assert_eq "$BROADCAST_SENDER" "$DEV_SENDER"
+
+  build_wallet_args "$(deployer_variant mnemonicRole)" deployer
+  expected=(--mnemonics "$DEV_MNEMONIC" --mnemonic-indexes 0 --sender "$DEV_SENDER")
+  assert_wallet_args
+
+  build_wallet_args "$(deployer_variant mnemonicIndexRole)" deployer
+  expected=(--mnemonics "$DEV_MNEMONIC" --mnemonic-indexes 10 --sender 0xBcd4042DE499D14e55001CcbB24a551F3b954096)
+  assert_wallet_args
+
+  build_wallet_args "$(deployer_variant mnemonicPathRole)" deployer
+  expected=(--mnemonics "$DEV_MNEMONIC" --mnemonic-derivation-paths "m/44'/60'/0'/0/0" --sender "$DEV_SENDER")
+  assert_wallet_args
+
+  build_wallet_args "$(deployer_variant ledgerRole)" deployer
+  expected=(--ledger --mnemonic-indexes 0 --sender 0x1000000000000000000000000000000000000001)
+  assert_wallet_args
+
+  build_wallet_args "$(deployer_variant ledgerPathRole)" deployer
+  expected=(--ledger --mnemonic-derivation-paths "m/44'/60'/0'/0/0" --sender 0x1000000000000000000000000000000000000002)
+  assert_wallet_args
+
+  export AWS_PROFILE=test-profile
+  export AWS_KMS_KEY_IDS=must-not-survive
+  build_wallet_args "$(deployer_variant kmsRole)" deployer
+  expected=(--aws --sender 0x1000000000000000000000000000000000000003)
+  assert_wallet_args
+  assert_eq "$AWS_KMS_KEY_ID" 00000000-0000-0000-0000-000000000001
+  [[ -z "${AWS_KMS_KEY_IDS+x}" ]] || fail "AWS_KMS_KEY_IDS was not cleared"
+
+  build_wallet_args "$FIXTURE" deployer
+  [[ -z "${AWS_KMS_KEY_ID+x}" ]] || fail "AWS_KMS_KEY_ID leaked to non-AWS mode"
+)
+
+test_wallet_validation_failures() (
+  local broken="$temp_dir/broken.yaml" variant sender
+  export AWS_PROFILE=test-profile
+
+  # Software wallets derive the sender locally, and it must match the configured sender exactly.
+  cp "$FIXTURE" "$broken"
+  yq -i '.wallets.deployer.sender = "0x1000000000000000000000000000000000000009"' "$broken"
+  expect_fail validate_wallet_config "$broken" deployer
+  cp "$(deployer_variant mnemonicIndexRole)" "$broken"
+  yq -i '.wallets.deployer.sender = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"' "$broken"
+  expect_fail validate_wallet_config "$broken" deployer
+  cp "$(deployer_variant mnemonicPathRole)" "$broken"
+  DERIVATION="m/44'/60'/0'/0/1" yq -i '.wallets.deployer.derivationPath = strenv(DERIVATION)' "$broken"
+  expect_fail validate_wallet_config "$broken" deployer
+
+  # Placeholder or missing signing material fails before any signer is built.
+  cp "$FIXTURE" "$broken"
+  yq -i '.wallets.deployer.privateKey = "REPLACE_ME"' "$broken"
+  expect_fail validate_wallet_config "$broken" deployer
+  cp "$FIXTURE" "$broken"
+  yq -i 'del(.wallets.deployer.privateKey)' "$broken"
+  expect_fail validate_wallet_config "$broken" deployer
+  cp "$(deployer_variant mnemonicRole)" "$broken"
+  yq -i '.wallets.deployer.mnemonic = "REPLACE_ME"' "$broken"
+  expect_fail validate_wallet_config "$broken" deployer
+  cp "$(deployer_variant kmsRole)" "$broken"
+  yq -i '.wallets.deployer.awsKmsKeyId = ""' "$broken"
+  expect_fail validate_wallet_config "$broken" deployer
+
+  # Index and derivation path are mutually exclusive, and an index must be non-negative.
+  for variant in mnemonicRole ledgerRole; do
+    cp "$(deployer_variant "$variant")" "$broken"
+    DERIVATION="m/44'/60'/0'/0/0" yq -i '.wallets.deployer.derivationPath = strenv(DERIVATION)' "$broken"
+    expect_fail validate_wallet_config "$broken" deployer
+    cp "$(deployer_variant "$variant")" "$broken"
+    yq -i '.wallets.deployer.mnemonicIndex = -1' "$broken"
+    expect_fail validate_wallet_config "$broken" deployer
+  done
+
+  # Every wallet type, including Ledger and KMS whose sender cannot be derived offline, needs a
+  # real nonzero sender address.
+  for variant in deployer mnemonicRole ledgerRole kmsRole; do
+    for sender in REPLACE_ME '' 0x0000000000000000000000000000000000000000 0x1234; do
+      cp "$(deployer_variant "$variant")" "$broken"
+      SENDER="$sender" yq -i '.wallets.deployer.sender = strenv(SENDER)' "$broken"
+      expect_fail validate_wallet_config "$broken" deployer
+    done
+  done
+
+  # KMS signing takes its AWS context from the operator environment, never from the profile.
+  unset AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION
+  expect_fail validate_wallet_config "$(deployer_variant kmsRole)" deployer
+  AWS_REGION=eu-west-1 validate_wallet_config "$(deployer_variant kmsRole)" deployer \
+    || fail "AWS_REGION did not satisfy the KMS context requirement"
+
+  cp "$FIXTURE" "$broken"
+  yq -i '.wallets.deployer.type = "UNKNOWN"' "$broken"
+  expect_fail validate_wallet_config "$broken" deployer
+  cp "$FIXTURE" "$broken"
+  yq -i 'del(.wallets.deployer)' "$broken"
+  expect_fail validate_wallet_config "$broken" deployer
+)
+
+test_read_only_wallet_environment_is_cleared() (
+  export BROADCAST_MODE=EXTERNAL BROADCAST_SENDER=0x10000000000000000000000000000000000000f2
+  export AWS_KMS_KEY_ID=stale AWS_KMS_KEY_IDS=stale-many ETH_FROM=0x10000000000000000000000000000000000000f3
+  export ETH_KEYSTORE=/tmp/stale-keystore ETH_KEYSTORE_ACCOUNT=stale ETH_PASSWORD=stale
+  clear_read_only_wallet_environment
+  local name
+  for name in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS ETH_FROM ETH_KEYSTORE \
+    ETH_KEYSTORE_ACCOUNT ETH_PASSWORD; do
+    [[ -z "${!name+x}" ]] || fail "$name survived the read-only wallet scrub"
+  done
+)
+
+test_wallet_role_table() {
+  assert_eq "${DEPLOY_WALLET_ROLES[*]}" deployer
+  # A wallets entry alone never makes a role selectable: the role must also be in the table.
+  expect_fail validate_wallet_config "$FIXTURE" privateRole
+  expect_fail build_wallet_args "$FIXTURE" privateRole
+  expect_fail validate_wallet_config "$FIXTURE" '../deployer'
+  # Adding a role is one table entry; the subshell keeps the extension local to this check.
+  (
+    DEPLOY_WALLET_ROLES+=(privateRole)
+    validate_wallet_config "$FIXTURE" privateRole
+  ) >/dev/null 2>&1 || fail "a one-entry role addition was not accepted"
+}
+
+test_cli_allowlist() {
+  validate_cli_args --broadcast --verify --slow --non-interactive -vvvv --verbosity --verbosity
+  local bad
+  for bad in --resume '--sig=other()' -s --target-contract --chain=5000 --fork-block-number=1 --root=/tmp --via-ir --optimize --evm-version=paris --always-use-create-2-factory --private-key=0x01 --mnemonics -l -t --aws --gcp --unlocked --sender=0x1 --rpc-url=x -f --ffi --skip-simulation; do
+    expect_fail validate_cli_args "$bad"
+  done
+  expect_fail validate_cli_args --verbosity 2
+}
+
+test_env_export() (
+  export_profile_envs "$FIXTURE"
+  assert_eq "$SAFE_TEXT" 'value with spaces; not shell syntax'
+  assert_eq "$MANTLE_AGGREGATOR" 0x1000000000000000000000000000000000000101
+  # Exported exactly as written: no 1e+24, no hex-to-decimal, no float reformatting.
+  assert_eq "$LARGE_UINT" 1000000000000000000000000
+  assert_eq "$HEX_UINT" 0x00ff
+  assert_eq "$SIGNED_INT" -6000000
+  assert_eq "$DECIMAL_TEXT" 1.50
+  assert_eq "$FLAG" true
+
+  local broken="$temp_dir/env.yaml" key value
+  # Foundry honours its prefixes in any letter case, so lowercase tool-control names are reserved too.
+  for key in PATH BASH_ENV LD_PRELOAD DYLD_INSERT_LIBRARIES FOUNDRY_EVM_VERSION DAPP_CHAIN_ID ETH_FROM \
+    foundry_evm_version Foundry_Optimizer_Runs dapp_remappings eth_rpc_url \
+    AWS_KMS_KEY_ID AWS_KMS_KEY_IDS RPC_URL CHAIN_ID BROADCAST_MODE BROADCAST_SENDER NETWORK PROFILE CONFIG_YAML \
+    DEPLOY_RPC_URL DEPLOY_CHAIN_ID DEPLOY_NETWORK_NAME DEPLOY_CONFIG_YAML \
+    DEPLOYER_PRIVATE_KEY OPERATOR_PRIVATE_KEYS QA_MNEMONIC 1BAD BAD-NAME 'BAD NAME'; do
+    cp "$FIXTURE" "$broken"
+    KEY="$key" yq -i '.envs[strenv(KEY)] = "bad"' "$broken"
+    expect_fail export_profile_envs "$broken"
+  done
+
+  # Only plain scalars are exported: null, sequences, maps and a non-mapping envs fail closed.
+  for value in 'null' '[1, 2]' '{nested: true}'; do
+    cp "$FIXTURE" "$broken"
+    VALUE="$value" yq -i '.envs.NOT_SCALAR = (strenv(VALUE) | from_yaml)' "$broken"
+    expect_fail export_profile_envs "$broken"
+  done
+  cp "$FIXTURE" "$broken"
+  yq -i '.envs = ["MANTLE_AGGREGATOR"]' "$broken"
+  expect_fail export_profile_envs "$broken"
+  # The exporter splits on NUL, so a NUL inside a value must be rejected rather than shift keys.
+  printf 'envs:\n  WITH_NUL: "a\\0MANTLE_AGGREGATOR"\n' >"$broken"
+  expect_fail export_profile_envs "$broken"
+)
+
+test_profile_script_environment_is_scrubbed() (
+  export MANTLE_AGGREGATOR=0x10000000000000000000000000000000000000f1
+  export BROADCAST_MODE=EXTERNAL BROADCAST_SENDER=0x10000000000000000000000000000000000000f2
+  export DEPLOYER_PRIVATE_KEY=0x01 FUTURE_ROLE_PRIVATE_KEY=0x02
+  export FOUNDRY_PROFILE=stale DAPP_REMAPPINGS=stale ETH_RPC_URL=http://stale.invalid AWS_KMS_KEY_IDS=stale
+  export foundry_optimizer_runs=1 Foundry_Evm_Version=paris AWS_KMS_KEY_ID=stale
+  export UNRELATED_SETTING=kept ETHERSCAN_API_KEY=kept
+  _clear_tool_control_environment
+  _clear_profile_script_environment
+  local name
+  for name in MANTLE_AGGREGATOR BROADCAST_MODE BROADCAST_SENDER DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY \
+    FOUNDRY_PROFILE DAPP_REMAPPINGS ETH_RPC_URL AWS_KMS_KEY_IDS foundry_optimizer_runs Foundry_Evm_Version \
+    AWS_KMS_KEY_ID; do
+    [[ -z "${!name+x}" ]] || fail "$name survived the scrub"
+  done
+  assert_eq "$UNRELATED_SETTING" kept
+  assert_eq "$ETHERSCAN_API_KEY" kept
+  [[ -n "${PATH:-}" && -n "${HOME:-}" ]] || fail "the scrub removed process variables"
+)
+
+# Forge restores variables from <project root>/.env, so a .env naming anything the runner scrubs
+# must stop the run, while unrelated settings such as an explorer API key stay usable.
+test_dotenv_overrides_are_refused() (
+  local root="$temp_dir/dotenv-repo" line
+  mkdir -p "$root"
+  _reject_dotenv_overrides "$root" || fail "a missing .env was refused"
+  printf '%s\n' '# explorer settings' 'ETHERSCAN_API_KEY=kept' '' 'export RUST_LOG=info' >"$root/.env"
+  _reject_dotenv_overrides "$root" || fail "a harmless .env was refused"
+  for line in FOUNDRY_OPTIMIZER_RUNS=1 'export foundry_evm_version=paris' '  DAPP_REMAPPINGS = x' \
+    ETH_RPC_URL=http://stale.invalid AWS_KMS_KEY_ID=stale DEPLOYER_PRIVATE_KEY=0x01 BROADCAST_MODE=LEGACY_PRIVATE_KEY \
+    BROADCAST_SENDER=0x10000000000000000000000000000000000000f2 MANTLE_AGGREGATOR=0x10000000000000000000000000000000000000f1 \
+    'FOUNDRY_PROFILE.default.optimizer=false'; do
+    printf '%s\n' 'ETHERSCAN_API_KEY=kept' "$line" >"$root/.env"
+    expect_fail _reject_dotenv_overrides "$root"
+  done
+  rm "$root/.env"
+  mkdir "$root/.env"
+  expect_fail _reject_dotenv_overrides "$root"
+)
+
+test_profile_resolution() {
+  local root="$temp_dir/repo"
+  mkdir -p "$root/deploy-config/testnet" "$temp_dir/outside"
+  cp "$FIXTURE" "$root/deploy-config/testnet/default.yaml"
+  cp "$FIXTURE" "$temp_dir/outside/default.yaml"
+  local resolved expected_resolved
+  resolved="$(resolve_config_yaml "$root" testnet default)"
+  expected_resolved="$(cd "$root/deploy-config/testnet" && pwd -P)/default.yaml"
+  assert_eq "$resolved" "$expected_resolved"
+
+  local segment
+  for segment in '' . .. ../testnet testnet/.. testnet/ /tmp; do
+    expect_fail resolve_config_yaml "$root" "$segment" default
+    expect_fail resolve_config_yaml "$root" testnet "$segment"
+  done
+  # These names exist on disk, so only the one-safe-segment rule can reject them.
+  for segment in -rf .hidden 'two words' 'semi;colon'; do
+    mkdir -p "$root/deploy-config/$segment"
+    cp "$FIXTURE" "$root/deploy-config/$segment/default.yaml"
+    cp "$FIXTURE" "$root/deploy-config/testnet/$segment.yaml"
+    expect_fail resolve_config_yaml "$root" "$segment" default
+    expect_fail resolve_config_yaml "$root" testnet "$segment"
+  done
+
+  # Symlinks never select a profile, whether they escape deploy-config or stay inside it.
+  ln -s "$temp_dir/outside" "$root/deploy-config/escape"
+  expect_fail resolve_config_yaml "$root" escape default
+  ln -s "$root/deploy-config/testnet" "$root/deploy-config/alias"
+  expect_fail resolve_config_yaml "$root" alias default
+  ln -s "$root/deploy-config/testnet/default.yaml" "$root/deploy-config/testnet/linked.yaml"
+  expect_fail resolve_config_yaml "$root" testnet linked
+  ln -s "$temp_dir/outside/default.yaml" "$root/deploy-config/testnet/outside.yaml"
+  expect_fail resolve_config_yaml "$root" testnet outside
+  expect_fail load_deploy_profile "$root/deploy-config/testnet/linked.yaml"
+
+  mkdir "$root/deploy-config/testnet/directory.yaml"
+  expect_fail resolve_config_yaml "$root" testnet directory
+  expect_fail resolve_config_yaml "$root" testnet missing
+  expect_fail resolve_config_yaml "$root" missing default
+  expect_fail resolve_config_yaml "$temp_dir/no-such-repo" testnet default
+}
+
+test_network_section() (
+  load_deploy_profile "$FIXTURE"
+  assert_eq "$DEPLOY_NETWORK_NAME" mantle-sepolia
+  assert_eq "$DEPLOY_CHAIN_ID" 5003
+  assert_eq "$DEPLOY_RPC_URL" http://127.0.0.1:8545
+
+  local broken="$temp_dir/network.yaml" edit
+  for edit in 'del(.network.name)' '.network.name = ""' 'del(.network.chainId)' '.network.chainId = 0' \
+    '.network.chainId = -5003' '.network.chainId = "5003x"' '.network.chainId = "0x138b"'; do
+    cp "$FIXTURE" "$broken"
+    yq -i "$edit" "$broken"
+    expect_fail load_deploy_profile "$broken"
+  done
+
+  # A profile may omit rpcUrl so a bearer-token URL is never committed; the endpoint then comes
+  # from DEPLOY_RPC_URL. A committed value still wins over the injected one.
+  cp "$FIXTURE" "$broken"
+  yq -i 'del(.network.rpcUrl)' "$broken"
+  unset DEPLOY_RPC_URL
+  expect_fail load_deploy_profile "$broken"
+  export DEPLOY_RPC_URL=http://injected.invalid
+  load_deploy_profile "$broken"
+  assert_eq "$DEPLOY_RPC_URL" http://injected.invalid
+  export DEPLOY_RPC_URL=http://injected.invalid
+  load_deploy_profile "$FIXTURE"
+  assert_eq "$DEPLOY_RPC_URL" http://127.0.0.1:8545
+)
+
+test_redaction() (
+  local logged leaked
+  logged="$(redacted_command forge script --private-key secret-key --mnemonics 'word word' \
+    --mnemonic-passphrases secret-pass --private-keys second-key --rpc-url https://rpc.invalid/secret-jwt \
+    --private-key=inline-key --rpc-url=https://rpc.invalid/inline-jwt --sender 0x1 'two words')"
+  for leaked in secret-key 'word word' secret-pass second-key secret-jwt inline-key inline-jwt; do
+    [[ "$logged" != *"$leaked"* ]] || fail "redacted command leaked $leaked"
+  done
+  [[ "$logged" == *'<redacted>'* ]] || fail "redaction marker missing"
+  [[ "$logged" == 'forge script '* ]] || fail "command prefix changed"
+  [[ "$logged" == *'--sender 0x1'* ]] || fail "non-secret arguments were dropped"
+  [[ "$logged" == *'two\ words'* ]] || fail "arguments are not shell-quoted"
+
+  # The exact arrays the runner builds never survive redaction either.
+  build_wallet_args "$FIXTURE" deployer
+  logged="$(redacted_command forge script "${FORGE_WALLET_ARGS[@]}")"
+  [[ "$logged" != *"$DEV_KEY"* ]] || fail "private-key wallet arguments leaked"
+  build_wallet_args "$(deployer_variant mnemonicRole)" deployer
+  logged="$(redacted_command forge script "${FORGE_WALLET_ARGS[@]}")"
+  [[ "$logged" != *"$DEV_MNEMONIC"* ]] || fail "mnemonic wallet arguments leaked"
+)
+
+# Feeds the exact arrays build_wallet_args produces to the real Forge CLI parser.
+test_real_foundry_parsers() (
+  local variant config
+  for variant in deployer mnemonicRole mnemonicIndexRole mnemonicPathRole; do
+    config="$(deployer_variant "$variant")"
+    build_wallet_args "$config" deployer
+    FOUNDRY_OUT="$temp_dir/forge-out" FOUNDRY_CACHE_PATH="$temp_dir/forge-cache" \
+      forge script test/fixtures/WalletCliSmoke.s.sol:WalletCliSmoke --offline "${FORGE_WALLET_ARGS[@]}" >/dev/null \
+      || fail "Forge rejected the $variant wallet arguments"
+  done
+)
+
+# Profiles git would track: operator-local profiles are ignored by .gitignore, and the temporary
+# Task profile exists only while this script runs.
+committed_profiles() {
+  local profile
+  for profile in "$ROOT_DIR"/deploy-config/*/*.yaml; do
+    [[ -f "$profile" ]] || continue
+    case "$(basename "$profile")" in
+      local-*.yaml) continue ;;
+    esac
+    printf '%s\n' "$profile"
+  done
+}
+
+# Every committed profile declares exactly the role table and the same env keys, every wallet is
+# structurally complete, and every committed secret is REPLACE_ME, or, in the development template
+# only, a public Anvil value. A real key or mnemonic in deploy-config fails here before it is pushed.
+test_committed_profiles() (
+  local profile network chain_id expected_roles roles reference_envs envs role type field value count=0
+  expected_roles="$(printf '%s\n' "${DEPLOY_WALLET_ROLES[@]}" | sort | tr '\n' ' ')"
+  reference_envs="$(yq -r '.envs | keys | .[]' "$SEP_PROFILE" | sort | tr '\n' ' ')"
+  while IFS= read -r profile; do
+    count=$((count + 1))
+    network="$(basename "$(dirname "$profile")")"
+    case "$network" in
+      mantle-mainnet) chain_id=5000 ;;
+      mantle-sepolia) chain_id=5003 ;;
+      *) fail "$network has no expected chain ID in this test" ;;
+    esac
+    resolve_config_yaml "$ROOT_DIR" "$network" "$(basename "$profile" .yaml)" >/dev/null
+    DEPLOY_RPC_URL=http://injected.invalid load_deploy_profile "$profile"
+    assert_eq "$DEPLOY_NETWORK_NAME" "$network"
+    assert_eq "$DEPLOY_CHAIN_ID" "$chain_id"
+
+    roles="$(yq -r '.wallets | keys | .[]' "$profile" | sort | tr '\n' ' ')"
+    assert_eq "$roles" "$expected_roles"
+    envs="$(yq -r '.envs | keys | .[]' "$profile" | sort | tr '\n' ' ')"
+    assert_eq "$envs" "$reference_envs"
+    (export_profile_envs "$profile") || fail "$profile envs do not export"
+
+    for role in "${DEPLOY_WALLET_ROLES[@]}"; do
+      type="$(ROLE="$role" yq -r '.wallets[strenv(ROLE)].type // ""' "$profile")"
+      case "$type" in
+        PRIVATE_KEY) field=privateKey ;;
+        MNEMONIC) field=mnemonic ;;
+        # A Ledger account is pinned explicitly, never left to the default index.
+        LEDGER)
+          field=mnemonicIndex
+          ROLE="$role" yq -e '.wallets[strenv(ROLE)] | has("derivationPath")' "$profile" >/dev/null 2>&1 && field=derivationPath
+          ;;
+        AWS_KMS) field=awsKmsKeyId ;;
+        *) fail "$profile wallet $role has unknown type $type" ;;
+      esac
+      for field in sender "$field"; do
+        ROLE="$role" FIELD="$field" yq -e \
+          '.wallets[strenv(ROLE)][strenv(FIELD)] != null and (.wallets[strenv(ROLE)][strenv(FIELD)] | tostring | length > 0)' \
+          "$profile" >/dev/null || fail "$profile wallet $role is missing $field"
+      done
+      ROLE="$role" yq -e \
+        '.wallets[strenv(ROLE)] | keys | all_c(test("^(type|sender|privateKey|mnemonic|mnemonicIndex|derivationPath|awsKmsKeyId)$"))' \
+        "$profile" >/dev/null || fail "$profile wallet $role has an unknown field"
+      for field in privateKey mnemonic; do
+        value="$(ROLE="$role" FIELD="$field" yq -r '.wallets[strenv(ROLE)][strenv(FIELD)] // ""' "$profile")"
+        [[ -z "$value" || "$value" == REPLACE_ME ]] && continue
+        if [[ "$network" == mantle-sepolia ]]; then
+          [[ "$field" == privateKey && "$value" == "$DEV_KEY" ]] && continue
+          [[ "$field" == mnemonic && "$value" == "$DEV_MNEMONIC" ]] && continue
+        fi
+        fail "$profile wallet $role commits a non-placeholder $field"
+      done
+    done
+  done < <(committed_profiles)
+  assert_eq "$count" 2
+
+  # The committed mainnet skeleton can never sign, and its placeholders stay placeholders.
+  expect_fail validate_wallet_config "$MAINNET_PROFILE" deployer
+  validate_wallet_config "$SEP_PROFILE" deployer || fail "the development template wallet is unusable"
+)
+
+# Every env key any committed profile declares must be in _clear_profile_script_environment.
+# A key that is exported from a profile but never scrubbed lets a value set for one network survive
+# into the next run against a different network, which is silent and chain-specific: the run looks
+# normal and binds the wrong deployment. This is an invariant, not a spot check, so adding a key to
+# a profile without registering it here fails immediately rather than on the day it matters.
+test_every_profile_env_key_is_scrubbed() {
+  local profile key missing=()
+  for profile in "$ROOT_DIR"/deploy-config/*/*.yaml; do
+    [[ -f "$profile" ]] || continue
+    while IFS= read -r key; do
+      [[ -n "$key" ]] || continue
+      _profile_script_name "$key" || missing+=("$(basename "$(dirname "$profile")")/$(basename "$profile"):$key")
+    done < <(yq -r '.envs // {} | keys | .[]' "$profile")
+  done
+  ((${#missing[@]} == 0)) \
+    || fail "profile env keys missing from _profile_script_name: ${missing[*]}"
+}
+
+write_fake_task_tools() {
+  local fake_bin="$temp_dir/fake-bin"
+  mkdir -p "$fake_bin"
+  # The fake cast records every RPC request and, when asked, fails the way cast does: by echoing
+  # the endpoint. Wallet derivation still goes to the real binary, which never touches the network.
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'set -euo pipefail' \
+    'if [[ "${1:-}" == chain-id ]]; then' \
+    '  printf "%s\n" "$*" >>"${FAKE_CAST_LOG:?}"' \
+    '  if [[ "${FAKE_CAST_FAIL:-}" == 1 ]]; then' \
+    '    printf "Error: error sending request for url (%s)\n" "$3" >&2' \
+    '    exit 1' \
+    '  fi' \
+    '  printf "%s\n" "${FAKE_CHAIN_ID:-5003}"' \
+    'else' \
+    '  exec "$REAL_CAST_BIN" "$@"' \
+    'fi' >"$fake_bin/cast"
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'set -euo pipefail' \
+    ': "${FAKE_FORGE_LOG:?}"' \
+    '{' \
+    '  printf "BEGIN\n"' \
+    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY; do' \
+    '    printf "ENV_%s=%s\n" "$key" "${!key-}"' \
+    '  done' \
+    '  for arg in "$@"; do printf "ARG=%s\n" "$arg"; done' \
+    '  printf "END\n"' \
+    '} >>"$FAKE_FORGE_LOG"' >"$fake_bin/forge"
+  chmod +x "$fake_bin/cast" "$fake_bin/forge"
+  FAKE_BIN="$fake_bin"
+  FAKE_FORGE_LOG="$temp_dir/forge.log"
+  FAKE_CAST_LOG="$temp_dir/cast.log"
+  REAL_CAST_BIN="$(command -v cast)"
+  : >"$FAKE_FORGE_LOG"
+  : >"$FAKE_CAST_LOG"
+}
+
+prepare_task_profile() {
+  [[ -f "$SEP_PROFILE" ]] || fail "Mantle Sepolia profile missing"
+  cp "$SEP_PROFILE" "$task_profile"
+  ADDRESS="$TASK_AGGREGATOR" yq -i '.network.rpcUrl = "http://task.invalid" |
+    .envs.MANTLE_AGGREGATOR = strenv(ADDRESS)' "$task_profile"
+}
+
+# Replaces the temporary profile's deployer with one fixture variant.
+use_deployer_variant() {
+  VARIANT="$1" FIXTURE="$FIXTURE" yq -i \
+    '.wallets.deployer = (load(strenv(FIXTURE)) | .wallets[strenv(VARIANT)])' "$task_profile"
+}
+
+# Runs one command with the fake forge and cast first on PATH and the temporary profile selected.
+# Leading NAME=value words go to env after the defaults, so a case can override any of them.
+task_env() {
+  : >"$FAKE_FORGE_LOG"
+  : >"$FAKE_CAST_LOG"
+  env PATH="$FAKE_BIN:$PATH" AWS_PROFILE=task-test REAL_CAST_BIN="$REAL_CAST_BIN" \
+    FAKE_FORGE_LOG="$FAKE_FORGE_LOG" FAKE_CAST_LOG="$FAKE_CAST_LOG" \
+    NETWORK=mantle-sepolia PROFILE="$task_profile_name" "$@"
+}
+
+# Calls the runner directly, the way the Taskfile does, so internal arguments can be exercised.
+run_runner() (
+  : >"$FAKE_FORGE_LOG"
+  : >"$FAKE_CAST_LOG"
+  export PATH="$FAKE_BIN:$PATH" AWS_PROFILE=task-test REAL_CAST_BIN FAKE_FORGE_LOG FAKE_CAST_LOG
+  run_deploy_script "$ROOT_DIR" mantle-sepolia "$task_profile_name" "$@"
+)
+
+assert_log_line() {
+  grep -Fx -- "$1" "$FAKE_FORGE_LOG" >/dev/null || fail "missing Forge log line: $1"
+}
+
+forge_calls() {
+  grep -c '^BEGIN$' "$FAKE_FORGE_LOG" || true
+}
+
+forge_args() {
+  sed -n 's/^ARG=//p' "$FAKE_FORGE_LOG"
+}
+
+# The run failed closed before its first RPC request and before Forge.
+assert_no_tool_calls() {
+  [[ ! -s "$FAKE_CAST_LOG" ]] || fail "$1 reached the RPC chain check"
+  [[ ! -s "$FAKE_FORGE_LOG" ]] || fail "$1 reached Forge"
+}
+
+test_taskfile_public_surface_and_mappings() {
+  [[ -f "$ROOT_DIR/Taskfile.yaml" ]] || fail "Taskfile.yaml missing"
+  local actual_tasks expected_args
+  actual_tasks="$(task --list --json | jq -r '.tasks[].name' | sort | tr '\n' ' ' | sed 's/ $//')"
+  assert_eq "$actual_tasks" 'DeployAggregator VerifyAggregator'
+
+  prepare_task_profile
+  task_env task DeployAggregator -- --broadcast -vvvv >/dev/null
+  assert_eq "$(forge_calls)" 1
+  expected_args="$(printf '%s\n' script "$ROOT_DIR/script/DeployAggregator.s.sol:DeployAggregator" \
+    --rpc-url http://task.invalid --private-key "$DEV_KEY" --sender "$DEV_SENDER" --broadcast -vvvv)"
+  assert_eq "$(forge_args)" "$expected_args"
+  assert_log_line 'ENV_FOUNDRY_PROFILE=production'
+  assert_log_line 'ENV_BROADCAST_MODE=EXTERNAL'
+  assert_log_line "ENV_BROADCAST_SENDER=$DEV_SENDER"
+  assert_log_line "ENV_MANTLE_AGGREGATOR=$TASK_AGGREGATOR"
+  assert_log_line 'ENV_DEPLOYER_PRIVATE_KEY='
+  assert_eq "$(cat "$FAKE_CAST_LOG")" 'chain-id --rpc-url http://task.invalid'
+
+  # Without --broadcast the mutating task is a Forge dry run with the same signer selection.
+  task_env task DeployAggregator >/dev/null
+  expected_args="$(printf '%s\n' script "$ROOT_DIR/script/DeployAggregator.s.sol:DeployAggregator" \
+    --rpc-url http://task.invalid --private-key "$DEV_KEY" --sender "$DEV_SENDER")"
+  assert_eq "$(forge_args)" "$expected_args"
+
+  task_env task VerifyAggregator -- -vvvv >/dev/null
+  assert_eq "$(forge_calls)" 1
+  expected_args="$(printf '%s\n' script "$ROOT_DIR/script/VerifyAggregator.s.sol:VerifyAggregator" \
+    --rpc-url http://task.invalid -vvvv)"
+  assert_eq "$(forge_args)" "$expected_args"
+  assert_log_line 'ENV_FOUNDRY_PROFILE=production'
+  assert_log_line 'ENV_BROADCAST_MODE='
+  assert_log_line 'ENV_BROADCAST_SENDER='
+  assert_log_line 'ENV_AWS_KMS_KEY_ID='
+  assert_log_line "ENV_MANTLE_AGGREGATOR=$TASK_AGGREGATOR"
+  assert_eq "$(cat "$FAKE_CAST_LOG")" 'chain-id --rpc-url http://task.invalid'
+
+  task_env task VerifyAggregator >/dev/null
+  expected_args="$(printf '%s\n' script "$ROOT_DIR/script/VerifyAggregator.s.sol:VerifyAggregator" \
+    --rpc-url http://task.invalid)"
+  assert_eq "$(forge_args)" "$expected_args"
+}
+
+# Each wallet type reaches Forge as exactly one signer selection through the full Task path.
+test_task_wallet_types() {
+  local variant wallet_args
+  for variant in mnemonicIndexRole mnemonicPathRole ledgerRole ledgerPathRole kmsRole; do
+    prepare_task_profile
+    use_deployer_variant "$variant"
+    task_env AWS_KMS_KEY_IDS=stale-many task DeployAggregator -- --broadcast >/dev/null
+    assert_eq "$(forge_calls)" 1
+    case "$variant" in
+      mnemonicIndexRole)
+        wallet_args="$(printf '%s\n' --mnemonics "$DEV_MNEMONIC" --mnemonic-indexes 10 \
+          --sender 0xBcd4042DE499D14e55001CcbB24a551F3b954096)"
+        ;;
+      mnemonicPathRole)
+        wallet_args="$(printf '%s\n' --mnemonics "$DEV_MNEMONIC" --mnemonic-derivation-paths "m/44'/60'/0'/0/0" \
+          --sender "$DEV_SENDER")"
+        ;;
+      ledgerRole)
+        wallet_args="$(printf '%s\n' --ledger --mnemonic-indexes 0 --sender 0x1000000000000000000000000000000000000001)"
+        ;;
+      ledgerPathRole)
+        wallet_args="$(printf '%s\n' --ledger --mnemonic-derivation-paths "m/44'/60'/0'/0/0" \
+          --sender 0x1000000000000000000000000000000000000002)"
+        ;;
+      kmsRole)
+        wallet_args="$(printf '%s\n' --aws --sender 0x1000000000000000000000000000000000000003)"
+        assert_log_line 'ENV_AWS_KMS_KEY_ID=00000000-0000-0000-0000-000000000001'
+        ;;
+    esac
+    assert_eq "$(forge_args)" "$(printf '%s\n%s\n%s\n%s\n%s\n%s\n' script \
+      "$ROOT_DIR/script/DeployAggregator.s.sol:DeployAggregator" --rpc-url http://task.invalid \
+      "$wallet_args" --broadcast)"
+    assert_log_line 'ENV_AWS_KMS_KEY_IDS='
+    assert_log_line 'ENV_BROADCAST_MODE=EXTERNAL'
+    assert_log_line "ENV_BROADCAST_SENDER=$(yq -r '.wallets.deployer.sender' "$task_profile")"
+    [[ "$variant" == kmsRole ]] || assert_log_line 'ENV_AWS_KMS_KEY_ID='
+  done
+}
+
+test_read_only_tasks_reject_mutating_cli_flags() {
+  prepare_task_profile
+  local bad_arg
+  for bad_arg in --broadcast --verify; do
+    expect_fail task_env task VerifyAggregator -- "$bad_arg"
+    assert_no_tool_calls "VerifyAggregator $bad_arg"
+    expect_fail task_env task VerifyAggregator -- -vvvv "$bad_arg"
+    assert_no_tool_calls "VerifyAggregator -vvvv $bad_arg"
+  done
+}
+
+test_taskfile_fail_closed_boundaries() {
+  prepare_task_profile
+
+  # The chain check is the last gate before Forge, so a mismatch reaches cast but never Forge.
+  local task_name chain_id
+  for task_name in DeployAggregator VerifyAggregator; do
+    for chain_id in 5000 not-a-chain-id; do
+      expect_fail task_env FAKE_CHAIN_ID="$chain_id" task "$task_name"
+      [[ -s "$FAKE_CAST_LOG" ]] || fail "$task_name did not check the RPC chain ID"
+      [[ ! -s "$FAKE_FORGE_LOG" ]] || fail "$task_name chain ID $chain_id reached Forge"
+    done
+  done
+
+  local bad_arg
+  for task_name in DeployAggregator VerifyAggregator; do
+    for bad_arg in --resume '--rpc-url=x' '--sig=other()' --private-key=0x01 --sender --ffi --skip-simulation \
+      "--broadcast;touch $temp_dir/task-injected" "\$(touch $temp_dir/task-injected)"; do
+      expect_fail task_env task "$task_name" -- "$bad_arg"
+      assert_no_tool_calls "$task_name $bad_arg"
+    done
+  done
+  [[ ! -e "$temp_dir/task-injected" ]] || fail "CLI argument was evaluated as shell syntax"
+
+  # Placeholders and missing values fail closed before the first RPC request.
+  local value
+  for value in REPLACE_ME ''; do
+    prepare_task_profile
+    VALUE="$value" yq -i '.envs.MANTLE_AGGREGATOR = strenv(VALUE)' "$task_profile"
+    expect_fail task_env task VerifyAggregator
+    assert_no_tool_calls "MANTLE_AGGREGATOR=[$value]"
+  done
+  prepare_task_profile
+  yq -i 'del(.envs.MANTLE_AGGREGATOR)' "$task_profile"
+  expect_fail task_env MANTLE_AGGREGATOR=0x10000000000000000000000000000000000000f1 task VerifyAggregator
+  assert_no_tool_calls "inherited MANTLE_AGGREGATOR replacing a missing YAML key"
+  # DeployAggregator does not need the address, and an inherited one never reaches it either.
+  task_env MANTLE_AGGREGATOR=0x10000000000000000000000000000000000000f1 task DeployAggregator -- --broadcast >/dev/null
+  assert_log_line 'ENV_MANTLE_AGGREGATOR='
+
+  local field
+  for field in sender privateKey; do
+    prepare_task_profile
+    FIELD="$field" yq -i '.wallets.deployer[strenv(FIELD)] = "REPLACE_ME"' "$task_profile"
+    expect_fail task_env task DeployAggregator -- --broadcast
+    assert_no_tool_calls "REPLACE_ME deployer $field"
+  done
+  prepare_task_profile
+  yq -i '.wallets.deployer.sender = "0x1000000000000000000000000000000000000009"' "$task_profile"
+  expect_fail task_env task DeployAggregator -- --broadcast
+  assert_no_tool_calls "deployer sender mismatch"
+
+  prepare_task_profile
+  yq -i '.network.name = "mantle-mainnet"' "$task_profile"
+  expect_fail task_env task DeployAggregator -- --broadcast
+  assert_no_tool_calls "network/profile name mismatch"
+
+  prepare_task_profile
+  yq -i '.network.chainId = "five thousand"' "$task_profile"
+  expect_fail task_env task VerifyAggregator
+  assert_no_tool_calls "non-numeric profile chain ID"
+
+  local reserved
+  for reserved in DEPLOY_CHAIN_ID DEPLOY_CONFIG_YAML FOUNDRY_PROFILE BROADCAST_SENDER DEPLOYER_PRIVATE_KEY; do
+    prepare_task_profile
+    KEY="$reserved" yq -i '.envs[strenv(KEY)] = "5000"' "$task_profile"
+    expect_fail task_env task VerifyAggregator
+    assert_no_tool_calls "reserved env key $reserved"
+  done
+
+  # NETWORK and PROFILE select a file, so traversal, aliases and unknown names fail first.
+  prepare_task_profile
+  local selector
+  for selector in NETWORK=../deploy-config/mantle-sepolia NETWORK=/tmp NETWORK=missing-network NETWORK= \
+    "PROFILE=../mantle-sepolia/$task_profile_name" "PROFILE=$task_profile_name.yaml" PROFILE=missing; do
+    expect_fail task_env "$selector" task VerifyAggregator
+    assert_no_tool_calls "$selector"
+  done
+
+  # The runner's internal arguments fail closed too, although only the Taskfile supplies them.
+  expect_fail run_runner sideways deployer script/DeployAggregator.s.sol:DeployAggregator
+  assert_no_tool_calls "unknown runner mode"
+  expect_fail run_runner read-only deployer script/VerifyAggregator.s.sol:VerifyAggregator
+  assert_no_tool_calls "read-only runner given a wallet role"
+  expect_fail run_runner mutating NONE script/DeployAggregator.s.sol:DeployAggregator
+  assert_no_tool_calls "mutating runner without a wallet role"
+  expect_fail run_runner mutating deployer script/Unlisted.s.sol:Unlisted
+  assert_no_tool_calls "unlisted script target"
+}
+
+test_runtime_rpc_injection() {
+  prepare_task_profile
+  yq -i 'del(.network.rpcUrl)' "$task_profile"
+  expect_fail task_env task VerifyAggregator
+  assert_no_tool_calls "missing rpcUrl"
+  task_env DEPLOY_RPC_URL=http://injected.invalid task VerifyAggregator >/dev/null
+  assert_eq "$(cat "$FAKE_CAST_LOG")" 'chain-id --rpc-url http://injected.invalid'
+  assert_log_line 'ARG=http://injected.invalid'
+  task_env DEPLOY_RPC_URL=http://injected.invalid task DeployAggregator -- --broadcast >/dev/null
+  assert_log_line 'ARG=http://injected.invalid'
+
+  # A committed profile value still wins over the injected endpoint.
+  prepare_task_profile
+  task_env DEPLOY_RPC_URL=http://injected.invalid task VerifyAggregator >/dev/null
+  assert_eq "$(cat "$FAKE_CAST_LOG")" 'chain-id --rpc-url http://task.invalid'
+  ! grep -Fq injected "$FAKE_FORGE_LOG" || fail "the injected endpoint overrode the profile rpcUrl"
+}
+
+# The .env guard runs inside the runner, before the first RPC request. A temporary project root with
+# a copied profile proves it without touching this checkout's own .env.
+test_runner_refuses_dotenv_overrides() (
+  local root="$temp_dir/dotenv-runner"
+  prepare_task_profile
+  mkdir -p "$root/deploy-config/mantle-sepolia"
+  cp "$task_profile" "$root/deploy-config/mantle-sepolia/default.yaml"
+  export PATH="$FAKE_BIN:$PATH" AWS_PROFILE=task-test REAL_CAST_BIN FAKE_FORGE_LOG FAKE_CAST_LOG
+  printf '%s\n' 'ETHERSCAN_API_KEY=kept' >"$root/.env"
+  : >"$FAKE_FORGE_LOG"
+  : >"$FAKE_CAST_LOG"
+  run_deploy_script "$root" mantle-sepolia default read-only NONE script/VerifyAggregator.s.sol:VerifyAggregator \
+    >/dev/null || fail "a harmless .env stopped the runner"
+  assert_eq "$(forge_calls)" 1
+  printf '%s\n' 'foundry_optimizer_runs=1' >>"$root/.env"
+  : >"$FAKE_FORGE_LOG"
+  : >"$FAKE_CAST_LOG"
+  expect_fail run_deploy_script "$root" mantle-sepolia default mutating deployer \
+    script/DeployAggregator.s.sol:DeployAggregator --broadcast
+  assert_no_tool_calls "a .env that restores a scrubbed Foundry setting"
+)
+
+test_parent_tool_environment_is_cleared() {
+  prepare_task_profile
+  local task_name name
+  for task_name in DeployAggregator VerifyAggregator; do
+    task_env FOUNDRY_PROFILE=malicious FOUNDRY_OPTIMIZER=false FOUNDRY_OPTIMIZER_RUNS=1 FOUNDRY_EVM_VERSION=paris \
+      FOUNDRY_ETH_RPC_URL=http://stale.invalid DAPP_BUILD_OPTIMIZE=0 ETH_RPC_URL=http://stale.invalid \
+      ETH_FROM=0x1000000000000000000000000000000000000001 ETH_KEYSTORE=/tmp/stale-keystore ETH_PASSWORD=stale \
+      DEPLOYER_PRIVATE_KEY=0x01 FUTURE_ROLE_PRIVATE_KEY=0x02 foundry_optimizer_runs=1 \
+      task "$task_name" -- -vvvv >/dev/null
+    assert_eq "$(forge_calls)" 1
+    assert_log_line 'ENV_FOUNDRY_PROFILE=production'
+    for name in FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE \
+      ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY foundry_optimizer_runs; do
+      assert_log_line "ENV_$name="
+    done
+  done
+}
+
+test_read_only_tasks_clear_inherited_wallet_environment() {
+  prepare_task_profile
+  task_env AWS_KMS_KEY_ID=stale AWS_KMS_KEY_IDS=stale-many BROADCAST_MODE=EXTERNAL \
+    BROADCAST_SENDER=0x1000000000000000000000000000000000000001 task VerifyAggregator -- -vvvv >/dev/null
+  assert_log_line 'ENV_BROADCAST_MODE='
+  assert_log_line 'ENV_BROADCAST_SENDER='
+  assert_log_line 'ENV_AWS_KMS_KEY_ID='
+  assert_log_line 'ENV_AWS_KMS_KEY_IDS='
+
+  # A mutating task replaces an inherited selection with the profile's own; it never inherits it.
+  task_env BROADCAST_MODE=LEGACY_PRIVATE_KEY BROADCAST_SENDER=0x1000000000000000000000000000000000000001 \
+    task DeployAggregator -- --broadcast >/dev/null
+  assert_log_line 'ENV_BROADCAST_MODE=EXTERNAL'
+  assert_log_line "ENV_BROADCAST_SENDER=$DEV_SENDER"
+}
+
+# Operator-facing output names the network, role, sender and script, and nothing that can sign or
+# authenticate: no private key, no mnemonic and no RPC endpoint, on success or on failure.
+test_task_output_carries_no_secrets() {
+  local output leaked
+  prepare_task_profile
+  output="$(task_env task DeployAggregator -- --broadcast 2>&1)"
+  [[ "$output" == *"deployment task: network=mantle-sepolia role=deployer sender=$DEV_SENDER"* ]] \
+    || fail "the deployment banner is missing: $output"
+  output+="$(task_env task VerifyAggregator 2>&1)"
+  use_deployer_variant mnemonicRole
+  output+="$(task_env task DeployAggregator -- --broadcast 2>&1)"
+  yq -i '.wallets.deployer.sender = "0x1000000000000000000000000000000000000009"' "$task_profile"
+  output+="$(task_env task DeployAggregator -- --broadcast 2>&1 || true)"
+
+  prepare_task_profile
+  yq -i 'del(.network.rpcUrl)' "$task_profile"
+  output+="$(task_env DEPLOY_RPC_URL=https://rpc.invalid/secret-jwt-path FAKE_CAST_FAIL=1 \
+    task DeployAggregator -- --broadcast 2>&1 || true)"
+  [[ -s "$FAKE_CAST_LOG" ]] || fail "the failing RPC case never reached the chain check"
+  output+="$(task_env DEPLOY_RPC_URL=https://rpc.invalid/secret-jwt-path FAKE_CHAIN_ID=1 \
+    task VerifyAggregator 2>&1 || true)"
+  for leaked in "$DEV_KEY" "${DEV_KEY#0x}" "$DEV_MNEMONIC" secret-jwt-path; do
+    [[ "$output" != *"$leaked"* ]] || fail "Task output leaked a secret"
+  done
+}
+
+test_mainnet_profile_is_fail_closed() {
+  # The committed skeleton stops both tasks on REPLACE_ME before any RPC request or Forge call.
+  expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task DeployAggregator -- --broadcast
+  assert_no_tool_calls "mainnet DeployAggregator"
+  if [[ "$(yq -r '.envs.MANTLE_AGGREGATOR' "$MAINNET_PROFILE")" == REPLACE_ME ]]; then
+    expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task VerifyAggregator
+    assert_no_tool_calls "mainnet VerifyAggregator"
+  fi
+}
+
+test_wallet_role_table
+test_wallet_arrays
+test_wallet_validation_failures
+test_read_only_wallet_environment_is_cleared
+test_cli_allowlist
+test_env_export
+test_profile_script_environment_is_scrubbed
+test_dotenv_overrides_are_refused
+test_profile_resolution
+test_network_section
+test_redaction
+test_real_foundry_parsers
+test_committed_profiles
+test_every_profile_env_key_is_scrubbed
+write_fake_task_tools
+test_taskfile_public_surface_and_mappings
+test_task_wallet_types
+test_read_only_tasks_reject_mutating_cli_flags
+test_taskfile_fail_closed_boundaries
+test_runtime_rpc_injection
+test_runner_refuses_dotenv_overrides
+test_parent_tool_environment_is_cleared
+test_read_only_tasks_clear_inherited_wallet_environment
+test_task_output_carries_no_secrets
+test_mainnet_profile_is_fail_closed
+
+printf 'deployment-config: PASS\n'

@@ -1,0 +1,17 @@
+# Executable development example. Replace the development wallet before a real deployment,
+# and fill MANTLE_AGGREGATOR from the DeployAggregator output before VerifyAggregator.
+network:
+  name: mantle-sepolia
+  chainId: 5003
+  rpcUrl: https://rpc.sepolia.mantle.xyz
+
+wallets:
+  # Public Anvil development account 0: anyone can sign with this key, so it must never hold value.
+  deployer:
+    type: PRIVATE_KEY
+    privateKey: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+    sender: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+
+envs:
+  # Filled from the DeployAggregator output, then confirmed with VerifyAggregator.
+  MANTLE_AGGREGATOR: REPLACE_ME

@@ -1,0 +1,11 @@
+# Production skeleton. Every REPLACE_ME value intentionally fails validation
+# until an operator supplies reviewed production identities.
+network:
+  name: mantle-mainnet
+  chainId: 5000
+  rpcUrl: https://rpc.mantle.xyz
+wallets:
+  deployer: {type: PRIVATE_KEY, privateKey: REPLACE_ME, sender: REPLACE_ME}
+envs:
+  # Filled from the DeployAggregator output, then confirmed with VerifyAggregator.
+  MANTLE_AGGREGATOR: REPLACE_ME
