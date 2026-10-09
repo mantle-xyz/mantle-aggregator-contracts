@@ -1,35 +1,172 @@
-# mantle-aggregator-contracts
+# Mantle Aggregator V2
 
-Mantle Aggregator V2 contracts. Active development branch: `v2-develop`.
+`v2-develop` is the development branch for Mantle Aggregator V2. Its project skeleton follows
+[mantle-propamm-contracts `feature/v4-step-curve`](https://github.com/mantle-xyz/mantle-propamm-contracts/tree/feature/v4-step-curve):
+the same compiler settings, dependency pins, Taskfile multi-wallet deployment runner, and release
+gates. The V1 implementation lives on `develop`; this branch does not inherit its code.
+
+The M5 router execution and settlement engine lives in `src/m5/`. Its scope, integration ABI, and
+design baseline are in the [M5 implementation guide](src/m5/README.md). AdapterRegistry, Quoter,
+and Executor production implementations are outside the M5 scope; M5 provides their integration
+interfaces and test doubles only. `src/MantleAggregator.sol` is an empty placeholder, independent
+of the M5 router proxy.
 
 ## Toolchain
 
-- Solidity `0.8.28`, Prague EVM, optimized IR pipeline
-- OpenZeppelin Contracts / Contracts Upgradeable `v5.6.1`
-- Foundry; dependencies are pinned in `foundry.lock`
+| Setting | Value |
+|---|---|
+| Compiler | Solidity `0.8.28`, Prague EVM, optimizer 200 runs, `via_ir = true` (the M5 execution and settlement stack needs the IR pipeline) |
+| Metadata | `bytecode_hash = "none"` and `cbor_metadata = false`: runtime code carries no metadata, so a source always compiles to the same bytes |
+| Builds | `offline = true`: Forge never downloads a compiler, so solc 0.8.28 must already be installed |
+| Release artifacts | The `production` profile writes `out-production/` with its own `cache-production/`; deployment scripts and release gates read only these |
+| Dependencies | forge-std `v1.9.7`, OpenZeppelin Contracts and Contracts Upgradeable `v5.6.1`, at the same commits as PropAMM V4 and pinned in `foundry.lock` |
+
+Local tools: Foundry (verified with 1.4.1), [go-task](https://taskfile.dev/), mikefarah `yq` v4,
+`jq` 1.6 or later, and Git 2.23 or later. All scripts run on the macOS system bash 3.2.
 
 ## Layout
 
-- [`src/m5`](src/m5/README.md): Router, Engine, route validation, payment context and settlement.
-- `src/MantleAggregator.sol`: existing V2 placeholder, independent of the M5 Router proxy.
-- `test/m5`: M5 unit, fuzz, invariant and deployment tests.
-- `test/unit`: existing V2 skeleton tests.
-- `script/m5/DeployM5.s.sol`: M5 deployment and initial timelock configuration payloads.
+| Path | Contents |
+|---|---|
+| `src/m5/` | M5 router: `AggregatorRouter` (UUPS proxy), `RouterEngine`, route validation, payment context, and settlement, with `interfaces/` and `libraries/` |
+| `src/MantleAggregator.sol` | Empty V2 placeholder, independent of the M5 router proxy |
+| `script/` | Forge deployment and verification scripts; `script/m5/DeployM5.s.sol` deploys M5 and prepares the initial timelock configuration payloads, and `script/libraries/ScriptBroadcast.sol` resolves the Taskfile signer |
+| `test/` | `m5/` holds the M5 unit, fuzz, invariant, and deployment tests; `unit/` and `integration/` cover the placeholder and the deployment scripts; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
+| `tools/` | Release gates; `tools/deploy/` is the runtime behind `Taskfile.yaml` |
+| `deploy-config/<NETWORK>/<PROFILE>.yaml` | Network, wallets, and script inputs for one deployment profile |
+| `deployments/` | Deployment records; JSON and log files are ignored by Git |
+| `docs/superpowers/specs/`, `docs/superpowers/plans/` | Designs and implementation plans produced under `AGENTS.md`, created when needed |
 
-AdapterRegistry, Quoter and Executor production implementations are outside the
-M5 scope; the new code provides integration interfaces and test doubles only.
-See the [M5 implementation guide](src/m5/README.md) for ABI boundaries and the
-design baseline.
+## Build and verify
 
-## Verification
-
-```sh
-git submodule update --init --recursive
+```bash
+git submodule update --init
 forge fmt --check
 forge build --offline
-forge test --offline
+forge test --offline --threads 1
 forge build --offline --sizes --skip test --skip script
+./tools/build-release-artifacts.sh
+./tools/check-contract-sizes.sh
+./tools/check-dependency-locks.sh
+./tools/check-storage-layout.sh
+bash test/tools/release-artifacts.sh
+bash test/tools/contract-sizes.sh
+bash test/tools/dependency-locks.sh
+bash test/tools/storage-layout.sh
+bash test/tools/deployment-config.sh
+bash test/tools/script-broadcast.sh
 ```
 
-`foundry.toml` keeps network access disabled during builds; Solidity 0.8.28 must
-already be installed. The production profile uses separate output/cache paths.
+`--threads 1` is required. The deployment-script tests call `vm.setEnv`, which changes
+process-wide environment variables, so test functions running in parallel would overwrite each
+other's values. The external-wallet tests skip in the default run; `test/tools/script-broadcast.sh`
+runs them in dedicated processes. `forge build --sizes` prints the size of every production
+contract, including the M5 contracts that the size gate does not list yet.
+
+What each gate protects:
+
+- `build-release-artifacts.sh` force-rebuilds `out-production/` and requires each production
+  artifact to exist under its plain name, with no profile-suffixed sibling, and to record the
+  reviewed pipeline: solc 0.8.28, optimizer 200, Prague, via-IR, and no metadata hash or CBOR.
+  Drift caused by `FOUNDRY_*` environment overrides fails too.
+- `check-contract-sizes.sh` checks exact production source/contract pairs and fails when runtime
+  code reaches the EIP-170 limit (24,576 bytes) or initcode reaches the EIP-3860 limit
+  (49,152 bytes). Test, script, and mock artifacts are excluded.
+- `check-dependency-locks.sh` requires `.gitmodules`, gitlinks, submodule HEADs, tags, and
+  `foundry.lock` to agree, and the dependency worktrees to be clean. The dependency set is fixed to
+  the three pinned libraries, so an unpinned addition fails. Each import prefix must resolve to its
+  pinned library; `@openzeppelin/contracts/` may not point at the copy nested inside the
+  upgradeable library.
+- `check-storage-layout.sh` compares the compiled storage layout of `MantleAggregator` with
+  `test/fixtures/storage-layout/MantleAggregator.json`, whose hash is pinned in the script. The
+  layout is empty today, so the first state variable fails the gate until the fixture and its hash
+  are updated together in review.
+- `test/tools/*.sh` are regression tests for the gates and the deployment runner. They run offline,
+  using fake Forge and Cast binaries, prepared artifacts, or local `--shared` clones where needed,
+  and show that each check fails closed on bad input.
+
+When a production contract is added, list it in `check-contract-sizes.sh`,
+`build-release-artifacts.sh`, and `check-storage-layout.sh`. The gate tables list only
+`MantleAggregator` today; the M5 contracts still need entries. The nested submodules under
+`lib/openzeppelin-contracts-upgradeable/lib` are not compiled, so `--recursive` is not needed.
+
+## Deploy
+
+`Taskfile.yaml` is the entry point. Each task reads `deploy-config/<NETWORK>/<PROFILE>.yaml`;
+`PROFILE` defaults to `default`.
+
+```bash
+task --list
+NETWORK=mantle-sepolia task DeployAggregator -- --broadcast
+NETWORK=mantle-sepolia task VerifyAggregator
+```
+
+| Task | Signer | What it does |
+|---|---|---|
+| `DeployAggregator` | `deployer` | Deploys `MantleAggregator`, checks its CREATE address and runtime code, and prints the address |
+| `VerifyAggregator` | none (read-only) | Requires the code at `envs.MANTLE_AGGREGATOR` to equal the compiled runtime exactly |
+
+After a deployment, record the printed address as `envs.MANTLE_AGGREGATOR` in the profile and run
+`VerifyAggregator`. M5 deploys through `script/m5/DeployM5.s.sol`, which has no Taskfile task yet.
+
+### Profiles
+
+| Network | Chain ID | Profile |
+|---|---:|---|
+| `mantle-mainnet` | 5000 | The deployer key, its sender, and the aggregator address are `REPLACE_ME`; each task fails before contacting any network until they are filled |
+| `mantle-sepolia` | 5003 | Runnable development template that signs with public Anvil account 0; replace the wallet before a real deployment |
+
+A wallet declares the expected `sender` and one of four types:
+
+| Type | Fields | Check |
+|---|---|---|
+| `PRIVATE_KEY` | `privateKey` | The address is derived locally and must equal `sender` |
+| `MNEMONIC` | `mnemonic` plus `mnemonicIndex` or `derivationPath` | The same local derivation |
+| `LEDGER` | `mnemonicIndex` or `derivationPath` | The account is pinned explicitly |
+| `AWS_KMS` | `awsKmsKeyId` | Only the key ID is exported; AWS credentials come from the environment (`AWS_PROFILE`, `AWS_REGION`, or `AWS_DEFAULT_REGION`) |
+
+Keep profiles that hold personal signing material in `deploy-config/<NETWORK>/local-<name>.yaml`,
+which Git ignores, and select them with `PROFILE=local-<name>`. A profile may omit
+`network.rpcUrl` and take the endpoint from `DEPLOY_RPC_URL` at run time, so a token-bearing URL is
+never committed; an `rpcUrl` in the profile still wins.
+
+### Runner safeguards
+
+- Before every run, the runner unsets `FOUNDRY_*`, `DAPP_*`, and `ETH_*` variables in any letter
+  case, AWS KMS selections, and the script inputs of any previous run. It refuses to start when the
+  project `.env` would hand any of them back to Forge.
+- After `--`, only `--broadcast`, `--verify`, `--slow`, `--non-interactive`, and the verbosity
+  flags are accepted, so wallet and RPC settings cannot be overridden on the command line.
+  Read-only tasks also reject `--broadcast` and `--verify`.
+- Profile `envs` may not set signing material, Foundry or shell control variables, or runner-owned
+  `DEPLOY_*` names, and a required value of `REPLACE_ME` counts as missing.
+- The profile and wallet are validated first. Only then does `cast chain-id` confirm that the RPC
+  endpoint serves the profile's chain, so a placeholder profile never reaches the network.
+- Scripts always compile with the `production` profile.
+
+To add a deployment script, add its task to `Taskfile.yaml` and register its required `envs` in
+`require_task_profile_envs` in `tools/deploy/config.sh`; the runner rejects unregistered scripts.
+Add any new env key to `_profile_script_name` so it is scrubbed between runs. A new signer role
+goes into `DEPLOY_WALLET_ROLES` in `tools/deploy/wallet.sh` and needs a matching wallet in every
+profile. `test/tools/deployment-config.sh` checks that these stay in step.
+
+## Development workflow
+
+`AGENTS.md` is the authoritative workflow for this repository, and `CLAUDE.md` only points to it.
+Smart-contract changes follow its Level 3 workflow, and all repository content is written in
+English.
+
+## Not ported from the PropAMM skeleton
+
+- PropAMM protocol contracts (priority update registry, pricing target, factory, pool, and venue)
+  and their tests, fixtures, and gas baselines.
+- The provisional-to-finalized deployment manifest and receipt evidence chain, the Safe and
+  Timelock governance bundles, and the activation, upgrade, and governance tasks.
+- `check-interface-abi.sh`, which pins published interface ABIs, selectors, and event topics. M5
+  now publishes interfaces in `src/m5/interfaces/` and `AggregatorRouter` is a UUPS proxy, so this
+  gate is due for M5.
+- The ERC-7201 namespace check in `check-storage-layout.sh`. The M5 router uses namespaced storage
+  (`erc7201:mantle.aggregator.m5.*`), so port it together with M5 storage-layout fixtures.
+- `monitor/` (the Go monitor and rebalancer), the vendored DODO code, and its Apache-2.0 license
+  files.
+- The qa6 and qa7 network profiles.
