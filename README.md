@@ -37,7 +37,7 @@ run on the macOS system bash 3.2.
 | `tools/` | Release gates; `tools/deploy/` is the runtime behind `Taskfile.yaml` |
 | `deploy-config/<NETWORK>/<PROFILE>.yaml` | Network, wallets, and script inputs for one deployment profile |
 | `deployments/` | Deployment records; JSON and log files are ignored by Git |
-| `docs/superpowers/specs/`, `docs/superpowers/plans/` | Designs and implementation plans produced under `AGENTS.md`, created when needed |
+| `docs/` | Local design notes and implementation plans produced under `AGENTS.md`; ignored by Git and never committed |
 
 ## Build and verify
 

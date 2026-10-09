@@ -10,3 +10,5 @@ deployments/**/*.log
 !deployments/.gitkeep
 # Operator-local deployment profiles carry per-operator signer material and endpoints.
 deploy-config/*/local-*.yaml
+# Local design notes and implementation plans stay out of the repository.
+docs/
