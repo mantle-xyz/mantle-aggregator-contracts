@@ -110,16 +110,16 @@ check_layout \
   "test/fixtures/storage-layout/MantleAggregator.json" \
   "0xfcaa42836f65e969aba35b36bf2a04d722933a6f06788bd7f694dc2cdf3175ac"
 
-# M5 production state and compiler-materialized ERC-7201 structs.
-check_layout "AggregatorRouter" "test/fixtures/storage-layout/AggregatorRouter.json" "0x784dddfcc5dc24ad8c21b396c9b5a5253c01aab2d99136e8ef559eaf98a38e43"
-check_layout "RouterEngine" "test/fixtures/storage-layout/RouterEngine.json" "0xd4bb51ffd3ae5e727f253e24fa9011ff23db680a930ed2c80608b0e4b491948d"
+# Router production state and compiler-materialized ERC-7201 structs.
+check_layout "AggregatorRouter" "test/fixtures/storage-layout/AggregatorRouter.json" "0x82cacf16d453ec166b29f142af5258518c8a6a6106770210c1c73893ff751830"
+check_layout "RouterEngine" "test/fixtures/storage-layout/RouterEngine.json" "0x47fb4399b86e7a8d3234922a70e259d138df30a5b7b1e1bca9431ad53c4798c9"
 # Explicitly build test-only probes: forge inspect --no-cache resolves production sources only.
 # Use isolated artifacts so the gate and its shell regression never replace release bytecode.
 probe_artifacts="$(mktemp -d)"
 trap 'rm -rf "$probe_artifacts"' EXIT
-FOUNDRY_PROFILE=production forge build test/fixtures/m5-storage/LayoutProbes.sol \
+FOUNDRY_PROFILE=production forge build test/fixtures/router-storage/LayoutProbes.sol \
   --extra-output storageLayout --offline --no-cache --out "$probe_artifacts" >/dev/null
-check_layout "RouterLayoutProbe" "test/fixtures/storage-layout/RouterLayoutProbe.json" "0x148965c1e9acb858f1acfd528458568fff009bb124fef3eb854fb88995fc5222" \
+check_layout "RouterLayoutProbe" "test/fixtures/storage-layout/RouterLayoutProbe.json" "0x2f1f18a9d1de94577e7d55487ab0ac9b85c6b088290ff82e3db9cdc75670785e" \
   "$probe_artifacts/LayoutProbes.sol/RouterLayoutProbe.json"
-check_layout "EngineLayoutProbe" "test/fixtures/storage-layout/EngineLayoutProbe.json" "0x220bb03a3291925e4e4bddbac5ac4ec50028674661b48b56461897e5fa281452" \
+check_layout "EngineLayoutProbe" "test/fixtures/storage-layout/EngineLayoutProbe.json" "0x1eb10c2341aecc1967e38615d0bf36b89c1f20b95e07caa8602d6f98fcf50129" \
   "$probe_artifacts/LayoutProbes.sol/EngineLayoutProbe.json"

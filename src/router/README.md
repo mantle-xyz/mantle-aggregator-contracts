@@ -1,11 +1,11 @@
-# M5: phase-one swap execution and settlement
+# Router: phase-one swap execution and settlement
 
-M5 is the on-chain execution boundary for the aggregator. Phase one implements exact-input
+The router subsystem is the on-chain execution boundary for the aggregator. Phase one implements exact-input
 `swap` only. `AggregatorRouter` and `RouterEngine` are independently upgradeable UUPS
 implementations behind ERC1967 proxies. The Router retains protocol-fee policy management,
 fee accounting, and final net-output protection. Production SPOT policies must have zero fees.
 
-This is development work, not a production-readiness or audit claim. Real M4 implementations,
+This is development work, not a production-readiness or audit claim. Production protocol adapters,
 Mantle integration, and shared ABI agreement remain release dependencies.
 
 ## Scope and design baseline
@@ -14,9 +14,9 @@ The baseline is the server `refactor` design at
 `e35e181bc4a2aa706eb8a543966a6c394f983f52`:
 
 - [Architecture](https://github.com/mantle-xyz/mantle-aggregator-server/blob/e35e181bc4a2aa706eb8a543966a6c394f983f52/docs/architecture.md)
-- [M3 program encoding](https://github.com/mantle-xyz/mantle-aggregator-server/blob/e35e181bc4a2aa706eb8a543966a6c394f983f52/docs/modules/plan-and-compilation.md)
-- [M4 protocol integration](https://github.com/mantle-xyz/mantle-aggregator-server/blob/e35e181bc4a2aa706eb8a543966a6c394f983f52/docs/modules/protocol-integration.md)
-- [M5 execution and settlement](https://github.com/mantle-xyz/mantle-aggregator-server/blob/e35e181bc4a2aa706eb8a543966a6c394f983f52/docs/modules/router-and-settlement.md)
+- [Route compilation and encoding](https://github.com/mantle-xyz/mantle-aggregator-server/blob/e35e181bc4a2aa706eb8a543966a6c394f983f52/docs/modules/plan-and-compilation.md)
+- [Protocol integration](https://github.com/mantle-xyz/mantle-aggregator-server/blob/e35e181bc4a2aa706eb8a543966a6c394f983f52/docs/modules/protocol-integration.md)
+- [Router execution and settlement](https://github.com/mantle-xyz/mantle-aggregator-server/blob/e35e181bc4a2aa706eb8a543966a6c394f983f52/docs/modules/router-and-settlement.md)
 
 Agreed changes from that baseline:
 
@@ -27,10 +27,11 @@ Agreed changes from that baseline:
 3. Every prepared swap binds an execution version. Upgrading either proxy invalidates old prepares.
 
 AdapterRegistry, protocol Quoters, protocol Executors, payload encoders, solver, compiler,
-OrderManager, and off-chain services are outside this implementation's scope. M4 interfaces and
-mock protocols allow M5 behavior to be exercised; they are not production protocol adapters.
-The published M3 format and M4 payload/payment rules remain the integration contract. Solidity
-selectors and the shared StepContext transient ABI must match the M4 implementation before release.
+OrderManager, and off-chain services are outside this implementation's scope. Protocol interfaces and
+mock protocols allow Router behavior to be exercised; they are not production protocol adapters.
+The published route format and protocol payload/payment rules remain the integration contract.
+Solidity selectors and the shared StepContext transient ABI must match protocol implementations
+before release.
 
 ## Responsibilities and money flow
 
@@ -40,7 +41,7 @@ selectors and the shared StepContext transient ABI must match the M4 implementat
 | RouterEngine | Independent decoder/whole-program validator, call-local slots, JIT, quote sandbox, trusted Executor dispatch, bounded callbacks/payments, actual token accounting |
 | RouterFees | Immutable policy terms and hash, current SPOT binding, governed enable/disable, fee-rate admission rule |
 | RouterGovernance | 48-hour timelock authority, guardian pause, operator resume, execution guard |
-| M4 | Registry and protocol-specific quoting, canonical venue validation, execution and callback interpretation |
+| Protocol integration | Registry and protocol-specific quoting, canonical venue validation, execution and callback interpretation |
 
 ERC20 input moves directly from `msg.sender` to the Engine proxy through Router `transferFrom`.
 Native input is wrapped by Router and transferred to Engine. Each hop outputs to Engine; terminal
@@ -64,7 +65,7 @@ Native input requires exactly `msg.value == amountIn`; ERC20 input requires zero
 Native input/output normalize to the configured wrapped token internally. Same normalized asset,
 zero amounts, invalid recipients, expired requests and inexact input transfers are rejected.
 
-M7 must read both policy and execution version from a coherent chain context, bind them into the
+The prepare service must read both policy and execution version from a coherent chain context, bind them into the
 calldata, and simulate the actual Router proxy call with the real sender/value. A simulation
 success is not an execution guarantee. Ordinary user transaction signing covers the entire calldata,
 including the compiled route, recipient and protections.
@@ -99,7 +100,7 @@ Enabling nonzero fees in production requires a separately reviewed governed upgr
 
 ## Route program and execution invariants
 
-M3 `formatVersion = 1` remains unchanged. Big-endian header:
+Route compiler `formatVersion = 1` remains unchanged. Big-endian header:
 `version:u8 | tokenCount:u8 | slotCount:u8 | instructionCount:u16`, followed by packed token
 addresses, slot-token indices and instructions. Opcodes are SWAP and JIT_SWAP; inputs are SINGLE
 or MERGE_INTO; amounts are ALL, frozen-parent BPS or REMAINDER. Decoder must consume all bytes.
@@ -120,7 +121,7 @@ reverting-sandbox quote modes bound gas and return data. Gas budgets include the
 ## Dual-proxy upgrades and version binding
 
 Both implementation constructors disable initializers. Each proxy is initialized in its deployment
-transaction. Engine configuration uses `mantle.aggregator.m5.engine` ERC-7201 storage; swap balances
+transaction. Engine configuration uses `mantle.aggregator.engine` ERC-7201 storage; swap balances
 remain in memory, and step/callback state remains transient. There are no public Engine config setters.
 
 Only the configured timelock, with a minimum delay of 48 hours, can upgrade. Router must be paused.
@@ -144,19 +145,23 @@ Version counters are compatibility mechanisms, not protection against malicious 
 
 This is a new phase-one deployment baseline, not an in-place migration from the earlier
 swap-plus-order prototype. That prototype's ABI and storage assumptions are not preserved by this
-scope change. Future releases must preserve this baseline or explicitly define a migration.
+scope change. The functional naming cleanup also establishes new `mantle.aggregator.*` namespaces
+and matching transient-context/version domains before the first deployment. Earlier development
+snapshots require fresh deployment; they must not be upgraded in place to this baseline. Executors
+must compile against the shared StepContext in this baseline. Future releases must preserve these
+identifiers or explicitly define a migration.
 
 ## Trusted Executor boundary
 
-Only admitted immutable M4 implementations may execute in Engine's context. Executors are highly
+Only admitted immutable Executors may execute in Engine's context. Executors are highly
 trusted: delegatecall permits access to Engine proxy storage, including the ERC1967 implementation
 slot. Namespace separation and payment-budget helpers are not a sandbox for malicious code.
-M4 must not write persistent Engine configuration or upgrade state. A before/after digest detects
+Executors must not write persistent Engine configuration or upgrade state. A before/after digest detects
 lasting writes to implementation/configuration during dispatch, but does not isolate malicious code
 that changes and restores state or otherwise abuses delegatecall. Upgrading Engine does not make
-M4 Executor/Quoter contracts upgradeable; replacement uses a new Registry entry.
+protocol Executor/Quoter contracts upgradeable; replacement uses a new Registry entry.
 
-Callback dispatch verifies active execution and the bound venue; M4 validates the protocol selector,
+Callback dispatch verifies active execution and the bound venue; the Executor validates the protocol selector,
 canonical venue and debt direction. Payment uses the current input token and budget, deductions
 precede external calls, and temporary allowances are cleared. User allowances remain on Router,
 which never delegates to protocol code and independently protects minimum net output.
@@ -174,9 +179,11 @@ order identity must not be tied to a transient prepare version; that policy belo
 
 ## Deployment and verification
 
-`task DeployM5 NETWORK=<network> PROFILE=<profile>` uses the existing multi-wallet deployer runner.
+`task DeployRouter NETWORK=<network> PROFILE=<profile>` uses the existing multi-wallet deployer runner.
 The profile must supply GOVERNANCE_MULTISIG, OPERATOR_MULTISIG, GUARDIAN, ADAPTER_REGISTRY,
-WRAPPED_NATIVE and FEE_RECIPIENT; M5 resource limits are optional. No production addresses are guessed.
+WRAPPED_NATIVE and FEE_RECIPIENT. Optional resource inputs are `ROUTER_MAX_INSTRUCTIONS`,
+`ROUTER_MAX_JIT_CANDIDATES`, `ROUTER_MAX_MERGE_INPUTS`, `ROUTER_MAX_ROUTE_BYTES`,
+`ROUTER_MAX_QUOTE_GAS` and `ROUTER_QUOTE_GAS_RESERVE`. No production addresses are guessed.
 Direct Forge use follows ScriptBroadcast's EXTERNAL or LEGACY_PRIVATE_KEY mode.
 
 The script deploys a 48-hour TimelockController, both implementations and atomically initialized
@@ -191,7 +198,7 @@ configuration/allowances, stale prepares, failed upgrades and a new isolated sto
 The storage gate checks ordinary layouts and compiler-materialized namespaced structs; namespace
 tests separately verify actual proxy writes at ERC-7201 locations.
 
-Mocks exercise push, pull, callbacks and reverting quotes but do not certify production M4 payloads
+Mocks exercise push, pull, callbacks and reverting quotes but do not certify production protocol payloads
 or DEX mathematics. The invariant handler covers repeated two-branch execution, not arbitrary
-stateful graphs. Real protocol integration, Mantle gas/resource limits, frozen shared M4 ABI, and
+stateful graphs. Real protocol integration, Mantle gas/resource limits, frozen shared adapter ABI, and
 independent security review remain required before a production release.

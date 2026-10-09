@@ -67,7 +67,7 @@ check_release_artifact() {
 # production contract to both.
 check_release_artifact src/MantleAggregator.sol MantleAggregator
 
-check_release_artifact src/m5/AggregatorRouter.sol AggregatorRouter
-check_release_artifact src/m5/RouterEngine.sol RouterEngine
+check_release_artifact src/router/AggregatorRouter.sol AggregatorRouter
+check_release_artifact src/router/RouterEngine.sol RouterEngine
 
 echo "Release compiler artifact pipelines verified"

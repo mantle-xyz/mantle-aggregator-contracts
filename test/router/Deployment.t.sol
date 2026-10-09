@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 import {Test} from "forge-std/Test.sol";
-import {DeployM5} from "../../script/m5/DeployM5.s.sol";
-import {AggregatorRouter} from "../../src/m5/AggregatorRouter.sol";
-import {RouterEngine} from "../../src/m5/RouterEngine.sol";
+import {DeployRouter} from "../../script/router/DeployRouter.s.sol";
+import {AggregatorRouter} from "../../src/router/AggregatorRouter.sol";
+import {RouterEngine} from "../../src/router/RouterEngine.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
-import {FeeProduct} from "../../src/m5/interfaces/IM5Types.sol";
+import {FeeProduct} from "../../src/router/interfaces/RouterTypes.sol";
 import {RegistryMock, Wrapped, RoleMock} from "./Mocks.sol";
 
-contract M5DeploymentTest is Test {
+contract RouterDeploymentTest is Test {
     function testScriptDeploysPausedWithOnlyMultisigGovernance() public {
         RegistryMock registry = new RegistryMock();
         Wrapped wrapped = new Wrapped();
@@ -21,7 +21,7 @@ contract M5DeploymentTest is Test {
         vm.setEnv("FEE_RECIPIENT", vm.toString(address(0x1002)));
         vm.setEnv("BROADCAST_MODE", "EXTERNAL");
         vm.setEnv("BROADCAST_SENDER", vm.toString(address(0xD3)));
-        DeployM5 deployer = new DeployM5();
+        DeployRouter deployer = new DeployRouter();
         (AggregatorRouter router, RouterEngine engine, TimelockController timelock) = deployer.run();
         vm.setEnv("BROADCAST_MODE", "");
         vm.setEnv("BROADCAST_SENDER", vm.toString(address(0)));
@@ -37,8 +37,9 @@ contract M5DeploymentTest is Test {
         assertFalse(timelock.hasRole(timelock.EXECUTOR_ROLE(), address(0)));
         assertFalse(timelock.hasRole(timelock.DEFAULT_ADMIN_ROLE(), address(this)));
         assertTrue(timelock.hasRole(timelock.DEFAULT_ADMIN_ROLE(), address(timelock)));
-        string memory path =
-            string.concat("deployments/m5-", vm.toString(block.chainid), "-", vm.toString(address(router)), ".json");
+        string memory path = string.concat(
+            "deployments/router-", vm.toString(block.chainid), "-", vm.toString(address(router)), ".json"
+        );
         string memory manifest = vm.readFile(path);
         bytes32 implSlot = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;
         address routerImpl = vm.parseJsonAddress(manifest, ".routerImplementation");

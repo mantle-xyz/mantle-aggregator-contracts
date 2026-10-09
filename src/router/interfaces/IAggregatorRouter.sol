@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
-import {SwapRequest, ExecutionReceipt, FeePolicy, FeeProduct} from "./IM5Types.sol";
+import {SwapRequest, ExecutionReceipt, FeePolicy, FeeProduct} from "./RouterTypes.sol";
 
 /// @notice Phase-one swap and prepare ABI. Strategy entrypoints are outside this release.
 interface IAggregatorRouter {

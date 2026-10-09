@@ -4,15 +4,15 @@ import {ScriptBroadcast} from "../libraries/ScriptBroadcast.sol";
 import {Script, console2} from "forge-std/Script.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
-import {AggregatorRouter} from "../../src/m5/AggregatorRouter.sol";
-import {RouterFees} from "../../src/m5/RouterFees.sol";
-import {RouterEngine} from "../../src/m5/RouterEngine.sol";
-import {IAdapterRegistry} from "../../src/m5/interfaces/IAdapterRegistry.sol";
-import {FeePolicy, FeeProduct} from "../../src/m5/interfaces/IM5Types.sol";
+import {AggregatorRouter} from "../../src/router/AggregatorRouter.sol";
+import {RouterFees} from "../../src/router/RouterFees.sol";
+import {RouterEngine} from "../../src/router/RouterEngine.sol";
+import {IAdapterRegistry} from "../../src/router/interfaces/IAdapterRegistry.sol";
+import {FeePolicy, FeeProduct} from "../../src/router/interfaces/RouterTypes.sol";
 
-/// @notice Deploys M5 only. Registry and protocol implementations must already exist.
+/// @notice Deploys Router only. Registry and protocol implementations must already exist.
 /// @dev Leaves swap paused. Initial configuration still requires the 48h timelock.
-contract DeployM5 is Script {
+contract DeployRouter is Script {
     function run() external returns (AggregatorRouter router, RouterEngine engine, TimelockController timelock) {
         ScriptBroadcast.Signer memory signer = ScriptBroadcast.resolveUnbound(vm, "DEPLOYER_PRIVATE_KEY");
         address multisig = vm.envAddress("GOVERNANCE_MULTISIG");
@@ -24,12 +24,12 @@ contract DeployM5 is Script {
         require(multisig.code.length > 0 && operator_.code.length > 0, "multisigs must be deployed contracts");
         require(guardian_ != address(0) && treasury != address(0), "missing role/treasury");
         require(treasury != multisig && treasury != operator_ && treasury != guardian_, "separate treasury from roles");
-        uint256 instructionLimit = vm.envOr("M5_MAX_INSTRUCTIONS", uint256(32));
-        uint256 candidateLimit = vm.envOr("M5_MAX_JIT_CANDIDATES", uint256(8));
-        uint256 mergeLimit = vm.envOr("M5_MAX_MERGE_INPUTS", uint256(4));
-        uint256 routeLimit = vm.envOr("M5_MAX_ROUTE_BYTES", uint256(65_536));
-        uint256 quoteGas = vm.envOr("M5_MAX_QUOTE_GAS", uint256(2_000_000));
-        uint256 reserve = vm.envOr("M5_QUOTE_GAS_RESERVE", uint256(50_000));
+        uint256 instructionLimit = vm.envOr("ROUTER_MAX_INSTRUCTIONS", uint256(32));
+        uint256 candidateLimit = vm.envOr("ROUTER_MAX_JIT_CANDIDATES", uint256(8));
+        uint256 mergeLimit = vm.envOr("ROUTER_MAX_MERGE_INPUTS", uint256(4));
+        uint256 routeLimit = vm.envOr("ROUTER_MAX_ROUTE_BYTES", uint256(65_536));
+        uint256 quoteGas = vm.envOr("ROUTER_MAX_QUOTE_GAS", uint256(2_000_000));
+        uint256 reserve = vm.envOr("ROUTER_QUOTE_GAS_RESERVE", uint256(50_000));
         require(
             instructionLimit <= type(uint16).max && candidateLimit <= type(uint8).max && mergeLimit <= type(uint8).max,
             "limit overflow"
@@ -100,12 +100,12 @@ contract DeployM5 is Script {
         payloads[1] = abi.encodeCall(RouterFees.registerFeePolicy, (spot));
         payloads[2] = abi.encodeCall(RouterFees.setCurrentFeePolicy, (FeeProduct.SPOT, spotHash));
         bytes32 salt =
-            keccak256(abi.encode("M5_INITIAL_CONFIGURATION", block.chainid, address(router), address(engine)));
+            keccak256(abi.encode("ROUTER_INITIAL_CONFIGURATION", block.chainid, address(router), address(engine)));
         bytes memory schedule =
             abi.encodeCall(TimelockController.scheduleBatch, (targets, values, payloads, bytes32(0), salt, 48 hours));
         bytes memory execute =
             abi.encodeCall(TimelockController.executeBatch, (targets, values, payloads, bytes32(0), salt));
-        string memory object = "m5";
+        string memory object = "router";
         vm.serializeUint(object, "chainId", block.chainid);
         vm.serializeAddress(object, "router", address(router));
         vm.serializeAddress(object, "routerImplementation", routerImplementation);
@@ -123,7 +123,7 @@ contract DeployM5 is Script {
         string memory json = vm.serializeBytes(object, "executeCalldata", execute);
         vm.writeJson(
             json,
-            string.concat("deployments/m5-", vm.toString(block.chainid), "-", vm.toString(address(router)), ".json")
+            string.concat("deployments/router-", vm.toString(block.chainid), "-", vm.toString(address(router)), ".json")
         );
     }
 }

@@ -1,6 +1,6 @@
 {
   "contract": "RouterLayoutProbe",
-  "source": "test/fixtures/m5-storage/LayoutProbes.sol",
+  "source": "test/fixtures/router-storage/LayoutProbes.sol",
   "storage": [
     {
       "label": "routerLayout",

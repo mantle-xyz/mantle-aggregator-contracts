@@ -4,16 +4,16 @@ import {Test} from "forge-std/Test.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {AggregatorRouter} from "../../src/m5/AggregatorRouter.sol";
-import {RouterEngine} from "../../src/m5/RouterEngine.sol";
-import {RouterFees} from "../../src/m5/RouterFees.sol";
-import {RouterGovernance} from "../../src/m5/RouterGovernance.sol";
-import {IAdapterRegistry} from "../../src/m5/interfaces/IAdapterRegistry.sol";
-import {SwapRequest, ExecutionReceipt, FeePolicy, FeeProduct} from "../../src/m5/interfaces/IM5Types.sol";
+import {AggregatorRouter} from "../../src/router/AggregatorRouter.sol";
+import {RouterEngine} from "../../src/router/RouterEngine.sol";
+import {RouterFees} from "../../src/router/RouterFees.sol";
+import {RouterGovernance} from "../../src/router/RouterGovernance.sol";
+import {IAdapterRegistry} from "../../src/router/interfaces/IAdapterRegistry.sol";
+import {SwapRequest, ExecutionReceipt, FeePolicy, FeeProduct} from "../../src/router/interfaces/RouterTypes.sol";
 import {Token, Wrapped, RegistryMock, ExecutorMock, QuoterMock, VenueMock} from "./Mocks.sol";
 import {RouteBuilder as B} from "./RouteBuilder.sol";
 
-abstract contract M5Base is Test {
+abstract contract RouterTestBase is Test {
     AggregatorRouter internal router;
     RouterEngine internal engine;
     RegistryMock internal registry;

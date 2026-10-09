@@ -17,7 +17,7 @@ import {ProgramValidator} from "./libraries/ProgramValidator.sol";
 import {StepContext} from "./libraries/StepContext.sol";
 import {BoundedCall} from "./libraries/BoundedCall.sol";
 
-/// @notice Upgradeable M5 execution kernel. Persistent configuration, call-local swap accounting.
+/// @notice Upgradeable Router execution kernel. Persistent configuration, call-local swap accounting.
 contract RouterEngine is IRouterEngine, Initializable, UUPSUpgradeable, ReentrancyGuardTransient {
     using SafeERC20 for IERC20;
     uint8 public constant FORMAT_VERSION = 1;
@@ -26,7 +26,7 @@ contract RouterEngine is IRouterEngine, Initializable, UUPSUpgradeable, Reentran
         return 1;
     }
 
-    /// @custom:storage-location erc7201:mantle.aggregator.m5.engine
+    /// @custom:storage-location erc7201:mantle.aggregator.engine
     struct EngineStorage {
         address router;
         IAdapterRegistry registry;
@@ -34,7 +34,7 @@ contract RouterEngine is IRouterEngine, Initializable, UUPSUpgradeable, Reentran
         Limits limits;
         uint64 executionRevision;
     }
-    bytes32 private constant ENGINE_SLOT = 0x3fce83aa9abca7a3f087d7b2c9d745bfe1a7cbf16837c82d848667d006f98d00;
+    bytes32 private constant ENGINE_SLOT = 0xddd5765889a396f0a356c86910dc36eac914c8d00cebbbd48d8ea66e83ebb800;
     uint256 private constant SANDBOX_OVERHEAD = 40_000;
 
     struct Limits {

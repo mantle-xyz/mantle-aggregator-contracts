@@ -5,7 +5,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import {RouterFees} from "./RouterFees.sol";
-import {SwapRequest, ExecutionReceipt, FeePolicy} from "./interfaces/IM5Types.sol";
+import {SwapRequest, ExecutionReceipt, FeePolicy} from "./interfaces/RouterTypes.sol";
 import {IRouterEngine} from "./interfaces/IProtocolAdapter.sol";
 
 interface IWrappedMNT is IERC20 {
@@ -18,15 +18,15 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
     using SafeERC20 for IERC20;
     address public constant NATIVE = 0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE;
 
-    /// @custom:storage-location erc7201:mantle.aggregator.m5.router
+    /// @custom:storage-location erc7201:mantle.aggregator.router
     struct RouterStorage {
         address wrappedNative;
         address registry;
         address engine;
         uint64 executionRevision;
     }
-    bytes32 private constant ROUTER_SLOT = 0xe164f8252af5e85b8021d56c9e65be6825458f5a5e0a5b1cc1901265f52bbc00;
-    bytes32 private constant UNWRAP_SLOT = keccak256("mantle.aggregator.m5.router.unwrap.v1");
+    bytes32 private constant ROUTER_SLOT = 0x8840769f620a79ea06f4d2b6977e1b1efeb00fd6d965b9a188c36b42f0275300;
+    bytes32 private constant UNWRAP_SLOT = keccak256("mantle.aggregator.router.unwrap.v1");
 
     struct Context {
         address tokenIn;
@@ -93,7 +93,7 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
         if (s.engine == address(0)) return bytes32(0);
         return keccak256(
             abi.encode(
-                "mantle.aggregator.m5.execution.v1",
+                "mantle.aggregator.execution.v1",
                 block.chainid,
                 address(this),
                 s.executionRevision,

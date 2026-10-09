@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 import {RouterGovernance} from "./RouterGovernance.sol";
-import {FeePolicy, FeeProduct} from "./interfaces/IM5Types.sol";
+import {FeePolicy, FeeProduct} from "./interfaces/RouterTypes.sol";
 
 abstract contract RouterFees is RouterGovernance {
     bytes32 public constant FEE_POLICY_TYPEHASH =
@@ -13,13 +13,13 @@ abstract contract RouterFees is RouterGovernance {
         bool enabled;
     }
 
-    /// @custom:storage-location erc7201:mantle.aggregator.m5.fees
+    /// @custom:storage-location erc7201:mantle.aggregator.fees
     struct FeeStorage {
         mapping(bytes32 => FeePolicyRecord) policies;
         mapping(FeeProduct => bytes32) current;
         mapping(address => bool) recipients;
     }
-    bytes32 private constant FEE_SLOT = 0x447c8489ec2e98f63cc35da582b3d7a11d9d0da63f46e8706a0fad7668962d00;
+    bytes32 private constant FEE_SLOT = 0xa052f90a6ce4fc7325349c5cc894d7fd7e94ac1c22723203f140cde87471e200;
     error InvalidFeePolicy();
     error FeePolicyUnavailable(bytes32 policyHash);
     error FeePolicyMismatch();

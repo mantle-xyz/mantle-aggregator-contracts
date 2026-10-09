@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 import {
-    M5Base,
+    RouterTestBase,
     B,
     SwapRequest,
     ExecutionReceipt,
@@ -9,13 +9,13 @@ import {
     RouterEngine,
     IAdapterRegistry,
     AggregatorRouter
-} from "./M5Base.sol";
+} from "./RouterTestBase.sol";
 import {RejectNative, ForwardNative} from "./Mocks.sol";
-import {StepContext} from "../../src/m5/libraries/StepContext.sol";
-import {RouteDecoder} from "../../src/m5/libraries/RouteDecoder.sol";
-import {ProgramValidator} from "../../src/m5/libraries/ProgramValidator.sol";
+import {StepContext} from "../../src/router/libraries/StepContext.sol";
+import {RouteDecoder} from "../../src/router/libraries/RouteDecoder.sol";
+import {ProgramValidator} from "../../src/router/libraries/ProgramValidator.sol";
 
-contract M5ExecutionTest is M5Base {
+contract RouterExecutionTest is RouterTestBase {
     function testFixedSwapAllPaymentModesPreserveDust() public {
         a.mint(address(engine), 19);
         b.mint(address(engine), 23);
@@ -85,8 +85,8 @@ contract M5ExecutionTest is M5Base {
         assertEq(v3.lastInput(), 1);
     }
 
-    function testM3FiveInstructionExample() public {
-        // The M3 50% + 35% + remainder -> multi-hop -> shared JIT merge shape.
+    function testCompilerFiveInstructionExample() public {
+        // The Route compiler 50% + 35% + remainder -> multi-hop -> shared JIT merge shape.
         address[] memory ts = new address[](4);
         ts[0] = address(a);
         ts[1] = address(b);

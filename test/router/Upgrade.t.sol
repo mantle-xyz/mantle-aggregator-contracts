@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 import {
-    M5Base,
+    RouterTestBase,
     B,
     SwapRequest,
     RouterEngine,
@@ -9,8 +9,8 @@ import {
     RouterGovernance,
     IAdapterRegistry,
     FeeProduct
-} from "./M5Base.sol";
-import {IRouterEngine} from "../../src/m5/interfaces/IProtocolAdapter.sol";
+} from "./RouterTestBase.sol";
+import {IRouterEngine} from "../../src/router/interfaces/IProtocolAdapter.sol";
 import {RegistryMock, RoleMock} from "./Mocks.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
@@ -110,7 +110,7 @@ contract FalseGrossEngine is IRouterEngine {
     }
 }
 
-contract M5UpgradeTest is M5Base {
+contract RouterUpgradeTest is RouterTestBase {
     bytes32 private constant IMPLEMENTATION_SLOT = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;
 
     function testBothImplementationsAndProxiesCannotBeReinitialized() public {
@@ -377,7 +377,7 @@ contract M5UpgradeTest is M5Base {
 
     function testExecutorCannotLeaveImplementationOrConfigurationChanges() public {
         bytes32 engineNamespace = bytes32(
-            uint256(keccak256(abi.encode(uint256(keccak256("mantle.aggregator.m5.engine")) - 1))) & ~uint256(0xff)
+            uint256(keccak256(abi.encode(uint256(keccak256("mantle.aggregator.engine")) - 1))) & ~uint256(0xff)
         );
         bytes32[2] memory slots = [IMPLEMENTATION_SLOT, bytes32(uint256(engineNamespace) + 2)];
         for (uint256 i; i < slots.length; ++i) {

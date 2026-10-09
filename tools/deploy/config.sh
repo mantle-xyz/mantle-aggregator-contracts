@@ -31,7 +31,7 @@ _clear_tool_control_environment() {
 # profile to be listed here.
 _profile_script_name() {
   case "$1" in
-    MANTLE_AGGREGATOR|GOVERNANCE_MULTISIG|OPERATOR_MULTISIG|GUARDIAN|ADAPTER_REGISTRY|WRAPPED_NATIVE|FEE_RECIPIENT|M5_*) return 0 ;;
+    MANTLE_AGGREGATOR|GOVERNANCE_MULTISIG|OPERATOR_MULTISIG|GUARDIAN|ADAPTER_REGISTRY|WRAPPED_NATIVE|FEE_RECIPIENT|ROUTER_*) return 0 ;;
     BROADCAST_MODE|BROADCAST_SENDER) return 0 ;;
     # Legacy-mode keys such as DEPLOYER_PRIVATE_KEY. Task runs always sign in EXTERNAL mode, so no
     # inherited key, for the current role set or a future one, ever reaches Forge.
@@ -180,7 +180,7 @@ require_task_profile_envs() {
   local -a required=()
   case "$script_target" in
     script/DeployAggregator.s.sol:DeployAggregator) ;;
-    script/m5/DeployM5.s.sol:DeployM5) required=(GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT) ;;
+    script/router/DeployRouter.s.sol:DeployRouter) required=(GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT) ;;
     script/VerifyAggregator.s.sol:VerifyAggregator) required=(MANTLE_AGGREGATOR) ;;
     *) deploy_config_error "unsupported deployment script target: $script_target" || return 1 ;;
   esac

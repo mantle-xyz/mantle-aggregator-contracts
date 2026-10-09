@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
-import {M5Base, B} from "./M5Base.sol";
-import {RouteDecoder} from "../../src/m5/libraries/RouteDecoder.sol";
-import {ProgramValidator} from "../../src/m5/libraries/ProgramValidator.sol";
-import {RouteTypes as T} from "../../src/m5/libraries/RouteTypes.sol";
+import {RouterTestBase, B} from "./RouterTestBase.sol";
+import {RouteDecoder} from "../../src/router/libraries/RouteDecoder.sol";
+import {ProgramValidator} from "../../src/router/libraries/ProgramValidator.sol";
+import {RouteTypes as T} from "../../src/router/libraries/RouteTypes.sol";
 
 contract DecoderHarness {
     function check(bytes memory data, address input, address output) external pure {
@@ -12,7 +12,7 @@ contract DecoderHarness {
     }
 }
 
-contract M5ValidationTest is M5Base {
+contract RouterValidationTest is RouterTestBase {
     DecoderHarness internal harness;
 
     function setUp() public override {
@@ -126,7 +126,7 @@ contract M5ValidationTest is M5Base {
         reject(B.route(ts, hex"0002020201", ins));
     }
 
-    function testM3Exact182ByteFixtureDecodes() public {
+    function testCompilerExact182ByteFixtureDecodes() public {
         address[] memory ts = new address[](4);
         ts[0] = address(a);
         ts[1] = address(c);

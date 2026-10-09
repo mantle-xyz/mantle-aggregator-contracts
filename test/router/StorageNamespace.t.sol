@@ -1,29 +1,29 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
-import {RouterLayoutProbe, EngineLayoutProbe} from "../fixtures/m5-storage/LayoutProbes.sol";
-import {M5Base, FeeProduct} from "./M5Base.sol";
+import {RouterLayoutProbe, EngineLayoutProbe} from "../fixtures/router-storage/LayoutProbes.sol";
+import {RouterTestBase, FeeProduct} from "./RouterTestBase.sol";
 
 /// @notice Check actual proxy writes against ERC-7201, including nested fee mappings.
-contract M5StorageNamespaceTest is M5Base {
+contract RouterStorageNamespaceTest is RouterTestBase {
     function namespace(string memory name) private pure returns (bytes32) {
         return bytes32(uint256(keccak256(abi.encode(uint256(keccak256(bytes(name))) - 1))) & ~uint256(0xff));
     }
 
     function testRouterNamespaceLocations() public {
-        uint256 slot = uint256(namespace("mantle.aggregator.m5.router"));
+        uint256 slot = uint256(namespace("mantle.aggregator.router"));
         assertEq(address(uint160(uint256(vm.load(address(router), bytes32(slot))))), address(wrapped));
         assertEq(address(uint160(uint256(vm.load(address(router), bytes32(slot + 1))))), address(registry));
         uint256 packed = uint256(vm.load(address(router), bytes32(slot + 2)));
         assertEq(address(uint160(packed)), address(engine));
         assertEq(uint64(packed >> 160), 2);
-        slot = uint256(namespace("mantle.aggregator.m5.governance"));
+        slot = uint256(namespace("mantle.aggregator.governance"));
         assertEq(address(uint160(uint256(vm.load(address(router), bytes32(slot))))), address(timelock));
         assertEq(address(uint160(uint256(vm.load(address(router), bytes32(slot + 1))))), operator_);
         pause();
         packed = uint256(vm.load(address(router), bytes32(slot + 2)));
         assertEq(address(uint160(packed)), guardian_);
         assertEq(uint8(packed >> 160), 1);
-        slot = uint256(namespace("mantle.aggregator.m5.fees"));
+        slot = uint256(namespace("mantle.aggregator.fees"));
         bytes32 current = keccak256(abi.encode(uint8(FeeProduct.SPOT), slot + 1));
         assertEq(vm.load(address(router), current), spotHash);
         bytes32 policy = keccak256(abi.encode(spotHash, slot));
@@ -35,7 +35,7 @@ contract M5StorageNamespaceTest is M5Base {
     }
 
     function testEngineNamespaceLocations() public view {
-        uint256 slot = uint256(namespace("mantle.aggregator.m5.engine"));
+        uint256 slot = uint256(namespace("mantle.aggregator.engine"));
         assertEq(address(uint160(uint256(vm.load(address(engine), bytes32(slot))))), address(router));
         assertEq(address(uint160(uint256(vm.load(address(engine), bytes32(slot + 1))))), address(registry));
         assertEq(address(uint160(uint256(vm.load(address(engine), bytes32(slot + 2))))), address(timelock));

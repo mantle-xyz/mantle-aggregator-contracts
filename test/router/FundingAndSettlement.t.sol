@@ -3,13 +3,13 @@ pragma solidity 0.8.28;
 
 import {Vm} from "forge-std/Vm.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
-import {M5Base, B, SwapRequest, ExecutionReceipt, AggregatorRouter} from "./M5Base.sol";
+import {RouterTestBase, B, SwapRequest, ExecutionReceipt, AggregatorRouter} from "./RouterTestBase.sol";
 import {RejectNative} from "./Mocks.sol";
 import {SettlementToken, SettlementReentryReceiver} from "./SettlementMocks.sol";
-import {RouteDecoder} from "../../src/m5/libraries/RouteDecoder.sol";
+import {RouteDecoder} from "../../src/router/libraries/RouteDecoder.sol";
 
-/// @notice M5 sections 3.2, 6.1 and 10: one funded swap, one net settlement, atomic failure.
-contract M5FundingAndSettlementTest is M5Base {
+/// @notice Router and settlement design sections 3.2, 6.1 and 10: one funded swap, one net settlement, atomic failure.
+contract RouterFundingAndSettlementTest is RouterTestBase {
     uint256 private constant AMOUNT = 10_001;
     uint256 private constant FEE = 100;
     SettlementToken private input;

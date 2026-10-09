@@ -3,7 +3,7 @@ pragma solidity 0.8.28;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
-/// @notice Shared M4/M5 transient ABI v1. Delegatecalled executors use these helpers.
+/// @notice Shared executor/engine transient ABI v1. Delegatecalled executors use these helpers.
 /// @dev Trusted code boundary, NOT a sandbox for malicious delegatecall code.
 library StepContext {
     using SafeERC20 for IERC20;
@@ -12,7 +12,7 @@ library StepContext {
     uint256 internal constant SWAP = 2;
     uint256 internal constant CALLBACK = 3;
     uint256 internal constant CLEANUP = 4;
-    bytes32 internal constant ROOT = keccak256("mantle.aggregator.m5.step.v1");
+    bytes32 internal constant ROOT = keccak256("mantle.aggregator.step.v1");
     // Slot = keccak256(abi.encode(ROOT, field)): 0 phase, 1 executor, 2 tokenIn,
     // 3 tokenOut, 4 remaining, 5 venue, 6 approval flag, 7 router.
     error BadStepContext();

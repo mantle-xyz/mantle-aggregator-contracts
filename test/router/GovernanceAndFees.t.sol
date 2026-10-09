@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 import {
-    M5Base,
+    RouterTestBase,
     B,
     SwapRequest,
     ExecutionReceipt,
@@ -10,10 +10,10 @@ import {
     AggregatorRouter,
     RouterFees,
     RouterGovernance
-} from "./M5Base.sol";
-import {IAggregatorRouter} from "../../src/m5/interfaces/IAggregatorRouter.sol";
+} from "./RouterTestBase.sol";
+import {IAggregatorRouter} from "../../src/router/interfaces/IAggregatorRouter.sol";
 
-contract M5GovernanceAndFeesTest is M5Base {
+contract RouterGovernanceAndFeesTest is RouterTestBase {
     function testZeroFeePolicyAndReceipt() public {
         uint256 beforeInput = a.balanceOf(user);
         SwapRequest memory request = swapReq(address(a), address(b), 10_000, 10_000);

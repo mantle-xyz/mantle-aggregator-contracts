@@ -72,7 +72,7 @@ write_output() {
   local contract
   for contract in AggregatorRouter RouterEngine; do
     mkdir -p "$OUTPUTS/$name/$contract.sol"
-    jq --arg source "src/m5/$contract.sol" --arg contract "$contract" \
+    jq --arg source "src/router/$contract.sol" --arg contract "$contract" \
       '.metadata.settings.compilationTarget = {($source): $contract}' \
       "$TEST_DIR/artifact.json" >"$OUTPUTS/$name/$contract.sol/$contract.json"
   done

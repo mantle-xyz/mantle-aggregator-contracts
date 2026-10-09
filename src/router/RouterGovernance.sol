@@ -7,14 +7,14 @@ import {TimelockController} from "@openzeppelin/contracts/governance/TimelockCon
 abstract contract RouterGovernance is Initializable, ReentrancyGuardTransient {
     uint256 public constant MIN_GOVERNANCE_DELAY = 48 hours;
 
-    /// @custom:storage-location erc7201:mantle.aggregator.m5.governance
+    /// @custom:storage-location erc7201:mantle.aggregator.governance
     struct GovernanceStorage {
         address governance;
         address operator;
         address guardian;
         bool swapPaused;
     }
-    bytes32 private constant GOVERNANCE_SLOT = 0x72ced92b9363b5673e27625c5b34044d9eddbff0fc7fe623c2bcdbe7a290b600;
+    bytes32 private constant GOVERNANCE_SLOT = 0x085207670290df59a4c6fc587afcd78e0c400ebee70d958f9479b3122ccfb800;
     error Unauthorized();
     error InvalidGovernance();
     error EntryPaused();

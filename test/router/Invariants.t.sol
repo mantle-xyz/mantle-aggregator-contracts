@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 import {Test} from "forge-std/Test.sol";
-import {M5Base, AggregatorRouter, RouterEngine, SwapRequest, ExecutionReceipt, B} from "./M5Base.sol";
+import {RouterTestBase, AggregatorRouter, RouterEngine, SwapRequest, ExecutionReceipt, B} from "./RouterTestBase.sol";
 import {Token, VenueMock} from "./Mocks.sol";
 
 contract TradingHandler is Test {
@@ -76,7 +76,7 @@ contract TradingHandler is Test {
     }
 }
 
-contract M5InvariantTest is M5Base {
+contract RouterInvariantTest is RouterTestBase {
     TradingHandler internal handler;
 
     function setUp() public override {
