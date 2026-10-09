@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+cd "$ROOT_DIR"
+
+command -v forge >/dev/null || { echo "storage-layout gate: forge is required" >&2; exit 1; }
+command -v jq >/dev/null || { echo "storage-layout gate: jq is required" >&2; exit 1; }
+command -v cast >/dev/null || { echo "storage-layout gate: cast is required" >&2; exit 1; }
+
+# solc embeds AST ids in user-defined type ids (t_struct(Config)12_storage), and unrelated source
+# edits move them, so they are stripped. Fixed-array lengths (t_array(t_uint256)3_storage) are not
+# AST ids and are kept.
+readonly STABLE_TYPE_ID='
+  def stable_id:
+    gsub("(?<id>t_(struct|enum|contract|userDefinedValueType)\\([^)]*\\))[0-9]+"; "\(.id)");
+'
+
+# Reduces a solc storage layout to what decides where state lives: each variable's label, slot,
+# offset, and type, plus the type table (struct members, mapping keys/values, array bases). astId
+# and contract change with unrelated source edits and are dropped at every level.
+normalize_layout() {
+  jq -S "$STABLE_TYPE_ID"'
+    def stable_entry: {label, slot, offset, type: (.type | stable_id)};
+    {
+      storage: [.storage[] | stable_entry],
+      types: ((.types // {}) | with_entries(
+        .key |= stable_id
+        | .value |= (
+          (if has("members") then .members |= map(stable_entry) else . end)
+          | (if has("key") then .key |= stable_id else . end)
+          | (if has("value") then .value |= stable_id else . end)
+          | (if has("base") then .base |= stable_id else . end)
+        )
+      ))
+    }
+  '
+}
+
+check_layout() {
+  local contract="$1"
+  local fixture="$2"
+  local expected_fixture_hash="$3"
+
+  jq -e '
+    (.contract | type == "string") and
+    (.source | type == "string") and
+    (.storage | type == "array") and
+    (.types | type == "object")
+  ' "$fixture" >/dev/null || { echo "storage-layout gate: malformed fixture $fixture" >&2; exit 1; }
+
+  local fixture_hash
+  fixture_hash="$(jq -cS . "$fixture" | cast keccak)"
+  if [[ "$fixture_hash" != "$expected_fixture_hash" ]]; then
+    echo "storage-layout gate: reviewed fixture changed for $contract" >&2
+    echo "  expected: $expected_fixture_hash" >&2
+    echo "  observed: $fixture_hash" >&2
+    exit 1
+  fi
+
+  local fixture_contract source
+  fixture_contract="$(jq -r '.contract' "$fixture")"
+  source="$(jq -r '.source' "$fixture")"
+  [[ "$fixture_contract" == "$contract" ]] || {
+    echo "storage-layout gate: fixture contract mismatch for $contract" >&2
+    exit 1
+  }
+  [[ -f "$source" ]] || { echo "storage-layout gate: missing source $source" >&2; exit 1; }
+
+  local standard_layout
+  # Foundry 1.4.1 can reuse an artifact that was built without storageLayout output; no-cache
+  # makes this inspection deterministic without deleting the shared production cache/artifacts.
+  standard_layout="$(FOUNDRY_PROFILE=production forge inspect "$source:$contract" storage-layout --json --offline --no-cache)"
+  jq -e '(.storage | type == "array") and ((.types // {}) | type == "object")' \
+    <<<"$standard_layout" >/dev/null 2>&1 || {
+    echo "storage-layout gate: unreadable storage layout for $contract" >&2
+    exit 1
+  }
+  # Two user-defined types that differ only by AST id would merge once normalized and hide a change.
+  jq -e "$STABLE_TYPE_ID"'
+    (.types // {}) | keys | (map(stable_id) | unique | length) == length
+  ' <<<"$standard_layout" >/dev/null || {
+    echo "storage-layout gate: $contract uses two user-defined types with the same name" >&2
+    exit 1
+  }
+
+  local expected observed
+  expected="$(normalize_layout <"$fixture")"
+  observed="$(normalize_layout <<<"$standard_layout")"
+  if [[ "$observed" != "$expected" ]]; then
+    echo "storage-layout gate: $contract storage layout changed" >&2
+    diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$observed") >&2 || true
+    exit 1
+  fi
+
+  echo "storage-layout gate: $contract OK ($fixture_hash, $(jq '.storage | length' <<<"$observed") storage variables)"
+}
+
+# Every production contract is pinned to a committed fixture of its full compiled storage layout,
+# and the keccak256 of the fixture's `jq -cS .` line is pinned here, so accepting a layout change
+# edits both the fixture and this gate under review. MantleAggregator has no state yet: the first
+# state variable added to it fails here until the reviewed fixture and hash are updated together.
+check_layout \
+  "MantleAggregator" \
+  "test/fixtures/storage-layout/MantleAggregator.json" \
+  "0xfcaa42836f65e969aba35b36bf2a04d722933a6f06788bd7f694dc2cdf3175ac"
