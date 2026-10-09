@@ -67,7 +67,9 @@ contract AdapterHarness {
 
     function _delegate(address executor, bytes memory data) private {
         (bool ok, bytes memory reason) = executor.delegatecall(data);
-        if (!ok) assembly ("memory-safe") { revert(add(reason, 32), mload(reason)) }
+        if (!ok) {
+            assembly ("memory-safe") { revert(add(reason, 32), mload(reason)) }
+        }
     }
 }
 

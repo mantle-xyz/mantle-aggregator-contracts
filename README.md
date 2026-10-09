@@ -22,7 +22,7 @@ of the AggregatorRouter proxy.
 | Release artifacts | The `production` profile writes `out-production/` with its own `cache-production/`; deployment scripts and release gates read only these |
 | Dependencies | forge-std `v1.9.7`, OpenZeppelin Contracts and Contracts Upgradeable `v5.6.1`, at the same commits as PropAMM V4 and pinned in `foundry.lock` |
 
-Local tools: Foundry (verified with 1.4.1), [go-task](https://taskfile.dev/), mikefarah `yq` v4,
+Local tools: Foundry (verified with 1.8.5), [go-task](https://taskfile.dev/), mikefarah `yq` v4,
 `jq` 1.6 or later, Git 2.23 or later, and [ShellCheck](https://www.shellcheck.net/). All scripts
 run on the macOS system bash 3.2.
 
