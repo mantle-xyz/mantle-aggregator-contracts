@@ -239,19 +239,25 @@ test_profile_script_environment_is_scrubbed() (
   export MANTLE_AGGREGATOR=0x10000000000000000000000000000000000000f1
   export BROADCAST_MODE=EXTERNAL BROADCAST_SENDER=0x10000000000000000000000000000000000000f2
   export DEPLOYER_PRIVATE_KEY=0x01 FUTURE_ROLE_PRIVATE_KEY=0x02
+  export TIMELOCK=0x10000000000000000000000000000000000000f3 ADAPTER_REGISTRY_GUARDIAN=0x10000000000000000000000000000000000000f4
+  export ADAPTER_AGNI_FACTORY=0x10000000000000000000000000000000000000f5 ADAPTER_FUTURE_SOURCE_FACTORY=stale
   export FOUNDRY_PROFILE=stale DAPP_REMAPPINGS=stale ETH_RPC_URL=http://stale.invalid AWS_KMS_KEY_IDS=stale
   export foundry_optimizer_runs=1 Foundry_Evm_Version=paris AWS_KMS_KEY_ID=stale
-  export UNRELATED_SETTING=kept ETHERSCAN_API_KEY=kept
+  export UNRELATED_SETTING=kept ETHERSCAN_API_KEY=kept ADAPTER_FORK=kept MANTLE_RPC_URL=kept
   _clear_tool_control_environment
   _clear_profile_script_environment
   local name
   for name in MANTLE_AGGREGATOR BROADCAST_MODE BROADCAST_SENDER DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY \
+    TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_AGNI_FACTORY ADAPTER_FUTURE_SOURCE_FACTORY \
     FOUNDRY_PROFILE DAPP_REMAPPINGS ETH_RPC_URL AWS_KMS_KEY_IDS foundry_optimizer_runs Foundry_Evm_Version \
     AWS_KMS_KEY_ID; do
     [[ -z "${!name+x}" ]] || fail "$name survived the scrub"
   done
   assert_eq "$UNRELATED_SETTING" kept
   assert_eq "$ETHERSCAN_API_KEY" kept
+  # The opt-in fork tests read these; they are not deployment inputs.
+  assert_eq "$ADAPTER_FORK" kept
+  assert_eq "$MANTLE_RPC_URL" kept
   [[ -n "${PATH:-}" && -n "${HOME:-}" ]] || fail "the scrub removed process variables"
 )
 
@@ -261,11 +267,14 @@ test_dotenv_overrides_are_refused() (
   local root="$temp_dir/dotenv-repo" line
   mkdir -p "$root"
   _reject_dotenv_overrides "$root" || fail "a missing .env was refused"
-  printf '%s\n' '# explorer settings' 'ETHERSCAN_API_KEY=kept' '' 'export RUST_LOG=info' >"$root/.env"
+  printf '%s\n' '# explorer settings' 'ETHERSCAN_API_KEY=kept' '' 'export RUST_LOG=info' \
+    '# opt-in fork tests' 'ADAPTER_FORK=true' 'MANTLE_RPC_URL=https://archive.invalid' >"$root/.env"
   _reject_dotenv_overrides "$root" || fail "a harmless .env was refused"
   for line in FOUNDRY_OPTIMIZER_RUNS=1 'export foundry_evm_version=paris' '  DAPP_REMAPPINGS = x' \
     ETH_RPC_URL=http://stale.invalid AWS_KMS_KEY_ID=stale DEPLOYER_PRIVATE_KEY=0x01 BROADCAST_MODE=LEGACY_PRIVATE_KEY \
     BROADCAST_SENDER=0x10000000000000000000000000000000000000f2 MANTLE_AGGREGATOR=0x10000000000000000000000000000000000000f1 \
+    TIMELOCK=0x10000000000000000000000000000000000000f3 ADAPTER_REGISTRY_GUARDIAN=0x10000000000000000000000000000000000000f4 \
+    ADAPTER_OKU_FACTORY=0x10000000000000000000000000000000000000f5 \
     'FOUNDRY_PROFILE.default.optimizer=false'; do
     printf '%s\n' 'ETHERSCAN_API_KEY=kept' "$line" >"$root/.env"
     expect_fail _reject_dotenv_overrides "$root"
@@ -501,7 +510,7 @@ write_fake_task_tools() {
     ': "${FAKE_FORGE_LOG:?}"' \
     '{' \
     '  printf "BEGIN\n"' \
-    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_MAX_QUOTE_GAS DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY; do' \
+    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_MAX_QUOTE_GAS TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY; do' \
     '    printf "ENV_%s=%s\n" "$key" "${!key-}"' \
     '  done' \
     '  for arg in "$@"; do printf "ARG=%s\n" "$arg"; done' \
@@ -569,7 +578,7 @@ test_taskfile_public_surface_and_mappings() {
   [[ -f "$ROOT_DIR/Taskfile.yaml" ]] || fail "Taskfile.yaml missing"
   local actual_tasks expected_args
   actual_tasks="$(task --list --json | jq -r '.tasks[].name' | sort | tr '\n' ' ' | sed 's/ $//')"
-  assert_eq "$actual_tasks" 'DeployAggregator DeployRouter VerifyAggregator'
+  assert_eq "$actual_tasks" 'DeployAdapterRegistry DeployAdapters DeployAggregator DeployRouter VerifyAggregator'
 
   prepare_task_profile
   task_env task DeployAggregator -- --broadcast -vvvv >/dev/null
@@ -632,6 +641,74 @@ test_router_task_profile_and_arguments() {
   yq -i 'del(.envs.ADAPTER_REGISTRY)' "$task_profile"
   expect_fail task_env ADAPTER_REGISTRY="$TASK_AGGREGATOR" task DeployRouter
   assert_no_tool_calls "DeployRouter with an inherited registry only"
+}
+
+# Sets each named profile env of the temporary profile to the task fixture address.
+fill_task_profile_envs() {
+  local key
+  for key in "$@"; do
+    KEY="$key" ADDRESS="$TASK_AGGREGATOR" yq -i '.envs[strenv(KEY)] = strenv(ADDRESS)' "$task_profile"
+  done
+}
+
+# Usage: expect_task_requires_input TASK INPUT KEYS...
+# KEYS are all of TASK's inputs. With every other key filled, TASK must stop before any RPC request
+# or Forge call when INPUT is a placeholder or absent from the profile, even though the shell exports
+# a value for it.
+expect_task_requires_input() {
+  local task_name="$1" input="$2" mode
+  shift 2
+  for mode in placeholder absent; do
+    prepare_task_profile
+    fill_task_profile_envs "$@"
+    if [[ "$mode" == placeholder ]]; then
+      KEY="$input" yq -i '.envs[strenv(KEY)] = "REPLACE_ME"' "$task_profile"
+    else
+      KEY="$input" yq -i 'del(.envs[strenv(KEY)])' "$task_profile"
+    fi
+    expect_fail task_env "$input=$TASK_AGGREGATOR" task "$task_name"
+    assert_no_tool_calls "$task_name with $input $mode"
+  done
+}
+
+# Registry and adapter inputs must come from the selected profile; inherited values never fill gaps.
+# Each task needs every one of its own inputs and none of the other task's.
+test_adapter_task_profiles_and_arguments() {
+  local key expected_args
+  local -a registry_keys=(TIMELOCK GOVERNANCE_MULTISIG ADAPTER_REGISTRY_GUARDIAN)
+  local -a factory_keys=(ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY
+    ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY)
+
+  # The registry runs with its own inputs while the factories stay placeholders.
+  prepare_task_profile
+  fill_task_profile_envs "${registry_keys[@]}"
+  task_env TIMELOCK=stale ADAPTER_REGISTRY_GUARDIAN=stale task DeployAdapterRegistry >/dev/null
+  expected_args="$(printf '%s\n' script "$ROOT_DIR/script/adapter/DeployAdapterRegistry.s.sol:DeployAdapterRegistry" \
+    --rpc-url http://task.invalid --private-key "$DEV_KEY" --sender "$DEV_SENDER")"
+  assert_eq "$(forge_args)" "$expected_args"
+  assert_log_line 'ENV_FOUNDRY_PROFILE=production'
+  assert_log_line 'ENV_BROADCAST_MODE=EXTERNAL'
+  assert_log_line "ENV_BROADCAST_SENDER=$DEV_SENDER"
+  for key in "${registry_keys[@]}"; do
+    assert_log_line "ENV_$key=$TASK_AGGREGATOR"
+  done
+  for key in "${registry_keys[@]}"; do
+    expect_task_requires_input DeployAdapterRegistry "$key" "${registry_keys[@]}"
+  done
+
+  # The adapters run with the factories alone, as on mainnet before the governance step.
+  prepare_task_profile
+  fill_task_profile_envs "${factory_keys[@]}"
+  task_env ADAPTER_OKU_FACTORY=stale task DeployAdapters -- --broadcast >/dev/null
+  expected_args="$(printf '%s\n' script "$ROOT_DIR/script/adapter/DeployAdapters.s.sol:DeployAdapters" \
+    --rpc-url http://task.invalid --private-key "$DEV_KEY" --sender "$DEV_SENDER" --broadcast)"
+  assert_eq "$(forge_args)" "$expected_args"
+  for key in "${factory_keys[@]}"; do
+    assert_log_line "ENV_$key=$TASK_AGGREGATOR"
+  done
+  for key in "${factory_keys[@]}"; do
+    expect_task_requires_input DeployAdapters "$key" "${factory_keys[@]}"
+  done
 }
 
 # Each wallet type reaches Forge as exactly one signer selection through the full Task path.
@@ -874,9 +951,13 @@ test_task_output_carries_no_secrets() {
 }
 
 test_mainnet_profile_is_fail_closed() {
-  # The committed skeleton stops both tasks on REPLACE_ME before any RPC request or Forge call.
+  # The committed skeleton stops every task on REPLACE_ME before any RPC request or Forge call.
   expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task DeployAggregator -- --broadcast
   assert_no_tool_calls "mainnet DeployAggregator"
+  expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task DeployAdapterRegistry -- --broadcast
+  assert_no_tool_calls "mainnet DeployAdapterRegistry"
+  expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task DeployAdapters -- --broadcast
+  assert_no_tool_calls "mainnet DeployAdapters"
   if [[ "$(yq -r '.envs.MANTLE_AGGREGATOR' "$MAINNET_PROFILE")" == REPLACE_ME ]]; then
     expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task VerifyAggregator
     assert_no_tool_calls "mainnet VerifyAggregator"
@@ -900,6 +981,7 @@ test_every_profile_env_key_is_scrubbed
 write_fake_task_tools
 test_taskfile_public_surface_and_mappings
 test_router_task_profile_and_arguments
+test_adapter_task_profiles_and_arguments
 test_task_wallet_types
 test_read_only_tasks_reject_mutating_cli_flags
 test_taskfile_fail_closed_boundaries
