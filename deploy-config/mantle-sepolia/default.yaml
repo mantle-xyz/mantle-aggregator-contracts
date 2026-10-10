@@ -15,3 +15,15 @@ wallets:
 envs:
   # Filled from the DeployAggregator output, then confirmed with VerifyAggregator.
   MANTLE_AGGREGATOR: REPLACE_ME
+  # DeployAdapterRegistry: the shared governance timelock, the multisig that holds its proposer,
+  # executor, and canceller roles, and the guardian that may disable adapters without the delay.
+  TIMELOCK: REPLACE_ME
+  GOVERNANCE_MULTISIG: REPLACE_ME
+  ADAPTER_REGISTRY_GUARDIAN: REPLACE_ME
+  # DeployAdapters targets Mantle mainnet, where the six protocols were tested; these stay placeholders.
+  ADAPTER_MOE_CLASSIC_FACTORY: REPLACE_ME
+  ADAPTER_MOE_LB_FACTORY: REPLACE_ME
+  ADAPTER_AGNI_FACTORY: REPLACE_ME
+  ADAPTER_FLUXION_FACTORY: REPLACE_ME
+  ADAPTER_OKU_FACTORY: REPLACE_ME
+  ADAPTER_FUSIONX_FACTORY: REPLACE_ME
