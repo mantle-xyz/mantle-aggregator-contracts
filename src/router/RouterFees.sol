@@ -93,7 +93,7 @@ abstract contract RouterFees is RouterGovernance {
         emit FeePolicyEnabled(policyHash, terms.product, enabled);
     }
 
-    function _loadPolicy(bytes32 policyHash, FeeProduct product, address recipient)
+    function _loadPolicy(bytes32 policyHash, FeeProduct product, address payer, address recipient)
         internal
         view
         returns (FeePolicy memory terms)
@@ -103,13 +103,13 @@ abstract contract RouterFees is RouterGovernance {
         if (!enabled) revert FeePolicyUnavailable(policyHash);
         if (
             terms.product != product || terms.feeRecipient == recipient || terms.feeRecipient == engine()
-                || terms.feeRecipient == msg.sender || terms.feeRecipient == address(this)
+                || terms.feeRecipient == payer || terms.feeRecipient == address(this)
         ) revert FeePolicyMismatch();
     }
 
-    function _spotPolicy(bytes32 expected, address recipient) internal view returns (FeePolicy memory) {
+    function _spotPolicy(bytes32 expected, address payer, address recipient) internal view returns (FeePolicy memory) {
         if (currentFeePolicy(FeeProduct.SPOT) != expected) revert FeePolicyMismatch();
-        return _loadPolicy(expected, FeeProduct.SPOT, recipient);
+        return _loadPolicy(expected, FeeProduct.SPOT, payer, recipient);
     }
 
     /// @dev Phase one follows the zero-fee SPOT policy. Fee accounting remains in settlement.

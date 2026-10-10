@@ -248,6 +248,7 @@ contract RouterFundingAndSettlementTest is RouterTestBase {
         bytes memory nativeRoute = routeFor(address(wrapped), address(output), B.candidate(1, address(v), mode), 0);
         uint256 userBefore = user.balance;
         uint256 venueBefore = wrapped.balanceOf(address(v));
+        vm.recordLogs();
         vm.prank(user);
         ExecutionReceipt memory r = router.swap{value: amount}(req, nativeRoute);
         assertEq(userBefore - user.balance, amount);
@@ -264,6 +265,7 @@ contract RouterFundingAndSettlementTest is RouterTestBase {
         assertEq(r.payer, user);
         assertEq(r.amountIn, amount);
         assertEq(r.netAmountOut, amount);
+        _assertSettlementEvent(vm.getRecordedLogs(), r);
     }
 
     function testNativeInputValueMustMatchExactly() public {
@@ -291,6 +293,7 @@ contract RouterFundingAndSettlementTest is RouterTestBase {
         SwapRequest memory req = _spot(AMOUNT, AMOUNT);
         req.tokenOut = router.NATIVE();
         req.recipient = address(receiver);
+        vm.recordLogs();
         vm.prank(user);
         ExecutionReceipt memory receipt = router.swap(req, nativeRoute);
         assertEq(receiver.payments(), 1);
@@ -304,6 +307,7 @@ contract RouterFundingAndSettlementTest is RouterTestBase {
         assertEq(receipt.tokenOut, router.NATIVE());
         assertEq(receipt.feeToken, address(wrapped));
         assertEq(address(router).balance, 41);
+        _assertSettlementEvent(vm.getRecordedLogs(), receipt);
     }
 
     function _approveInput(address payer, uint256 amount) private {
@@ -364,6 +368,7 @@ contract RouterFundingAndSettlementTest is RouterTestBase {
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].emitter != address(router) || logs[i].topics[0] != topic) continue;
             ++matches;
+            assertEq(i, logs.length - 1, "settlement must follow all funding and payout events");
             assertEq(logs[i].topics.length, 4);
             assertEq(logs[i].topics[1], expected.routeHash);
             assertEq(logs[i].topics[2], bytes32(uint256(uint160(expected.payer))));

@@ -68,6 +68,10 @@ is not refunded by this atomicity guarantee.
 
 `swap(SwapRequest request, bytes route)` is payable and always funds from `msg.sender`.
 There is no caller-selected payer, arbitrary call target, or delegated order entrypoint.
+The entrypoint binds this payer and the validated fee policy in a call-local context. Shared
+funding and settlement use that same payer and return an `ExecutionReceipt`; `swap` emits
+`SwapSettled` only after settlement completes. A future entrypoint can reuse this internal
+flow with its own authorization and result event, without adding order semantics to Engine.
 
 `SwapRequest` contains:
 

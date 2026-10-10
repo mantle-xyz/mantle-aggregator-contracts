@@ -29,6 +29,7 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
     bytes32 private constant UNWRAP_SLOT = keccak256("mantle.aggregator.router.unwrap.v1");
 
     struct Context {
+        address payer;
         address tokenIn;
         address tokenOut;
         address recipient;
@@ -130,20 +131,25 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
         if (request.expectedExecutionVersion != version) {
             revert ExecutionVersionMismatch(request.expectedExecutionVersion, version);
         }
-        Context memory c = Context(
-            request.tokenIn,
-            request.tokenOut,
-            request.recipient,
-            request.amountIn,
-            request.minAmountOut,
-            request.deadline,
-            request.expectedFeePolicyHash,
-            version,
-            _spotPolicy(request.expectedFeePolicyHash, request.recipient)
-        );
-        return _executeAndSettle(c, route);
+        address payer = msg.sender;
+        Context memory c = Context({
+            payer: payer,
+            tokenIn: request.tokenIn,
+            tokenOut: request.tokenOut,
+            recipient: request.recipient,
+            amountIn: request.amountIn,
+            minAmountOut: request.minAmountOut,
+            deadline: request.deadline,
+            feePolicyHash: request.expectedFeePolicyHash,
+            executionVersion: version,
+            fee: _spotPolicy(request.expectedFeePolicyHash, payer, request.recipient)
+        });
+        ExecutionReceipt memory receipt = _executeAndSettle(c, route);
+        emit SwapSettled(receipt.routeHash, receipt.payer, receipt.recipient, receipt);
+        return receipt;
     }
 
+    /// @dev The entrypoint binds the payer and validates the fee policy before funding.
     function _executeAndSettle(Context memory c, bytes calldata route)
         internal
         returns (ExecutionReceipt memory receipt)
@@ -171,9 +177,9 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
             if (IERC20(input).balanceOf(address(this)) - inputBase != c.amountIn) revert InexactTransfer(input);
             _payExact(input, target, c.amountIn);
         } else {
-            uint256 payerBase = IERC20(input).balanceOf(msg.sender);
-            IERC20(input).safeTransferFrom(msg.sender, target, c.amountIn);
-            uint256 payerAfter = IERC20(input).balanceOf(msg.sender);
+            uint256 payerBase = IERC20(input).balanceOf(c.payer);
+            IERC20(input).safeTransferFrom(c.payer, target, c.amountIn);
+            uint256 payerAfter = IERC20(input).balanceOf(c.payer);
             if (payerAfter > payerBase || payerBase - payerAfter != c.amountIn) revert InexactTransfer(input);
         }
         uint256 engineAfter = IERC20(input).balanceOf(target);
@@ -204,7 +210,7 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
         receipt = ExecutionReceipt(
             c.executionVersion,
             keccak256(route),
-            msg.sender,
+            c.payer,
             c.recipient,
             c.tokenIn,
             c.tokenOut,
@@ -215,7 +221,6 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
             fee,
             net
         );
-        emit SwapSettled(receipt.routeHash, receipt.payer, receipt.recipient, receipt);
     }
 
     function _payExact(address token, address recipient, uint256 amount) private {
