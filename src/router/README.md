@@ -37,7 +37,8 @@ before release.
 
 - `src/router/`: Router entrypoint, funding, governance, protocol fees, and final settlement.
 - `src/engine/`: Engine implementation and execution-only libraries, including decoding, validation,
-  JIT, quote sandboxing, and step payment/callback context.
+  JIT, quote sandboxing, and step payment/callback context. See the
+  [Engine encoding guide](../engine/README.md) for wire fields, amount rules and conformance tests.
 - `src/interfaces/`: shared integration ABI. `IRouterEngine.sol` defines the Router-to-Engine
   boundary independently of `IProtocolAdapter.sol`. The two implementations communicate through
   interfaces rather than importing each other. Protocol Executors share

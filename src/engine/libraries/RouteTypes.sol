@@ -3,6 +3,7 @@ pragma solidity 0.8.28;
 import {IAdapterRegistry} from "../../interfaces/IAdapterRegistry.sol";
 
 library RouteTypes {
+    uint8 internal constant FORMAT_VERSION = 1;
     uint8 internal constant SWAP = 0;
     uint8 internal constant JIT_SWAP = 1;
     uint8 internal constant SINGLE = 0;

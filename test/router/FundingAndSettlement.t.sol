@@ -6,6 +6,7 @@ import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/Reentrancy
 import {RouterTestBase, B, SwapRequest, ExecutionReceipt, AggregatorRouter} from "../helpers/RouterTestBase.sol";
 import {RejectNative} from "../helpers/Mocks.sol";
 import {SettlementToken, SettlementReentryReceiver} from "./SettlementMocks.sol";
+import {ProgramValidator} from "../../src/engine/libraries/ProgramValidator.sol";
 import {RouteDecoder} from "../../src/engine/libraries/RouteDecoder.sol";
 
 /// @notice Router and settlement design sections 3.2, 6.1 and 10: one funded swap, one net settlement, atomic failure.
@@ -60,6 +61,52 @@ contract RouterFundingAndSettlementTest is RouterTestBase {
         ExecutionReceipt memory result = router.swap(req, route);
         assertEq(result.netAmountOut, AMOUNT);
         assertEq(input.allowance(user, address(router)), 0);
+    }
+
+    function testInvalidLaterEncodingRestoresERC20FundingBeforeAnyProtocolCall() public {
+        _assertInvalidLaterInstruction(false, false);
+    }
+
+    function testInvalidLaterEncodingRestoresNativeWrappingBeforeAnyProtocolCall() public {
+        _assertInvalidLaterInstruction(true, false);
+    }
+
+    function testInvalidLaterGraphRestoresERC20FundingBeforeAnyProtocolCall() public {
+        _assertInvalidLaterInstruction(false, true);
+    }
+
+    function testInvalidLaterGraphRestoresNativeWrappingBeforeAnyProtocolCall() public {
+        _assertInvalidLaterInstruction(true, true);
+    }
+
+    function _assertInvalidLaterInstruction(bool nativeInput, bool invalidGraph) private {
+        _seedWrappedDust();
+        address tokenIn = nativeInput ? address(wrapped) : address(input);
+        bytes[] memory instructions = new bytes[](2);
+        instructions[0] = B.single(0, 0, 1, 5000, 1, B.candidate(1, address(v), 1));
+        // The first instruction is executable; only the later instruction is invalid.
+        instructions[1] = B.single(0, 0, 2, 0, invalidGraph ? 1 : 2, B.candidate(1, address(v), 1));
+        bytes memory badRoute = B.route(tokens2(tokenIn, address(output)), hex"000101", instructions);
+        uint256 secondPayload = badRoute.length - instructions[1].length + 9;
+        if (!invalidGraph) {
+            // Truncate the second payload without changing its declared length.
+            assembly ("memory-safe") { mstore(badRoute, sub(mload(badRoute), 1)) }
+        }
+        SwapRequest memory req = _spot(AMOUNT, 1);
+        if (nativeInput) req.tokenIn = router.NATIVE();
+        bytes32 beforeState = _snapshot();
+        bytes32 beforeWrapped = _wrappedSnapshot();
+        // State snapshots alone would miss external calls whose effects were later reverted.
+        vm.expectCall(address(executor), bytes(""), uint64(0));
+        vm.expectCall(address(quoter), bytes(""), uint64(0));
+        bytes memory expected = invalidGraph
+            ? abi.encodeWithSelector(ProgramValidator.InvalidSlot.selector, uint256(1))
+            : abi.encodeWithSelector(RouteDecoder.MalformedRoute.selector, secondPayload);
+        vm.expectRevert(expected);
+        vm.prank(user);
+        router.swap{value: nativeInput ? AMOUNT : 0}(req, badRoute);
+        assertEq(_snapshot(), beforeState, "invalid later instruction changed funds or allowances");
+        assertEq(_wrappedSnapshot(), beforeWrapped, "invalid later instruction left wrapped funding behind");
     }
 
     function testFuzzFinalPayoutMustBeExact(uint8 rawFault, bool toTreasury) public {

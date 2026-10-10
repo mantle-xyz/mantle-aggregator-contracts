@@ -1,0 +1,95 @@
+# Engine execution and route encoding
+
+`RouterEngine` executes a compiled, exact-input swap program. The compiler chooses the fund graph
+and instruction order off chain. The Engine validates that program in full before calling a protocol;
+it does not discover routes on chain. `JIT_SWAP` can select among the instruction's registered
+candidates for the same resolved input amount and output asset.
+
+See [Router responsibilities, funding and settlement](../router/README.md). Both components use
+independently upgradeable proxies. This document describes the implemented swap format, not a
+production-readiness claim or a strategy-order interface.
+
+## Packed route version 1
+
+All numbers are unsigned and big endian. There is no ABI padding inside the route. The outer
+`swap(SwapRequest,bytes)` call still uses standard Solidity ABI encoding.
+
+| Part | Encoding |
+| --- | --- |
+| Header | `version:u8, tokenCount:u8, slotCount:u8, instructionCount:u16` |
+| Token table | `address[tokenCount]`, 20 bytes per address |
+| Slot descriptions | `tokenIndex:u8[slotCount]` |
+| Instruction prefix | `opcode:u8, inputMode:u8, outputSlot:u8, payloadLength:u16` |
+| SINGLE input | `inputSlot:u8, amountMode:u8, bps:u16` |
+| MERGE_INTO input | `mergedSlot:u8, amountMode:u8, bps:u16, memberCount:u8, members:u8[]` |
+| Candidate | `adapterId:u16, dataLength:u16, protocolData:bytes` |
+| SWAP payload | one Candidate |
+| JIT_SWAP payload | baseline Candidate, `candidateCount:u8`, Candidates, `minImprovementBps:u16` |
+
+- Opcodes: `SWAP=0`, `JIT_SWAP=1`.
+- Input modes: `SINGLE=0`, `MERGE_INTO=1`.
+- Amount modes: `ALL=0`, `BPS_OF_PARENT=1` (the internal constant is `T.BPS`), `REMAINDER=2`.
+- `payloadLength` counts only the payload; it excludes the five-byte prefix and the entire InputSpec.
+- `candidateCount` excludes the baseline. Zero additional candidates is valid for JIT.
+- Every read is bounded by its enclosing range. Every payload and the complete route must be fully
+  consumed. Unknown enums, invalid indices, truncated fields and trailing bytes are rejected.
+- Runtime slot balances and registry entries are not encoded. Protocol data is opaque to the
+  generic decoder; its interpretation belongs to the registered protocol adapter.
+
+The decoder reads directly from calldata. Only Candidate protocol data is copied into the in-memory
+program; there is no preliminary copy of the entire route or each instruction payload.
+`RouterEngine.FORMAT_VERSION()` and the decoder use the same constant.
+
+`MalformedRoute(offset)` reports a zero-based byte offset in the **original route**, excluding the
+outer ABI wrapper. Invalid values report their field's start; failed reads report the attempted read
+start; unconsumed bytes report the first leftover byte. Unsupported versions and resource limits
+have separate errors. An offset does not indicate that any earlier instruction executed.
+
+Token and slot tables each contain 1 to 255 entries. The wire's instruction count is 16 bits, but the
+compiler must also respect the configured `MAX_INSTRUCTIONS`, `MAX_JIT_CANDIDATES`,
+`MAX_MERGE_INPUTS` and `MAX_ROUTE_BYTES` getters on the target Engine. The Engine enforces the total
+route-byte limit before decoding. The candidate limit excludes the baseline; a merge requires at
+least two members. Wire representability alone does not make a route executable.
+
+## Fund graph and runtime amounts
+
+Slot 0 contains only the current swap's funded input. Every other slot has one producer. A produced
+slot contains the actual balance-delta output, never a quoted or compiler-estimated amount.
+
+- `ALL` is the only consumption of its source slot and closes it.
+- `BPS_OF_PARENT` uses the slot's frozen initial amount: `floor(baseAmount * bps / 10_000)`.
+  Each bps value is between 1 and 10,000 and a slot's sum cannot exceed 10,000.
+- A split ends with `REMAINDER`, which consumes everything left, including rounding dust, and
+  closes the slot. Percentages are not applied to the decreasing balance.
+- Merge members must be sorted, distinct, previously produced, unconsumed and of the same token.
+  All members close before the fresh merged slot is credited. The merged amount becomes a new
+  frozen parent. A merge may immediately consume ALL or BPS, but not REMAINDER.
+- A zero resolved amount still consumes/initializes slots structurally and produces a ready zero
+  output. Only the external quote and swap are skipped.
+- Terminal slots must be swap outputs in the requested output token. Every other slot must close.
+  Each hop returns its output to Engine; the phase-one flow has no direct hop-to-hop delivery.
+
+The complete format and graph are checked before any protocol quote or Executor dispatch. Router
+has already funded Engine at that point, but a failure reverts the entire transaction, including
+ERC20 transfers/allowances and native wrapping. After execution, Router verifies total gross output,
+charges the configured fee once on the aggregate, checks the net minimum and pays the recipient.
+
+## Conformance coverage
+
+`test/engine/RouteDecoder.t.sol` includes independent literal byte vectors from the design:
+
+| Vector | Size | Instructions | Instruction byte ranges (end exclusive) |
+| --- | --- | --- | --- |
+| Split, multi-hop, JIT and merge | 182 bytes | 5 | `[92,114), [114,128), [128,142), [142,156), [156,182)` |
+| Merge followed by split | 130 bytes | 4 | `[71,85), [85,99), [99,116), [116,130)` |
+
+Tests assert decoded fields, candidates and terminal slots; reject every truncated prefix, invalid
+nested lengths and trailing bytes; and exercise resource boundaries and opaque protocol data.
+The one-byte adapter data in these design vectors is illustrative, not executable adapter calldata.
+
+`test/engine/Execution.t.sol` exercises actual resolved amounts, including `101 + 199 = 300` merged
+funds split into `180 + 120`, zero branches, frozen-parent rounding and aggregate fee settlement.
+`test/router/FundingAndSettlement.t.sol` verifies that an invalid later instruction cannot trigger
+earlier protocol calls, and that both ERC20 and native funding roll back. Existing
+`test/adapter/RouterIntegration.t.sol` covers the shared ABI with the repository's Registry and
+protocol adapter implementations using local protocol fixtures.

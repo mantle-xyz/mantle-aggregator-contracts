@@ -21,7 +21,7 @@ import {BoundedCall} from "./libraries/BoundedCall.sol";
 /// @notice Upgradeable Router execution kernel. Persistent configuration, call-local swap accounting.
 contract RouterEngine is IRouterEngine, Initializable, UUPSUpgradeable, ReentrancyGuardTransient {
     using SafeERC20 for IERC20;
-    uint8 public constant FORMAT_VERSION = 1;
+    uint8 public constant FORMAT_VERSION = T.FORMAT_VERSION;
 
     function INTERFACE_VERSION() public pure virtual returns (uint32) {
         return 1;

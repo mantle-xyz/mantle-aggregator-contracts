@@ -6,7 +6,7 @@ import {ProgramValidator} from "../../src/engine/libraries/ProgramValidator.sol"
 import {RouteTypes as T} from "../../src/engine/libraries/RouteTypes.sol";
 
 contract DecoderHarness {
-    function check(bytes memory data, address input, address output) external pure {
+    function check(bytes calldata data, address input, address output) external pure {
         T.Program memory p = RouteDecoder.decode(data, 32, 8, 4);
         ProgramValidator.validate(p, input, output);
     }

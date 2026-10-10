@@ -85,6 +85,43 @@ contract EngineExecutionTest is RouterTestBase {
         assertEq(v3.lastInput(), 1);
     }
 
+    function testMergeThenSplitUsesActualOutputsAndChargesFeeOnce() public {
+        // Compiler example: actual branch outputs 101 + 199 form a new frozen parent of 300.
+        // The next two swaps consume 180 and 120, not proportions of the original input.
+        v.configure(10_100, 10_100);
+        v2.configure(19_900, 19_900);
+        enableTestFee(100);
+        a.mint(address(engine), 55);
+        b.mint(address(engine), 77);
+        c.mint(address(engine), 99);
+        address[] memory ts = new address[](3);
+        ts[0] = address(a);
+        ts[1] = address(b);
+        ts[2] = address(c);
+        bytes[] memory ins = new bytes[](4);
+        ins[0] = B.single(0, 0, 1, 5000, 1, B.candidate(1, address(v), 0));
+        ins[1] = B.single(0, 0, 2, 0, 2, B.candidate(1, address(v2), 0));
+        ins[2] = B.merge(0, 3, 1, 6000, hex"0102", 4, B.candidate(1, address(v3), 0));
+        ins[3] = B.single(0, 3, 2, 0, 5, B.candidate(1, address(v3), 0));
+        bytes memory route = B.route(ts, hex"000101010202", ins);
+        SwapRequest memory req = swapReq(address(a), address(c), 200, 297);
+        vm.expectCall(address(v3), abi.encodeCall(v3.swap, (address(b), address(c), 180, uint8(0))), uint64(1));
+        vm.expectCall(address(v3), abi.encodeCall(v3.swap, (address(b), address(c), 120, uint8(0))), uint64(1));
+        vm.prank(user);
+        ExecutionReceipt memory result = router.swap(req, route);
+        assertEq(result.grossAmountOut, 300);
+        assertEq(result.feeAmount, 3, "charge once on aggregate output, not on individual terminals");
+        assertEq(result.netAmountOut, 297);
+        assertEq(c.balanceOf(treasury), 3);
+        assertEq(c.balanceOf(recipient), 297);
+        assertEq(v.lastInput(), 100);
+        assertEq(v2.lastInput(), 100);
+        assertEq(v3.calls(), 2);
+        assertEq(a.balanceOf(address(engine)), 55);
+        assertEq(b.balanceOf(address(engine)), 77);
+        assertEq(c.balanceOf(address(engine)), 99);
+    }
+
     function testCompilerFiveInstructionExample() public {
         // The Route compiler 50% + 35% + remainder -> multi-hop -> shared JIT merge shape.
         address[] memory ts = new address[](4);
