@@ -271,6 +271,18 @@ The storage gate checks ordinary layouts and compiler-materialized namespaced st
 tests separately verify actual proxy writes at ERC-7201 locations.
 
 Mocks exercise push, pull, callbacks and reverting quotes but do not certify production protocol payloads
-or DEX mathematics. The invariant handler covers repeated two-branch execution, not arbitrary
-stateful graphs. Real protocol integration, Mantle gas/resource limits, frozen shared adapter ABI, and
-independent security review remain required before a production release.
+or DEX mathematics. Stateful tests cover repeated two-branch swaps and alternating direct and
+split/merge/JIT templates. They do not generate arbitrary graphs. Real protocol integration, Mantle
+gas/resource limits, frozen shared adapter ABI, and independent security review remain required
+before a production release.
+
+`test/router/SequenceInvariants.t.sol` reuses the same proxies, balances and venues throughout each
+sequence. Every action must reach an explicitly identified protocol/quote/minimum-output failure,
+restore the complete funds snapshot, and immediately complete a valid swap in that same handler
+call. Failures from unrelated causes cannot count as the injected failure. The handler grants a
+finite input allowance per action and checks the remaining allowance, all temporary approvals,
+Router execution lock, historical balances, cumulative payer spending and independently modeled
+recipient receipts. Each asset's total balance across participants must also remain constant.
+The ordinary 256-run, 64-depth invariant profile exercises these bounded templates; a deterministic
+direct/merged/direct sequence covers all three payment modes and both quote modes. Zero-input
+boundaries and exact candidate call arguments are covered separately by the Engine merge/JIT tests.
