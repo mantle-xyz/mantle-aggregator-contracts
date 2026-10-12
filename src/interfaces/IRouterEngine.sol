@@ -4,6 +4,12 @@ import {IAdapterRegistry} from "./IAdapterRegistry.sol";
 
 /// @notice Execution boundary called by Router and implemented by Engine.
 interface IRouterEngine {
+    /// @notice Actual amounts for a completed instruction with nonzero input.
+    /// @dev Indices are zero-based; candidate 0 is the fixed source or JIT baseline.
+    event HopExecuted(
+        uint16 instructionIndex, uint8 candidateIndex, uint16 adapterId, uint256 amountIn, uint256 amountOut
+    );
+
     function ROUTER() external view returns (address);
     function REGISTRY() external view returns (IAdapterRegistry);
     function FORMAT_VERSION() external view returns (uint8);

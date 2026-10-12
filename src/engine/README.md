@@ -74,6 +74,25 @@ has already funded Engine at that point, but a failure reverts the entire transa
 ERC20 transfers/allowances and native wrapping. After execution, Router verifies total gross output,
 charges the configured fee once on the aggregate, checks the net minimum and pays the recipient.
 
+## Per-hop execution events
+
+`HopExecuted(instructionIndex, candidateIndex, adapterId, amountIn, amountOut)` is emitted by the
+Engine proxy once for each executed instruction. Both indices are zero-based. Candidate 0 means
+the fixed source for SWAP or the baseline for JIT; additional JIT candidates start at 1. Candidate
+index distinguishes sources that share an Adapter ID. Indices keep their positions in the route
+when earlier zero-input instructions are skipped.
+
+Amounts are raw token units: input is the resolved amount whose exact consumption was verified,
+and output is the actual Engine balance increase. Output does not report the selected quote or
+subtract Router fees. Nonzero input with zero output still emits; zero input, quote attempts and
+unselected candidates do not. Tokens, slots and candidate payloads remain in the route bytes.
+The event uses one signature topic and five ABI words, with no indexed fields or new storage.
+
+Each call starts a fresh instruction sequence. Hop events precede that call's final Router
+settlement event; repeated routes in one transaction remain separate executions. Neither the
+instruction index nor the route hash is a unique execution ID. Later execution or settlement
+failure reverts all logs from that swap along with its funds.
+
 ## Conformance coverage
 
 `test/engine/RouteDecoder.t.sol` includes independent literal byte vectors from the design:
@@ -93,3 +112,8 @@ funds split into `180 + 120`, zero branches, frozen-parent rounding and aggregat
 earlier protocol calls, and that both ERC20 and native funding roll back. Existing
 `test/adapter/RouterIntegration.t.sol` covers the shared ABI with the repository's Registry and
 protocol adapter implementations using local protocol fixtures.
+
+`test/engine/HopEvents.t.sol` checks the event ABI and proxy emitter, fixed and JIT sources,
+actual split/merge amounts, zero branches, and repeated-call settlement boundaries. Late-failure
+atomicity is covered by the settlement tests; Foundry's log recorder is not used to claim mined
+receipt behavior for reverted calls.

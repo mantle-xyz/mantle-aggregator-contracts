@@ -163,6 +163,7 @@ contract RouterEngine is IRouterEngine, Initializable, UUPSUpgradeable, Reentran
                 address outputToken = p.tokens[p.slotTokens[ins.outputSlot]];
                 uint256 winner = ins.opcode == T.JIT_SWAP ? _select(ins, inputToken, outputToken, amount) : 0;
                 out = _dispatch(ins.candidates[winner], inputToken, outputToken, amount);
+                emit HopExecuted(uint16(i), uint8(winner), ins.candidates[winner].adapterId, amount, out);
             }
             _credit(slots, ins.outputSlot, out);
             _checkBalances(p, slots, baselines);
