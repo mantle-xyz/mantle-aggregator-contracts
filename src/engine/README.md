@@ -153,6 +153,14 @@ earlier protocol calls, and that both ERC20 and native funding roll back. Existi
 `test/adapter/RouterIntegration.t.sol` covers the shared ABI with the repository's Registry and
 protocol adapter implementations using local protocol fixtures.
 
+`test/engine/MergeJIT.t.sol` combines split, merge, JIT and remainder settlement in a bounded
+four-instruction template. An independent arithmetic model varies upstream execution rates,
+quote and execution rates, both split proportions, and quote modes. It checks every candidate's
+exact quote arguments, actual venue inputs and outputs, the receipt, finite payer allowance, and
+historical balances for all three assets. Explicit zero/rounding cases complement fuzzing. Late
+quote, selected execution, last-hop and minimum-output failures must restore the complete funds
+snapshot; an immediate successful swap then checks recovery within the same test transaction.
+
 `test/engine/HopEvents.t.sol` checks the event ABI and proxy emitter, fixed and JIT sources,
 actual split/merge amounts, zero branches, and repeated-call settlement boundaries. Late-failure
 atomicity is covered by the settlement tests; Foundry's log recorder is not used to claim mined
