@@ -35,8 +35,8 @@ run on the macOS system bash 3.2.
 | `src/interfaces/` | Shared Router/Engine ABI and request/receipt types, plus Registry and protocol adapter integration interfaces |
 | `src/adapter/` | Adapter registry (UUPS proxy) and the Moe classic, Moe LB, and V3 protocol Quoter/Executor pairs, with their own `interfaces/`; see the [adapter README](src/adapter/README.md) |
 | `src/MantleAggregator.sol` | Empty V2 placeholder, independent of the AggregatorRouter proxy |
-| `script/` | Forge deployment and verification scripts; `script/router/DeployRouter.s.sol` deploys both proxies and prepares the initial timelock configuration payloads, and `script/libraries/ScriptBroadcast.sol` resolves the Taskfile signer |
-| `test/` | `router/` covers Router settlement, governance, and proxy integration; `engine/` covers execution, JIT, and route validation; `adapter/` covers the adapters, their Registry and Engine integration, and the opt-in fork suite; `helpers/` holds shared fixtures and mocks; `unit/` and `integration/` cover the placeholder and the deployment scripts; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
+| `script/` | Forge deployment and verification scripts; `script/router/DeployRouter.s.sol` deploys both proxies and prepares the initial timelock configuration payloads, `script/adapter/` deploys the adapter registry and the protocol pairs, `script/libraries/ScriptBroadcast.sol` resolves the Taskfile signer, and `script/libraries/TimelockChecks.sol` checks the shared governance timelock; the deployment order is in the [deployment scripts guide](script/README.md) |
+| `test/` | `router/` covers Router settlement, governance, and proxy integration; `engine/` covers execution, JIT, and route validation; `adapter/` covers the adapters, their Registry and Engine integration, their deployment scripts, and the opt-in fork suite; `helpers/` holds shared fixtures and mocks; `unit/` and `integration/` cover the placeholder and the deployment scripts; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
 | `tools/` | Release gates; `tools/deploy/` is the runtime behind `Taskfile.yaml` |
 | `deploy-config/<NETWORK>/<PROFILE>.yaml` | Network, wallets, and script inputs for one deployment profile |
 | `deployments/` | Deployment records; JSON and log files are ignored by Git |
@@ -93,8 +93,11 @@ What each gate protects:
   and show that each check fails closed on bad input.
 
 When a production contract is added, list it in `check-contract-sizes.sh`,
-`build-release-artifacts.sh`, and `check-storage-layout.sh`. The gates cover
-`MantleAggregator`, `AggregatorRouter`, and `RouterEngine`, including their namespaced structs. The nested submodules under
+`build-release-artifacts.sh`, and `check-storage-layout.sh`. The artifact and size gates cover
+`MantleAggregator`, `AggregatorRouter`, `RouterEngine`, `AdapterRegistry`, and the six adapter
+Executor and Quoter contracts. The storage-layout gate covers the first four, including the
+namespaced structs of the Router, the Engine, and the registry; the adapter contracts are
+deliberately left out of it. The nested submodules under
 `lib/openzeppelin-contracts-upgradeable/lib` are not compiled, so `--recursive` is not needed.
 
 ## Deploy
@@ -112,18 +115,25 @@ NETWORK=mantle-sepolia task VerifyAggregator
 |---|---|---|
 | `DeployAggregator` | `deployer` | Deploys `MantleAggregator`, checks its CREATE address and runtime code, and prints the address |
 | `VerifyAggregator` | none (read-only) | Requires the code at `envs.MANTLE_AGGREGATOR` to equal the compiled runtime exactly |
+| `DeployAdapterRegistry` | `deployer` | Checks the shared governance timelock, deploys the AdapterRegistry proxy bound to it, and emits a manifest |
+| `DeployAdapters` | `deployer` | Deploys the six protocol Executor/Quoter pairs and emits a manifest; registration is a separate timelock batch |
 | `DeployRouter` | `deployer` | Deploys the Router and Engine proxies paused and emits a manifest plus initial timelock configuration calldata |
 
 After a deployment, record the printed address as `envs.MANTLE_AGGREGATOR` in the profile and run
 `VerifyAggregator`. `DeployRouter` uses `script/router/DeployRouter.s.sol`; its required profile inputs and
 separate timelock activation are documented in [the Router guide](src/router/README.md#deployment-and-verification).
 
+The Router, the Engine, and the adapter registry share one governance timelock, which fixes the order
+of the system deployment. The full sequence covers each step's inputs, checks, and manifest, which
+steps are implemented and which are planned, and how to recover from a failed step. It is in the
+[deployment scripts guide](script/README.md).
+
 ### Profiles
 
 | Network | Chain ID | Profile |
 |---|---:|---|
-| `mantle-mainnet` | 5000 | The deployer key, its sender, and the aggregator address are `REPLACE_ME`; each task fails before contacting any network until they are filled |
-| `mantle-sepolia` | 5003 | Runnable development template that signs with public Anvil account 0; replace the wallet before a real deployment |
+| `mantle-mainnet` | 5000 | The deployer key, its sender, the aggregator address, the governance inputs, and the adapter factories are `REPLACE_ME`; each task fails before contacting any network until its inputs are filled |
+| `mantle-sepolia` | 5003 | Runnable development template that signs with public Anvil account 0; replace the wallet before a real deployment. The governance inputs and the adapter factories stay `REPLACE_ME`; the adapters target mainnet |
 
 A wallet declares the expected `sender` and one of four types:
 

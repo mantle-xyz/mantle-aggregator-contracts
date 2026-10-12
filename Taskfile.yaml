@@ -47,6 +47,18 @@ tasks:
       - task: _read_only_script
         vars: {SCRIPT_TARGET: script/VerifyAggregator.s.sol:VerifyAggregator}
 
+  DeployAdapterRegistry:
+    desc: Deploy the AdapterRegistry UUPS proxy bound to the shared governance timelock
+    cmds:
+      - task: _script
+        vars: {ROLE: deployer, SCRIPT_TARGET: script/adapter/DeployAdapterRegistry.s.sol:DeployAdapterRegistry}
+
+  DeployAdapters:
+    desc: Deploy the six protocol Executor/Quoter pairs; a timelock batch registers them later
+    cmds:
+      - task: _script
+        vars: {ROLE: deployer, SCRIPT_TARGET: script/adapter/DeployAdapters.s.sol:DeployAdapters}
+
   DeployRouter:
     desc: Deploy the Router and Engine UUPS proxies, paused pending timelock configuration
     cmds:

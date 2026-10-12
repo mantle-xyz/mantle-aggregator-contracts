@@ -92,6 +92,16 @@ deployed standalone Registry has no upgrade entrypoint and cannot be converted
 in place; any such deployment needs a separately reviewed migration and binding
 plan. No live migration is part of this implementation change.
 
+`script/adapter/DeployAdapterRegistry.s.sol` (task `DeployAdapterRegistry`) performs this
+deployment after `script/libraries/TimelockChecks.sol` confirms that the timelock runs the
+reviewed TimelockController code with exactly 48 hours, that the multisig holds the proposer,
+executor, and canceller roles, and that neither the deployer nor the guardian holds any role.
+These checks only see the accounts they are given; they cannot rule out another role holder or an
+operation already scheduled. `script/adapter/DeployAdapters.s.sol` (task `DeployAdapters`)
+deploys the six pairs above with their fixed callbacks and records the quote mode each one needs.
+Neither script registers adapters; that is a separate timelock batch. The full deployment order is
+in the [deployment scripts guide](../../script/README.md).
+
 To upgrade, deploy a compatible new implementation, then have the governance
 multisig schedule a TimelockController call to the Registry proxy containing
 `upgradeToAndCall(newImplementation, migrationData)`. Execute only after the
@@ -166,8 +176,9 @@ malicious *admitted delegatecall code*; registration is a high-trust governance 
 ## Verification
 
 ```sh
-forge test --match-path 'test/adapter/*' -vv
-forge test
+# --threads 1: the deployment-script tests write process-wide environment variables.
+forge test --match-path 'test/adapter/*' --threads 1 -vv
+forge test --threads 1
 forge fmt --check src/adapter test/adapter
 bash test/tools/contract-sizes.sh
 bash tools/check-contract-sizes.sh
