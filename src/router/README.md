@@ -3,7 +3,8 @@
 The router subsystem is the on-chain execution boundary for the aggregator. Phase one implements exact-input
 `swap` only. `AggregatorRouter` and `RouterEngine` are independently upgradeable UUPS
 implementations behind ERC1967 proxies. The Router retains protocol-fee policy management,
-fee accounting, and final net-output protection. Production SPOT policies must have zero fees.
+fee accounting, and final net-output protection. SPOT fees are governance-configurable; the initial
+bootstrap policy uses zero fees.
 
 This is development work, not a production-readiness or audit claim. Production protocol adapters,
 Mantle integration, and shared ABI agreement remain release dependencies.
@@ -49,6 +50,7 @@ Section numbers refer to **Router execution and settlement**, except where noted
 | Request and graph acceptance | Sections 5.2-5.4, 10 | Positive input is required; `minAmountOut = 0` and multi-hop routes returning to the input asset are accepted. Every hop must exchange distinct assets. |
 | Validation order | Sections 3, 5, 6; compilation Sections 7.4, 9.2 | Funding precedes Engine structural validation; all failures roll back funding. "Before external calls" means before protocol quote/execution, not before token funding calls. Protocol-specific payload checks occur in the corresponding Quoter/Executor. |
 | Candidate gas failure | Section 8.1 | A Quoter exhausting its registered cap is a failed quote. Insufficient transaction gas to evaluate a candidate causes `InsufficientQuoteGas`, not silent candidate omission. |
+| SPOT fee configuration | Section 10.1; updated product requirement | Zero is the bootstrap default. Governance may register and select nonzero rates below 10,000 bps without upgrading; prepared calls bind the policy hash. |
 | Fee address roles | Section 10.1 | The selected policy's recipient cannot equal this call's payer or recipient, including zero-fee policies. Historical fee-recipient addresses remain excluded from Engine binding. |
 | Prepare and route versions | Sections 5.2, 11.3 | `executionVersion`, `INTERFACE_VERSION` and `FORMAT_VERSION` have distinct responsibilities; exact hash encoding is specified below. |
 | Logs and error decoding | Sections 9.2, 10, 11.1 | Use the published `SwapSettled`, `HopExecuted` and positional error ABI; see the Engine guide for indexing and rollback rules. |
@@ -182,15 +184,24 @@ When `net == 0`, settlement performs no recipient token transfer, native unwrap 
 call. The zero-output receipt is still emitted after the remaining balance checks pass. Historical
 Router/Engine balances are never used to satisfy the minimum, including same-asset round trips.
 
-Production rejects nonzero SPOT policies. Nonzero fee behavior is exercised with an explicitly
-named test-only implementation that relaxes fee-rate admission, while using the same settlement.
-Enabling nonzero fees in production requires a separately reviewed governed upgrade.
+SPOT rates are configurable from 0 through 9,999 integer bps (`feeBps < 10_000`). Bootstrap registers
+and selects a zero-fee policy; zero is the initial setting, not a permanent contract restriction.
+To change the rate or treasury, governance registers a new immutable policy and selects its hash
+through the existing 48-hour Timelock. Both calls can execute in one atomic batch. Registration alone
+does not select the policy. No implementation upgrade or pause is required for a policy change.
+Governance can also select a previously registered, enabled zero-fee policy to return to free swaps.
+
+A policy change leaves `executionVersion()` unchanged but invalidates prepares carrying the previous
+`expectedFeePolicyHash`. The Router rejects those calls before funding and never silently charges
+the new rate. Nonzero fee, native payout, rounding, split aggregation and rollback tests run against
+the production Router implementation, without a fee-admission override.
 
 The current selected policy's `feeRecipient` cannot be this execution's payer or recipient, even
 when the fee rate is zero, matching Section 10.1's per-execution role check. This is not a permanent
 swap ban on a treasury: selecting a policy with another fee recipient removes that conflict.
 Separately, registering any policy permanently records its fee-recipient address as ineligible for
-Engine binding. Disabling a policy does not remove that historical role constraint.
+Engine binding. Disabling a policy does not remove that historical role constraint. The read-only
+`isFeeRecipient(address)` getter exposes that history across all rates for deployment checks.
 
 ## Route program and execution invariants
 
@@ -346,7 +357,7 @@ The script reuses the supplied 48-hour TimelockController. Before deploying, it 
 code and governance roles through `TimelockChecks` and requires the registry's governance to match.
 It deploys both implementations and atomically initialized UUPS proxies, leaves Router paused/unbound,
 and writes a deployment-only manifest with implementation identities and dependencies. It does not
-generate schedule/execute calldata or require `FEE_RECIPIENT`. Engine binding and zero-fee SPOT policy
+generate schedule/execute calldata or require `FEE_RECIPIENT`. Engine binding and the initial zero-fee SPOT policy
 configuration belong to `PrepareBootstrapBatch`, which prepares one atomic batch and can recheck
 the exact saved operation before execution. Activation remains a separate operator action. See the [deployment scripts guide](../../script/README.md) for the inputs, checks, and remaining
 bootstrap steps.

@@ -196,6 +196,18 @@ wallet and rejects broadcast flags. It generates one atomic timelock batch conta
 The Engine binding precedes fee registration so the Router can reject the Engine as a fee recipient.
 The batch does not unpause swaps. Any failed call reverts all nine calls.
 
+Zero is the initial fee setting. After bootstrap, governance can configure a different SPOT rate
+(`0 <= feeBps < 10_000`) through the existing 48-hour Timelock: register a new immutable policy,
+then select its hash with `setCurrentFeePolicy`. These two calls can share one atomic batch.
+Changing an already registered policy is not supported; switching back to an existing enabled
+zero-fee policy requires only the selection call. No Router or Engine upgrade is required.
+Prepare must bind the selected hash; requests carrying an old hash revert before funding.
+
+Bootstrap generation and saved-plan checks use `isFeeRecipient` to reject Engine addresses ever
+registered as fee recipients, at any rate and even after disabling the policy. Post-bootstrap
+verification checks the original zero-fee bootstrap configuration; a later governed policy change
+will intentionally differ from that baseline. It is not a general service health check.
+
 Generation inputs come from the selected profile:
 
 | Input | Meaning |
@@ -203,7 +215,7 @@ Generation inputs come from the selected profile:
 | `ROUTER_MANIFEST` | Reviewed output of `DeployRouter`, under `deployments/` |
 | `REGISTRY_MANIFEST` | Reviewed output of `DeployAdapterRegistry`, under `deployments/` |
 | `ADAPTERS_MANIFEST` | Reviewed output of `DeployAdapters`, under `deployments/` |
-| `FEE_RECIPIENT` | Dedicated nonzero treasury; kept even for the phase-one zero-fee policy |
+| `FEE_RECIPIENT` | Dedicated nonzero treasury; required even for the initial zero-fee policy |
 | `ADAPTER_<SOURCE>_QUOTE_GAS` | Positive measured quote gas limit, at most the Engine's configured cap |
 | `ADAPTER_<SOURCE>_REVISION` | Nonzero bytes32 identifier matching the off-chain IntegrationRevision |
 

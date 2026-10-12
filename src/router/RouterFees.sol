@@ -35,7 +35,8 @@ abstract contract RouterFees is RouterGovernance {
     }
     function engine() public view virtual returns (address);
 
-    function _isFeeRecipient(address account) internal view returns (bool) {
+    /// @notice Whether any registered policy has ever used this address as a fee recipient.
+    function isFeeRecipient(address account) public view returns (bool) {
         return _feeStorage().recipients[account];
     }
 
@@ -55,9 +56,8 @@ abstract contract RouterFees is RouterGovernance {
     function registerFeePolicy(FeePolicy calldata terms) external nonReentrant returns (bytes32 policyHash) {
         _requireGovernance();
         if (
-            terms.product == FeeProduct.NONE || terms.feeBps >= 10_000 || !_feeRateAllowed(terms.feeBps)
-                || terms.feeRecipient == address(0) || terms.feeRecipient == address(this)
-                || terms.feeRecipient == engine()
+            terms.product == FeeProduct.NONE || terms.feeBps >= 10_000 || terms.feeRecipient == address(0)
+                || terms.feeRecipient == address(this) || terms.feeRecipient == engine()
         ) revert InvalidFeePolicy();
         policyHash = hashFeePolicy(terms);
         FeeStorage storage s = _feeStorage();
@@ -110,11 +110,5 @@ abstract contract RouterFees is RouterGovernance {
     function _spotPolicy(bytes32 expected, address payer, address recipient) internal view returns (FeePolicy memory) {
         if (currentFeePolicy(FeeProduct.SPOT) != expected) revert FeePolicyMismatch();
         return _loadPolicy(expected, FeeProduct.SPOT, payer, recipient);
-    }
-
-    /// @dev Phase one follows the zero-fee SPOT policy. Fee accounting remains in settlement.
-    /// A future fee rule change requires a governed implementation upgrade, not a policy toggle.
-    function _feeRateAllowed(uint16 feeBps) internal pure virtual returns (bool) {
-        return feeBps == 0;
     }
 }

@@ -103,7 +103,7 @@ contract RouterSwapBoundaryTest is RouterTestBase {
         uint256 amount = bound(rawAmount, 1, 1e24);
         uint256 rate = bound(rawRate, 0, 20_000);
         uint8 payment = rawPayment % 3;
-        if (withFee) enableTestFee(100);
+        if (withFee) setSpotFee(100);
         v2.configure(rate, rate);
         uint256 gross = amount * rate / 10_000;
         uint256 fee = withFee ? gross / 100 : 0;
@@ -159,7 +159,7 @@ contract RouterSwapBoundaryTest is RouterTestBase {
     }
 
     function testSplitRoundTripSeparatesReturnedOutputFromUnspentInput() public {
-        enableTestFee(100);
+        setSpotFee(100);
         v2.configure(12_000, 12_000);
         bytes[] memory instructions = new bytes[](4);
         instructions[0] = B.single(0, 0, 1, 5000, 1, B.candidate(1, address(v), 1));
@@ -196,7 +196,7 @@ contract RouterSwapBoundaryTest is RouterTestBase {
         bool selfRecipient,
         uint8 rawPayment
     ) public {
-        enableTestFee(100);
+        setSpotFee(100);
         uint256 amount = 10_001;
         v2.configure(12_000, 12_000);
         uint256 gross = amount * 12_000 / 10_000;
@@ -243,7 +243,7 @@ contract RouterSwapBoundaryTest is RouterTestBase {
     }
 
     function testRoundTripNetMinimumRevertsAtomicallyThenRecovers() public {
-        enableTestFee(100);
+        setSpotFee(100);
         uint256 amount = 10_001;
         uint256 fee = amount / 100;
         uint256 net = amount - fee;

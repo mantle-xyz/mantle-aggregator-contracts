@@ -308,13 +308,23 @@ contract BootstrapTest is Test {
     }
 
     function testGenerationAndCheckRejectEngineAlreadyMarkedAsFeeRecipient() public freshInputs {
+        _rejectEngineFeeRecipient(0);
+    }
+
+    function testGenerationAndCheckRejectDisabledNonzeroEngineFeeRecipient() public freshInputs {
+        _rejectEngineFeeRecipient(25);
+    }
+
+    function _rejectEngineFeeRecipient(uint16 rate) private {
+        assertFalse(router.isFeeRecipient(address(engine)));
         PrepareBootstrapBatch.Batch memory batch = script.run();
         _schedule(batch);
         vm.warp(block.timestamp + 48 hours);
         vm.prank(address(timelock));
-        bytes32 policy = router.registerFeePolicy(FeePolicy(FeeProduct.SPOT, 0, address(engine)));
+        bytes32 policy = router.registerFeePolicy(FeePolicy(FeeProduct.SPOT, rate, address(engine)));
         vm.prank(address(timelock));
         router.setFeePolicyEnabled(policy, false);
+        assertTrue(router.isFeeRecipient(address(engine)));
         vm.expectRevert(AggregatorRouter.InvalidEngine.selector);
         vm.prank(address(timelock));
         router.setEngine(address(engine));

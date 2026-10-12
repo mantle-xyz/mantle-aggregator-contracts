@@ -189,22 +189,10 @@ abstract contract RouterTestBase is Test {
         preparedVersion = router.executionVersion();
     }
 
-    /// @dev Nonzero fee mechanics are exercised only through a governed TEST implementation.
-    /// Production RouterFees rejects every nonzero SPOT policy.
-    function enableTestFee(uint16 rate) internal {
-        pause();
-        FeeEnabledRouterHarness next = new FeeEnabledRouterHarness();
-        vm.prank(address(timelock));
-        router.upgradeToAndCall(address(next), "");
+    /// @dev Exercise the production fee policy path without upgrading either implementation.
+    function setSpotFee(uint16 rate) internal {
         spotHash = registerPolicy(FeeProduct.SPOT, rate, treasury);
         vm.prank(address(timelock));
         router.setCurrentFeePolicy(FeeProduct.SPOT, spotHash);
-        unpause();
-    }
-}
-
-contract FeeEnabledRouterHarness is AggregatorRouter {
-    function _feeRateAllowed(uint16 rate) internal pure override returns (bool) {
-        return rate < 10_000;
     }
 }

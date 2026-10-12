@@ -102,7 +102,7 @@ contract EngineExecutionTest is RouterTestBase {
         // The next two swaps consume 180 and 120, not proportions of the original input.
         v.configure(10_100, 10_100);
         v2.configure(19_900, 19_900);
-        enableTestFee(100);
+        setSpotFee(100);
         a.mint(address(engine), 55);
         b.mint(address(engine), 77);
         c.mint(address(engine), 99);
@@ -241,7 +241,7 @@ contract EngineExecutionTest is RouterTestBase {
 
     function testNativeOutputCanBeForwardedAndFeeStaysWrapped() public {
         ForwardNative forward = new ForwardNative(payable(recipient));
-        enableTestFee(100);
+        setSpotFee(100);
         SwapRequest memory req = swapReq(address(a), address(b), 10_000, 9900);
         req.tokenOut = router.NATIVE();
         req.recipient = address(forward);

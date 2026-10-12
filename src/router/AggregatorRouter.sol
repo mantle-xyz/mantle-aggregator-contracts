@@ -108,7 +108,7 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
         _requireGovernance();
         if (!paused()) revert UpgradeRequiresPause();
         if (
-            next.code.length == 0 || next == address(this) || _isFeeRecipient(next)
+            next.code.length == 0 || next == address(this) || isFeeRecipient(next)
                 || IRouterEngine(next).ROUTER() != address(this)
                 || address(IRouterEngine(next).REGISTRY()) != registry() || IRouterEngine(next).INTERFACE_VERSION() != 1
                 || IRouterEngine(next).executionRevision() == 0

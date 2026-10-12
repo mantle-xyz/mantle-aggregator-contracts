@@ -114,12 +114,8 @@ abstract contract BootstrapPlanScript is Script {
             if (exists || router.currentFeePolicy(FeeProduct.SPOT) != bytes32(0)) {
                 revert InvalidPlan("feePolicyExists");
             }
-            // Even a disabled policy permanently marks its recipient, which prevents Engine binding.
-            // Phase one admits only the zero-fee SPOT policy, so this is the sole possible collision.
-            bytes32 enginePolicy = router.hashFeePolicy(FeePolicy(FeeProduct.SPOT, 0, address(engine)));
-            (bool engineIsRecipient,) =
-                address(router).staticcall(abi.encodeCall(RouterFees.getFeePolicy, (enginePolicy)));
-            if (engineIsRecipient) revert InvalidPlan("engineFeeRecipient");
+            // Every registered rate marks its recipient permanently, including disabled policies.
+            if (router.isFeeRecipient(address(engine))) revert InvalidPlan("engineFeeRecipient");
         }
         for (uint256 i = 6; i < 9; ++i) {
             batch.targets[i] = address(router);

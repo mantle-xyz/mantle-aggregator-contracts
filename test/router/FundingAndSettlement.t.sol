@@ -112,7 +112,7 @@ contract RouterFundingAndSettlementTest is RouterTestBase {
     function testFuzzFinalPayoutMustBeExact(uint8 rawFault, bool toTreasury) public {
         SettlementToken.Fault fault = SettlementToken.Fault(bound(rawFault, 1, 3));
         output.setFault(address(router), toTreasury ? treasury : recipient, fault);
-        enableTestFee(100);
+        setSpotFee(100);
         SwapRequest memory req = _spot(AMOUNT, AMOUNT - FEE);
         bytes32 beforeState = _snapshot();
         vm.prank(user);
@@ -124,7 +124,7 @@ contract RouterFundingAndSettlementTest is RouterTestBase {
 
     function testFuzzRejectedPayoutRestoresFeeAndAllFunds(bool toTreasury) public {
         output.setFault(address(router), toTreasury ? treasury : recipient, SettlementToken.Fault.REJECT);
-        enableTestFee(100);
+        setSpotFee(100);
         SwapRequest memory req = _spot(AMOUNT, AMOUNT - FEE);
         bytes32 beforeState = _snapshot();
         vm.prank(user);
@@ -144,7 +144,7 @@ contract RouterFundingAndSettlementTest is RouterTestBase {
     }
 
     function testNetMinimumFailureRestoresFiniteAllowanceAndDust() public {
-        enableTestFee(100);
+        setSpotFee(100);
         SwapRequest memory req = _spot(AMOUNT, AMOUNT - FEE + 1);
         bytes32 beforeState = _snapshot();
         vm.prank(user);
@@ -160,7 +160,7 @@ contract RouterFundingAndSettlementTest is RouterTestBase {
         output.mint(address(v), amount);
         _approveInput(user, amount);
         uint256 fee = amount / 100;
-        enableTestFee(100);
+        setSpotFee(100);
         SwapRequest memory req = _spot(amount, amount - fee);
         vm.prank(user);
         ExecutionReceipt memory r = router.swap(req, route);
@@ -184,7 +184,7 @@ contract RouterFundingAndSettlementTest is RouterTestBase {
         uint256 payerBefore = input.balanceOf(payer);
         uint256 venueInputBefore = input.balanceOf(address(v));
         uint256 venueOutputBefore = output.balanceOf(address(v));
-        if (chargedFee) enableTestFee(100);
+        if (chargedFee) setSpotFee(100);
         SwapRequest memory spot = _spot(amount, net);
         vm.recordLogs();
         vm.prank(payer);
@@ -223,7 +223,7 @@ contract RouterFundingAndSettlementTest is RouterTestBase {
 
     function testNativeRecipientFailureAlsoRevertsWrappedFeeAndUnwrap() public {
         RejectNative receiver = new RejectNative();
-        enableTestFee(100);
+        setSpotFee(100);
         SwapRequest memory req = _spot(AMOUNT, AMOUNT - FEE);
         req.tokenOut = router.NATIVE();
         req.recipient = address(receiver);
