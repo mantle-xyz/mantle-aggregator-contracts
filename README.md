@@ -35,7 +35,7 @@ run on the macOS system bash 3.2.
 | `src/interfaces/` | Shared Router/Engine ABI and request/receipt types, plus Registry and protocol adapter integration interfaces |
 | `src/adapter/` | Adapter registry (UUPS proxy) and the Moe classic, Moe LB, and V3 protocol Quoter/Executor pairs, with their own `interfaces/`; see the [adapter README](src/adapter/README.md) |
 | `src/MantleAggregator.sol` | Empty V2 placeholder, independent of the AggregatorRouter proxy |
-| `script/` | Forge deployment and verification scripts; `script/router/DeployRouter.s.sol` deploys both proxies and prepares the initial timelock configuration payloads, `script/adapter/` deploys the adapter registry and the protocol pairs, `script/libraries/ScriptBroadcast.sol` resolves the Taskfile signer, and `script/libraries/TimelockChecks.sol` checks the shared governance timelock; the deployment order is in the [deployment scripts guide](script/README.md) |
+| `script/` | Forge deployment and verification scripts; `script/router/DeployRouter.s.sol` deploys both proxies under the shared timelock and writes a deployment manifest, `script/adapter/` deploys the adapter registry and the protocol pairs, `script/libraries/ScriptBroadcast.sol` resolves the Taskfile signer, and `script/libraries/TimelockChecks.sol` checks the shared governance timelock; the deployment order is in the [deployment scripts guide](script/README.md) |
 | `test/` | `router/` covers Router settlement, governance, and proxy integration; `engine/` covers execution, JIT, and route validation; `adapter/` covers the adapters, their Registry and Engine integration, their deployment scripts, and the opt-in fork suite; `helpers/` holds shared fixtures and mocks; `unit/` and `integration/` cover the placeholder and the deployment scripts; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
 | `tools/` | Release gates; `tools/deploy/` is the runtime behind `Taskfile.yaml` |
 | `deploy-config/<NETWORK>/<PROFILE>.yaml` | Network, wallets, and script inputs for one deployment profile |
@@ -117,7 +117,7 @@ NETWORK=mantle-sepolia task VerifyAggregator
 | `VerifyAggregator` | none (read-only) | Requires the code at `envs.MANTLE_AGGREGATOR` to equal the compiled runtime exactly |
 | `DeployAdapterRegistry` | `deployer` | Checks the shared governance timelock, deploys the AdapterRegistry proxy bound to it, and emits a manifest |
 | `DeployAdapters` | `deployer` | Deploys the six protocol Executor/Quoter pairs and emits a manifest; registration is a separate timelock batch |
-| `DeployRouter` | `deployer` | Deploys the Router and Engine proxies paused and emits a manifest plus initial timelock configuration calldata |
+| `DeployRouter` | `deployer` | Checks the shared governance timelock and registry binding, deploys the Router and Engine proxies paused, and emits a deployment manifest |
 
 After a deployment, record the printed address as `envs.MANTLE_AGGREGATOR` in the profile and run
 `VerifyAggregator`. `DeployRouter` uses `script/router/DeployRouter.s.sol`; its required profile inputs and

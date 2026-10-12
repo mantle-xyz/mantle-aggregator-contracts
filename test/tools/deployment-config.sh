@@ -620,27 +620,29 @@ test_taskfile_public_surface_and_mappings() {
 # Router inputs must come from the selected profile; inherited dependency addresses never fill gaps.
 test_router_task_profile_and_arguments() {
   local key expected_args
+  local -a router_keys=(TIMELOCK GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE)
   prepare_task_profile
   expect_fail task_env GOVERNANCE_MULTISIG="$TASK_AGGREGATOR" task DeployRouter
   assert_no_tool_calls "DeployRouter without profile dependencies"
-  for key in GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT; do
-    KEY="$key" ADDRESS="$TASK_AGGREGATOR" yq -i '.envs[strenv(KEY)] = strenv(ADDRESS)' "$task_profile"
-  done
-  yq -i '.envs.ROUTER_MAX_QUOTE_GAS = "1000000"' "$task_profile"
-  task_env GOVERNANCE_MULTISIG=stale ROUTER_MAX_QUOTE_GAS=123 task DeployRouter >/dev/null
+  fill_task_profile_envs "${router_keys[@]}"
+  # Fee configuration belongs to the shared bootstrap batch, not the proxy deployment.
+  yq -i 'del(.envs.FEE_RECIPIENT) | .envs.ROUTER_MAX_QUOTE_GAS = "1000000"' "$task_profile"
+  task_env TIMELOCK=stale GOVERNANCE_MULTISIG=stale FEE_RECIPIENT=stale \
+    ROUTER_MAX_QUOTE_GAS=123 task DeployRouter >/dev/null
   expected_args="$(printf '%s\n' script "$ROOT_DIR/script/router/DeployRouter.s.sol:DeployRouter" \
     --rpc-url http://task.invalid --private-key "$DEV_KEY" --sender "$DEV_SENDER")"
   assert_eq "$(forge_args)" "$expected_args"
   assert_log_line 'ENV_FOUNDRY_PROFILE=production'
   assert_log_line 'ENV_BROADCAST_MODE=EXTERNAL'
   assert_log_line "ENV_BROADCAST_SENDER=$DEV_SENDER"
-  for key in GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT; do
+  for key in "${router_keys[@]}"; do
     assert_log_line "ENV_$key=$TASK_AGGREGATOR"
   done
+  assert_log_line 'ENV_FEE_RECIPIENT='
   assert_log_line 'ENV_ROUTER_MAX_QUOTE_GAS=1000000'
-  yq -i 'del(.envs.ADAPTER_REGISTRY)' "$task_profile"
-  expect_fail task_env ADAPTER_REGISTRY="$TASK_AGGREGATOR" task DeployRouter
-  assert_no_tool_calls "DeployRouter with an inherited registry only"
+  for key in "${router_keys[@]}"; do
+    expect_task_requires_input DeployRouter "$key" "${router_keys[@]}"
+  done
 }
 
 # Sets each named profile env of the temporary profile to the task fixture address.

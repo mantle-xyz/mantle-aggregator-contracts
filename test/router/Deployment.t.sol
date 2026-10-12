@@ -1,69 +1,278 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
+
 import {Test} from "forge-std/Test.sol";
+import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
+import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {DeployRouter} from "../../script/router/DeployRouter.s.sol";
+import {TimelockChecks} from "../../script/libraries/TimelockChecks.sol";
+import {AdapterRegistry} from "../../src/adapter/AdapterRegistry.sol";
 import {AggregatorRouter} from "../../src/router/AggregatorRouter.sol";
 import {RouterEngine} from "../../src/engine/RouterEngine.sol";
-import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {FeeProduct} from "../../src/interfaces/RouterTypes.sol";
-import {RegistryMock, Wrapped, RoleMock} from "../helpers/Mocks.sol";
+import {Wrapped, RoleMock} from "../helpers/Mocks.sol";
 
+/// @dev These tests modify process-wide environment variables; run with --threads 1.
 contract RouterDeploymentTest is Test {
-    function testScriptDeploysPausedWithOnlyMultisigGovernance() public {
-        RegistryMock registry = new RegistryMock();
-        Wrapped wrapped = new Wrapped();
-        RoleMock operator_ = new RoleMock();
-        vm.setEnv("GOVERNANCE_MULTISIG", vm.toString(address(this)));
-        vm.setEnv("OPERATOR_MULTISIG", vm.toString(address(operator_)));
-        vm.setEnv("GUARDIAN", vm.toString(address(0x1001)));
-        vm.setEnv("ADAPTER_REGISTRY", vm.toString(address(registry)));
-        vm.setEnv("WRAPPED_NATIVE", vm.toString(address(wrapped)));
-        vm.setEnv("FEE_RECIPIENT", vm.toString(address(0x1002)));
-        vm.setEnv("BROADCAST_MODE", "EXTERNAL");
-        vm.setEnv("BROADCAST_SENDER", vm.toString(address(0xD3)));
-        DeployRouter deployer = new DeployRouter();
-        (AggregatorRouter router, RouterEngine engine, TimelockController timelock) = deployer.run();
-        vm.setEnv("BROADCAST_MODE", "");
-        vm.setEnv("BROADCAST_SENDER", vm.toString(address(0)));
+    bytes32 private constant IMPLEMENTATION_SLOT = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;
+    address private constant DEPLOYER = address(0xD3);
+    address private constant GUARDIAN = address(0x1001);
+
+    DeployRouter private script;
+    TimelockController private timelock;
+    AdapterRegistry private registry;
+    Wrapped private wrapped;
+    address private multisig;
+    address private operator;
+
+    function setUp() public {
+        script = new DeployRouter();
+        multisig = address(new RoleMock());
+        operator = address(new RoleMock());
+        address[] memory roles = new address[](1);
+        roles[0] = multisig;
+        timelock = new TimelockController(48 hours, roles, roles, address(0));
+        registry = _registry(address(timelock));
+        wrapped = new Wrapped();
+    }
+
+    function testDeploysOnlyPausedProxiesUnderSharedGovernance() public {
+        _deploymentEnv();
+        uint64 nonce = vm.getNonce(DEPLOYER);
+        _pinSigner();
+        (AggregatorRouter router, RouterEngine engine, TimelockController supplied) = script.run();
+        _clearSigner();
+        string memory manifest = _takeManifest(address(router));
+
+        // Four CREATEs only: no new Timelock and no replacement Registry.
+        assertEq(vm.getNonce(DEPLOYER), nonce + 4);
+        address routerImpl = vm.computeCreateAddress(DEPLOYER, nonce);
+        address engineImpl = vm.computeCreateAddress(DEPLOYER, nonce + 2);
+        assertEq(address(router), vm.computeCreateAddress(DEPLOYER, nonce + 1));
+        assertEq(address(engine), vm.computeCreateAddress(DEPLOYER, nonce + 3));
+        assertEq(vm.load(address(router), IMPLEMENTATION_SLOT), bytes32(uint256(uint160(routerImpl))));
+        assertEq(vm.load(address(engine), IMPLEMENTATION_SLOT), bytes32(uint256(uint160(engineImpl))));
+        assertEq(address(router).codehash, keccak256(type(ERC1967Proxy).runtimeCode));
+        assertEq(address(engine).codehash, keccak256(type(ERC1967Proxy).runtimeCode));
+        assertEq(address(supplied), address(timelock));
+        assertEq(router.governance(), registry.governance());
+        assertEq(engine.governance(), address(timelock));
+        assertEq(router.operator(), operator);
+        assertEq(router.guardian(), GUARDIAN);
+        assertEq(router.wrappedNative(), address(wrapped));
+        assertEq(router.registry(), address(registry));
         assertEq(router.engine(), address(0));
         assertTrue(router.paused());
+        assertEq(router.currentFeePolicy(FeeProduct.SPOT), bytes32(0));
         assertEq(engine.executionRevision(), 1);
         assertEq(engine.ROUTER(), address(router));
         assertEq(address(engine.REGISTRY()), address(registry));
-        assertEq(router.governance(), address(timelock));
+        assertEq(engine.MAX_INSTRUCTIONS(), 32);
+        assertEq(engine.MAX_JIT_CANDIDATES(), 8);
+        assertEq(engine.MAX_MERGE_INPUTS(), 4);
+        assertEq(engine.MAX_ROUTE_BYTES(), 65_536);
+        assertEq(engine.MAX_QUOTE_GAS(), 2_000_000);
+        assertEq(engine.QUOTE_GAS_RESERVE(), 50_000);
         assertEq(timelock.getMinDelay(), 48 hours);
-        assertTrue(timelock.hasRole(timelock.PROPOSER_ROLE(), address(this)));
-        assertTrue(timelock.hasRole(timelock.EXECUTOR_ROLE(), address(this)));
-        assertFalse(timelock.hasRole(timelock.EXECUTOR_ROLE(), address(0)));
-        assertFalse(timelock.hasRole(timelock.DEFAULT_ADMIN_ROLE(), address(this)));
-        assertTrue(timelock.hasRole(timelock.DEFAULT_ADMIN_ROLE(), address(timelock)));
-        string memory path = string.concat(
-            "deployments/router-", vm.toString(block.chainid), "-", vm.toString(address(router)), ".json"
-        );
-        string memory manifest = vm.readFile(path);
-        bytes32 implSlot = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;
-        address routerImpl = vm.parseJsonAddress(manifest, ".routerImplementation");
-        address engineImpl = vm.parseJsonAddress(manifest, ".engineImplementation");
-        assertEq(vm.load(address(router), implSlot), bytes32(uint256(uint160(routerImpl))));
-        assertEq(vm.load(address(engine), implSlot), bytes32(uint256(uint160(engineImpl))));
+
+        assertEq(vm.parseJsonUint(manifest, ".chainId"), block.chainid);
+        assertEq(vm.parseJsonAddress(manifest, ".deployer"), DEPLOYER);
+        assertEq(vm.parseJsonAddress(manifest, ".governanceMultisig"), multisig);
+        assertEq(vm.parseJsonAddress(manifest, ".operator"), operator);
+        assertEq(vm.parseJsonAddress(manifest, ".guardian"), GUARDIAN);
+        assertEq(vm.parseJsonAddress(manifest, ".router"), address(router));
+        assertEq(vm.parseJsonAddress(manifest, ".engine"), address(engine));
+        assertEq(vm.parseJsonAddress(manifest, ".timelock"), address(timelock));
+        assertEq(vm.parseJsonAddress(manifest, ".registry"), address(registry));
+        assertEq(vm.parseJsonAddress(manifest, ".wrappedNative"), address(wrapped));
+        assertEq(vm.parseJsonAddress(manifest, ".routerImplementation"), routerImpl);
+        assertEq(vm.parseJsonAddress(manifest, ".engineImplementation"), engineImpl);
         assertEq(vm.parseJsonBytes32(manifest, ".routerImplementationCodehash"), routerImpl.codehash);
         assertEq(vm.parseJsonBytes32(manifest, ".engineImplementationCodehash"), engineImpl.codehash);
-        bytes memory schedule = vm.parseJsonBytes(manifest, ".scheduleCalldata");
-        bytes memory execute = vm.parseJsonBytes(manifest, ".executeCalldata");
-        (bool scheduled,) = address(timelock).call(schedule);
-        assertTrue(scheduled);
-        (bool premature,) = address(timelock).call(execute);
-        assertFalse(premature);
+        assertEq(vm.parseJsonUint(manifest, ".routeFormatVersion"), engine.FORMAT_VERSION());
+        assertEq(vm.parseJsonUint(manifest, ".engineInterfaceVersion"), engine.INTERFACE_VERSION());
+        assertFalse(vm.keyExistsJson(manifest, ".scheduleCalldata"));
+        assertFalse(vm.keyExistsJson(manifest, ".executeCalldata"));
+        assertFalse(vm.keyExistsJson(manifest, ".spotFeePolicy"));
+    }
+
+    function testExistingTimelockCanBindEngineOnlyAfterDelay() public {
+        _deploymentEnv();
+        _pinSigner();
+        (AggregatorRouter router, RouterEngine engine,) = script.run();
+        _clearSigner();
+        _takeManifest(address(router));
+        bytes memory payload = abi.encodeCall(router.setEngine, (address(engine)));
+        bytes32 salt = keccak256("test binding");
+        vm.prank(multisig);
+        timelock.schedule(address(router), 0, payload, bytes32(0), salt, 48 hours);
+        bytes32 id = timelock.hashOperation(address(router), 0, payload, bytes32(0), salt);
+        vm.expectPartialRevert(TimelockController.TimelockUnexpectedOperationState.selector);
+        vm.prank(multisig);
+        timelock.execute(address(router), 0, payload, bytes32(0), salt);
         vm.warp(block.timestamp + 48 hours);
-        (bool activated,) = address(timelock).call(execute);
-        assertTrue(activated);
+        vm.prank(multisig);
+        timelock.execute(address(router), 0, payload, bytes32(0), salt);
+        assertTrue(timelock.isOperationDone(id));
         assertEq(router.engine(), address(engine));
-        assertEq(router.currentFeePolicy(FeeProduct.SPOT), vm.parseJsonBytes32(manifest, ".spotFeePolicy"));
         assertTrue(router.paused());
-        vm.prank(address(operator_));
-        router.setPaused(false);
-        assertFalse(router.paused());
-        assertTrue(router.executionVersion() != bytes32(0));
+    }
+
+    function testRejectsDifferentRegistryGovernanceBeforeBroadcast() public {
+        _deploymentEnv();
+        address[] memory roles = new address[](1);
+        roles[0] = multisig;
+        TimelockController other = new TimelockController(48 hours, roles, roles, address(0));
+        AdapterRegistry otherRegistry = _registry(address(other));
+        vm.setEnv("ADAPTER_REGISTRY", vm.toString(address(otherRegistry)));
+        _expectFailure(
+            abi.encodeWithSelector(
+                DeployRouter.RegistryGovernanceMismatch.selector,
+                address(otherRegistry),
+                address(timelock),
+                address(other)
+            )
+        );
+    }
+
+    function testRejectsDependenciesWithoutCodeBeforeBroadcast() public {
+        _deploymentEnv();
+        vm.setEnv("ADAPTER_REGISTRY", vm.toString(address(0xBAD)));
+        _expectFailure(abi.encodeWithSelector(DeployRouter.InvalidInput.selector, bytes32("ADAPTER_REGISTRY")));
+        vm.setEnv("ADAPTER_REGISTRY", vm.toString(address(registry)));
+        vm.setEnv("WRAPPED_NATIVE", vm.toString(address(0xBAD)));
+        _expectFailure(abi.encodeWithSelector(DeployRouter.InvalidInput.selector, bytes32("WRAPPED_NATIVE")));
+    }
+
+    function testRejectsRegistryWithoutGovernanceGetterBeforeBroadcast() public {
+        _deploymentEnv();
+        vm.setEnv("ADAPTER_REGISTRY", vm.toString(operator));
+        uint64 nonce = vm.getNonce(DEPLOYER);
+        _pinSigner();
+        vm.expectRevert();
+        script.run();
+        _clearSigner();
+        assertEq(vm.getNonce(DEPLOYER), nonce);
+    }
+
+    function testRejectsMissingOrUnreviewedTimelockBeforeBroadcast() public {
+        _deploymentEnv();
+        vm.setEnv("TIMELOCK", vm.toString(address(0xBAD)));
+        _expectFailure(abi.encodeWithSelector(TimelockChecks.TimelockWithoutCode.selector, address(0xBAD)));
+        vm.setEnv("TIMELOCK", vm.toString(operator));
+        // Operator is a contract but not the reviewed governance contract.
+        vm.setEnv("OPERATOR_MULTISIG", vm.toString(address(new RoleMock())));
+        _expectFailure(
+            abi.encodeWithSelector(
+                TimelockChecks.TimelockCodeMismatch.selector, operator, address(timelock).codehash, operator.codehash
+            )
+        );
+    }
+
+    function testRejectsWrongDelayAndOpenExecutionBeforeBroadcast() public {
+        _deploymentEnv();
+        vm.prank(address(timelock));
+        timelock.updateDelay(72 hours);
+        _expectFailure(
+            abi.encodeWithSelector(TimelockChecks.TimelockDelayMismatch.selector, address(timelock), uint256(72 hours))
+        );
+        vm.prank(address(timelock));
+        timelock.updateDelay(48 hours);
+        bytes32 executorRole = timelock.EXECUTOR_ROLE();
+        vm.prank(address(timelock));
+        timelock.grantRole(executorRole, address(0));
+        _expectFailure(abi.encodeWithSelector(TimelockChecks.OpenTimelockRole.selector, executorRole));
+    }
+
+    function testRejectsGovernanceRolesHeldByDeployerOperatorOrGuardian() public {
+        _deploymentEnv();
+        address[3] memory outsiders = [DEPLOYER, operator, GUARDIAN];
+        bytes32[4] memory roles = [
+            timelock.DEFAULT_ADMIN_ROLE(), timelock.PROPOSER_ROLE(), timelock.EXECUTOR_ROLE(), timelock.CANCELLER_ROLE()
+        ];
+        for (uint256 a; a < outsiders.length; ++a) {
+            for (uint256 r; r < roles.length; ++r) {
+                vm.prank(address(timelock));
+                timelock.grantRole(roles[r], outsiders[a]);
+                _expectFailure(
+                    abi.encodeWithSelector(TimelockChecks.UnexpectedTimelockRole.selector, roles[r], outsiders[a])
+                );
+                vm.prank(address(timelock));
+                timelock.revokeRole(roles[r], outsiders[a]);
+            }
+        }
+    }
+
+    function testRejectsInvalidRoleInputsBeforeBroadcast() public {
+        _deploymentEnv();
+        address delegated = makeAddr("delegated account");
+        vm.etch(delegated, abi.encodePacked(hex"ef0100", multisig));
+        address[3] memory invalid = [address(0xBAD), delegated, address(timelock)];
+        for (uint256 i; i < invalid.length; ++i) {
+            vm.setEnv("GOVERNANCE_MULTISIG", vm.toString(invalid[i]));
+            _expectFailure(abi.encodeWithSelector(DeployRouter.InvalidInput.selector, bytes32("GOVERNANCE_MULTISIG")));
+            vm.setEnv("GOVERNANCE_MULTISIG", vm.toString(multisig));
+            vm.setEnv("OPERATOR_MULTISIG", vm.toString(invalid[i]));
+            _expectFailure(abi.encodeWithSelector(DeployRouter.InvalidInput.selector, bytes32("OPERATOR_MULTISIG")));
+            vm.setEnv("OPERATOR_MULTISIG", vm.toString(operator));
+        }
+        address[2] memory invalidGuardians = [address(0), address(timelock)];
+        for (uint256 i; i < invalidGuardians.length; ++i) {
+            vm.setEnv("GUARDIAN", vm.toString(invalidGuardians[i]));
+            _expectFailure(abi.encodeWithSelector(DeployRouter.InvalidInput.selector, bytes32("GUARDIAN")));
+        }
+    }
+
+    function _registry(address governance) private returns (AdapterRegistry) {
+        return AdapterRegistry(
+            address(
+                new ERC1967Proxy(
+                    address(new AdapterRegistry()), abi.encodeCall(AdapterRegistry.initialize, (governance, GUARDIAN))
+                )
+            )
+        );
+    }
+
+    function _expectFailure(bytes memory reason) private {
+        uint64 nonce = vm.getNonce(DEPLOYER);
+        _pinSigner();
+        vm.expectRevert(reason);
+        script.run();
+        _clearSigner();
+        assertEq(vm.getNonce(DEPLOYER), nonce, "validation must precede broadcast");
+    }
+
+    function _deploymentEnv() private {
+        vm.setEnv("TIMELOCK", vm.toString(address(timelock)));
+        vm.setEnv("GOVERNANCE_MULTISIG", vm.toString(multisig));
+        vm.setEnv("OPERATOR_MULTISIG", vm.toString(operator));
+        vm.setEnv("GUARDIAN", vm.toString(GUARDIAN));
+        vm.setEnv("ADAPTER_REGISTRY", vm.toString(address(registry)));
+        vm.setEnv("WRAPPED_NATIVE", vm.toString(address(wrapped)));
+        // Fees belong to the later bootstrap step, so deployment must not parse this input.
+        vm.setEnv("FEE_RECIPIENT", "REPLACE_ME");
+        vm.setEnv("ROUTER_MAX_INSTRUCTIONS", "32");
+        vm.setEnv("ROUTER_MAX_JIT_CANDIDATES", "8");
+        vm.setEnv("ROUTER_MAX_MERGE_INPUTS", "4");
+        vm.setEnv("ROUTER_MAX_ROUTE_BYTES", "65536");
+        vm.setEnv("ROUTER_MAX_QUOTE_GAS", "2000000");
+        vm.setEnv("ROUTER_QUOTE_GAS_RESERVE", "50000");
+    }
+
+    function _pinSigner() private {
+        vm.setEnv("BROADCAST_MODE", "EXTERNAL");
+        vm.setEnv("BROADCAST_SENDER", vm.toString(DEPLOYER));
+    }
+
+    function _clearSigner() private {
+        vm.setEnv("BROADCAST_MODE", "");
+        vm.setEnv("BROADCAST_SENDER", vm.toString(address(0)));
+    }
+
+    function _takeManifest(address router) private returns (string memory manifest) {
+        string memory path =
+            string.concat("deployments/router-", vm.toString(block.chainid), "-", vm.toString(router), ".json");
+        manifest = vm.readFile(path);
         vm.removeFile(path);
     }
 }

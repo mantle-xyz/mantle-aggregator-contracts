@@ -202,21 +202,26 @@ order identity must not be tied to a transient prepare version; that policy belo
 ## Deployment and verification
 
 `task DeployRouter NETWORK=<network> PROFILE=<profile>` uses the existing multi-wallet deployer runner.
-The profile must supply GOVERNANCE_MULTISIG, OPERATOR_MULTISIG, GUARDIAN, ADAPTER_REGISTRY,
-WRAPPED_NATIVE and FEE_RECIPIENT. Optional resource inputs are `ROUTER_MAX_INSTRUCTIONS`,
+The profile must supply `TIMELOCK`, `GOVERNANCE_MULTISIG`, `OPERATOR_MULTISIG`, `GUARDIAN`,
+`ADAPTER_REGISTRY` and `WRAPPED_NATIVE`. Optional resource inputs are `ROUTER_MAX_INSTRUCTIONS`,
 `ROUTER_MAX_JIT_CANDIDATES`, `ROUTER_MAX_MERGE_INPUTS`, `ROUTER_MAX_ROUTE_BYTES`,
 `ROUTER_MAX_QUOTE_GAS` and `ROUTER_QUOTE_GAS_RESERVE`. No production addresses are guessed.
 Direct Forge use follows ScriptBroadcast's EXTERNAL or LEGACY_PRIVATE_KEY mode.
 
-The script deploys a 48-hour TimelockController, both implementations and atomically initialized
-proxies. It leaves Router paused/unbound and writes a manifest with implementation identities,
-dependencies, zero-fee policy hash, and schedule/execute calldata. The scheduled batch binds Engine,
-registers the SPOT policy and selects it. Activation remains a separate operator action.
+The script reuses the supplied 48-hour TimelockController. Before deploying, it checks its runtime
+code and governance roles through `TimelockChecks` and requires the registry's governance to match.
+It deploys both implementations and atomically initialized UUPS proxies, leaves Router paused/unbound,
+and writes a deployment-only manifest with implementation identities and dependencies. It does not
+generate schedule/execute calldata or require `FEE_RECIPIENT`. Engine binding and zero-fee SPOT policy
+configuration belong to the planned shared bootstrap batch; activation remains a separate operator
+action. See the [deployment scripts guide](../../script/README.md) for the inputs, checks, and remaining
+bootstrap steps.
 
 Run `forge test --offline --threads 1`, the repository release/size/dependency/storage gates, and
-shell-tool regressions. Deployment tests validate the emitted configuration batch using the actual
-timelock. Upgrade tests cover initializer locks, authorization, coordinated upgrades, preserved
-configuration/allowances, stale prepares, failed upgrades and a new isolated storage extension.
+shell-tool regressions. Deployment tests cover shared governance bindings, pre-deployment rejection
+of invalid inputs, and the deployment-only manifest. Upgrade tests cover initializer locks, authorization,
+coordinated upgrades, preserved configuration/allowances, stale prepares, failed upgrades and a new
+isolated storage extension.
 The storage gate checks ordinary layouts and compiler-materialized namespaced structs; namespace
 tests separately verify actual proxy writes at ERC-7201 locations.
 

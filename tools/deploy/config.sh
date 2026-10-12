@@ -182,7 +182,7 @@ require_task_profile_envs() {
   local -a required=()
   case "$script_target" in
     script/DeployAggregator.s.sol:DeployAggregator) ;;
-    script/router/DeployRouter.s.sol:DeployRouter) required=(GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT) ;;
+    script/router/DeployRouter.s.sol:DeployRouter) required=(TIMELOCK GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE) ;;
     script/adapter/DeployAdapterRegistry.s.sol:DeployAdapterRegistry) required=(TIMELOCK GOVERNANCE_MULTISIG ADAPTER_REGISTRY_GUARDIAN) ;;
     script/adapter/DeployAdapters.s.sol:DeployAdapters)
       required=(ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY

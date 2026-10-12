@@ -29,7 +29,9 @@ address. Nothing on chain checks that the Router and the registry share it:
 - `AggregatorRouter.initialize` only requires the registry to have code.
 - `RouterEngine.initialize` copies the Router's governance.
 
-The scripts have to enforce it.
+`DeployRouter` enforces the shared Router/registry binding before deployment. The Engine then
+inherits that governance from the Router. Both Router and Engine use UUPS proxies; upgrades are
+authorized through the shared timelock while the Router is paused.
 
 ## Deployment order
 
@@ -39,7 +41,7 @@ The scripts have to enforce it.
 | 1 | Deploy the governance timelock | `DeployGovernance` | Planned |
 | 2 | Deploy the adapter registry | `DeployAdapterRegistry` | Implemented |
 | 3 | Deploy the protocol adapters | `DeployAdapters` | Implemented |
-| 4 | Deploy the Router and the Engine | `DeployRouter` | Implemented; must change before a shared-governance deployment |
+| 4 | Deploy the Router and the Engine | `DeployRouter` | Implemented |
 | 5 | Generate the bootstrap batch | `PrepareBootstrapBatch` | Planned |
 | 6 | Schedule and execute the batch | Governance multisig | Manual |
 | 7 | Verify the deployment | `VerifyDeployment` | Planned |
@@ -160,18 +162,24 @@ Notes:
 `task DeployRouter` is documented in the
 [Router guide](../src/router/README.md#deployment-and-verification).
 
-Today it creates its own TimelockController, so a Router deployed with it is governed by a different
-timelock than the registry. It also writes a three-call configuration batch (`setEngine`,
-`registerFeePolicy`, `setCurrentFeePolicy`) with a fixed 48-hour delay.
+The profile must provide `TIMELOCK`, `GOVERNANCE_MULTISIG`, `OPERATOR_MULTISIG`, `GUARDIAN`,
+`ADAPTER_REGISTRY`, and `WRAPPED_NATIVE`. It reuses the existing timelock; it does not create one.
+`FEE_RECIPIENT` is not a deployment input. Fee configuration belongs to the shared bootstrap batch
+in step 5.
 
-Do not use it for a shared-governance deployment until it changes as follows:
+Before deploying, the script:
 
-- `TIMELOCK` becomes a required input instead of a new timelock.
-- The multisig must pass `TimelockChecks.isContractAccount`.
-- `TimelockChecks` runs with the deployer, the operator, and the guardian as accounts that may hold
-  no timelock role.
-- The script requires `ADAPTER_REGISTRY`'s `governance()` to equal `TIMELOCK`.
-- The configuration batch moves to step 5.
+- Requires the governance multisig to pass `TimelockChecks.isContractAccount`.
+- Reuses the timelock code, 48-hour delay, multisig role, closed-role, and self-admin checks described
+  in step 2, with the deployer, operator, and guardian required to hold no timelock role.
+- Requires `ADAPTER_REGISTRY`'s `governance()` to equal `TIMELOCK`.
+- Validates the configured Engine limits before narrowing their integer widths.
+
+It deploys both implementations and atomically initialized UUPS proxies. The Router stays paused,
+without an Engine binding or an active fee policy. The Engine binds to that Router and registry.
+It writes `deployments/router-<chainId>-<router>.json` with the deployment identities and dependencies;
+it emits no schedule or execute calldata. Bootstrap and operator activation remain separate steps.
+The timelock checks have the same provenance and role-enumeration limits described in step 2.
 
 ### 5. Bootstrap batch (planned)
 
@@ -259,7 +267,5 @@ until the Router is paused again.
 - **Batch shape.** One bootstrap batch (the proposed default) or two separate batches.
 - **Guardians.** Whether the Router and the registry share one guardian. The proposed default is
   yes, with both rotated in one batch.
-- **Engine upgradeability.** The architecture document describes a non-upgradeable Engine, while the
-  implementation is a UUPS proxy that governance can upgrade while paused.
 - **Sepolia.** Whether to deploy adapters there. The proposed default is no, because the adapters
   target mainnet.

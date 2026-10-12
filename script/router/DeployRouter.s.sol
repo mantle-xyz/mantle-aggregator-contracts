@@ -1,29 +1,48 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 import {ScriptBroadcast} from "../libraries/ScriptBroadcast.sol";
+import {TimelockChecks} from "../libraries/TimelockChecks.sol";
 import {Script, console2} from "forge-std/Script.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {AggregatorRouter} from "../../src/router/AggregatorRouter.sol";
-import {RouterFees} from "../../src/router/RouterFees.sol";
 import {RouterEngine} from "../../src/engine/RouterEngine.sol";
 import {IAdapterRegistry} from "../../src/interfaces/IAdapterRegistry.sol";
-import {FeePolicy, FeeProduct} from "../../src/interfaces/RouterTypes.sol";
+import {IAdapterRegistryManagement} from "../../src/adapter/interfaces/IAdapterRegistryManagement.sol";
 
-/// @notice Deploys Router only. Registry and protocol implementations must already exist.
-/// @dev Leaves swap paused. Initial configuration still requires the 48h timelock.
+/// @notice Deploys Router and Engine UUPS proxies bound to the existing shared governance timelock.
+/// @dev Leaves swaps paused and Engine unbound. The shared bootstrap batch configures them later.
+///      TimelockChecks verifies visible governance state, not deployment provenance or unknown role holders.
 contract DeployRouter is Script {
+    error InvalidInput(bytes32 field);
+    error RegistryGovernanceMismatch(address registry, address expected, address actual);
+
     function run() external returns (AggregatorRouter router, RouterEngine engine, TimelockController timelock) {
         ScriptBroadcast.Signer memory signer = ScriptBroadcast.resolveUnbound(vm, "DEPLOYER_PRIVATE_KEY");
+        timelock = TimelockController(payable(vm.envAddress("TIMELOCK")));
         address multisig = vm.envAddress("GOVERNANCE_MULTISIG");
         address operator_ = vm.envAddress("OPERATOR_MULTISIG");
         address guardian_ = vm.envAddress("GUARDIAN");
         address registry = vm.envAddress("ADAPTER_REGISTRY");
         address wrapped = vm.envAddress("WRAPPED_NATIVE");
-        address treasury = vm.envAddress("FEE_RECIPIENT");
-        require(multisig.code.length > 0 && operator_.code.length > 0, "multisigs must be deployed contracts");
-        require(guardian_ != address(0) && treasury != address(0), "missing role/treasury");
-        require(treasury != multisig && treasury != operator_ && treasury != guardian_, "separate treasury from roles");
+        if (!TimelockChecks.isContractAccount(multisig) || multisig == address(timelock)) {
+            revert InvalidInput("GOVERNANCE_MULTISIG");
+        }
+        if (!TimelockChecks.isContractAccount(operator_) || operator_ == address(timelock)) {
+            revert InvalidInput("OPERATOR_MULTISIG");
+        }
+        if (guardian_ == address(0) || guardian_ == address(timelock)) revert InvalidInput("GUARDIAN");
+        address[] memory outsiders = new address[](3);
+        outsiders[0] = signer.account;
+        outsiders[1] = operator_;
+        outsiders[2] = guardian_;
+        TimelockChecks.requireGovernanceTimelock(address(timelock), multisig, outsiders);
+        if (registry.code.length == 0) revert InvalidInput("ADAPTER_REGISTRY");
+        address registryGovernance = IAdapterRegistryManagement(registry).governance();
+        if (registryGovernance != address(timelock)) {
+            revert RegistryGovernanceMismatch(registry, address(timelock), registryGovernance);
+        }
+        if (wrapped.code.length == 0) revert InvalidInput("WRAPPED_NATIVE");
         uint256 instructionLimit = vm.envOr("ROUTER_MAX_INSTRUCTIONS", uint256(32));
         uint256 candidateLimit = vm.envOr("ROUTER_MAX_JIT_CANDIDATES", uint256(8));
         uint256 mergeLimit = vm.envOr("ROUTER_MAX_MERGE_INPUTS", uint256(4));
@@ -46,10 +65,7 @@ contract DeployRouter is Script {
             uint32(quoteGas),
             uint32(reserve)
         );
-        address[] memory roles = new address[](1);
-        roles[0] = multisig;
         ScriptBroadcast.start(vm, signer);
-        timelock = new TimelockController(48 hours, roles, roles, address(0));
         AggregatorRouter impl = new AggregatorRouter();
         router = AggregatorRouter(
             payable(address(
@@ -77,36 +93,24 @@ contract DeployRouter is Script {
         console2.log("Router proxy", address(router));
         console2.log("Engine implementation", address(engineImpl));
         console2.log("Engine proxy (not activated)", address(engine));
-        _writeConfiguration(router, engine, timelock, treasury, address(impl), address(engineImpl));
+        _writeManifest(router, engine, signer.account, multisig, address(impl), address(engineImpl));
     }
 
-    function _writeConfiguration(
+    /// @dev Written during simulation; addresses must be verified on chain after broadcast.
+    function _writeManifest(
         AggregatorRouter router,
         RouterEngine engine,
-        TimelockController timelock,
-        address treasury,
+        address deployer,
+        address multisig,
         address routerImplementation,
         address engineImplementation
     ) private {
-        FeePolicy memory spot = FeePolicy(FeeProduct.SPOT, 0, treasury);
-        bytes32 spotHash = router.hashFeePolicy(spot);
-        address[] memory targets = new address[](3);
-        uint256[] memory values = new uint256[](3);
-        bytes[] memory payloads = new bytes[](3);
-        for (uint256 i; i < 3; ++i) {
-            targets[i] = address(router);
-        }
-        payloads[0] = abi.encodeCall(router.setEngine, (address(engine)));
-        payloads[1] = abi.encodeCall(RouterFees.registerFeePolicy, (spot));
-        payloads[2] = abi.encodeCall(RouterFees.setCurrentFeePolicy, (FeeProduct.SPOT, spotHash));
-        bytes32 salt =
-            keccak256(abi.encode("ROUTER_INITIAL_CONFIGURATION", block.chainid, address(router), address(engine)));
-        bytes memory schedule =
-            abi.encodeCall(TimelockController.scheduleBatch, (targets, values, payloads, bytes32(0), salt, 48 hours));
-        bytes memory execute =
-            abi.encodeCall(TimelockController.executeBatch, (targets, values, payloads, bytes32(0), salt));
         string memory object = "router";
         vm.serializeUint(object, "chainId", block.chainid);
+        vm.serializeAddress(object, "deployer", deployer);
+        vm.serializeAddress(object, "governanceMultisig", multisig);
+        vm.serializeAddress(object, "operator", router.operator());
+        vm.serializeAddress(object, "guardian", router.guardian());
         vm.serializeAddress(object, "router", address(router));
         vm.serializeAddress(object, "routerImplementation", routerImplementation);
         vm.serializeAddress(object, "engineImplementation", engineImplementation);
@@ -116,11 +120,8 @@ contract DeployRouter is Script {
         vm.serializeAddress(object, "wrappedNative", router.wrappedNative());
         vm.serializeUint(object, "routeFormatVersion", engine.FORMAT_VERSION());
         vm.serializeUint(object, "engineInterfaceVersion", engine.INTERFACE_VERSION());
-        vm.serializeBytes32(object, "spotFeePolicy", spotHash);
         vm.serializeAddress(object, "engine", address(engine));
-        vm.serializeAddress(object, "timelock", address(timelock));
-        vm.serializeBytes(object, "scheduleCalldata", schedule);
-        string memory json = vm.serializeBytes(object, "executeCalldata", execute);
+        string memory json = vm.serializeAddress(object, "timelock", router.governance());
         vm.writeJson(
             json,
             string.concat("deployments/router-", vm.toString(block.chainid), "-", vm.toString(address(router)), ".json")
