@@ -94,6 +94,26 @@ Error decoders must use the new two-field `QuoteFailed` and three-field `Executo
 the earlier one-field selectors no longer apply. Call signatures, route encoding, quote sandbox
 boundaries and persistent/transient storage layouts are unchanged.
 
+## JIT quote gas budgets
+
+The Registry's `quoteGasLimit` caps gas forwarded to the Quoter itself in both STATIC and
+SANDBOX_CALL modes. Sandbox framing does not consume that allowance. Engine budgets both nested
+EIP-150 boundaries (proxy delegation and the inner Quoter call), plus payload-sized memory/copy
+cost and fixed framing overhead. The outer call separately retains `QUOTE_GAS_RESERVE`.
+These allowances reserve gas; unused gas returns to the caller, rather than being charged as a fee.
+
+Each bounded quote call checks available gas **after** calldata encoding. Insufficient transaction
+gas reverts with `InsufficientQuoteGas()` instead of silently skipping a viable candidate. The
+sandbox checks again before calling the Quoter and propagates its own budget error. A Quoter
+that actually reverts, exhausts its configured cap or returns malformed data remains a failed quote:
+a baseline failure reverts, while an optional candidate is skipped. Quoter revert data cannot spoof
+the Engine's budget error or the sandbox result. All sandbox state changes still roll back.
+
+The framing allowance targets the current ERC1967 proxy, sandbox ABI and Prague compiler pipeline.
+Changes to that path require rechecking its gas bounds. `test/engine/QuoteGas.t.sol` exercises
+proxied calls near the 2,000,000-gas configured maximum, the largest allowed route payload,
+underfunded transactions, over-budget Quoters and spoofed budget errors.
+
 ## Per-hop execution events
 
 `HopExecuted(instructionIndex, candidateIndex, adapterId, amountIn, amountOut)` is emitted by the

@@ -36,7 +36,7 @@ contract RouterEngine is IRouterEngine, Initializable, UUPSUpgradeable, Reentran
         uint64 executionRevision;
     }
     bytes32 private constant ENGINE_SLOT = 0xddd5765889a396f0a356c86910dc36eac914c8d00cebbbd48d8ea66e83ebb800;
-    uint256 private constant SANDBOX_OVERHEAD = 40_000;
+    uint256 private constant SANDBOX_FRAME_OVERHEAD = 10_000;
 
     struct Limits {
         uint16 instructions;
@@ -56,7 +56,6 @@ contract RouterEngine is IRouterEngine, Initializable, UUPSUpgradeable, Reentran
     error QuoteFailed(uint16 instructionIndex, uint16 adapterId);
     error QuoteResult(uint256 amountOut);
     error InvalidSandbox();
-    error InsufficientQuoteGas();
     /// @notice The selected Executor call failed; both indices refer to the original route.
     error ExecutorFailed(uint16 instructionIndex, uint8 candidateIndex, uint16 adapterId);
     error CallbackFailed();
@@ -289,20 +288,32 @@ contract RouterEngine is IRouterEngine, Initializable, UUPSUpgradeable, Reentran
         returns (bool ok, uint256 value)
     {
         IAdapterRegistry.AdapterEntry memory e = c.entry;
-        uint256 callGas = uint256(e.quoteGasLimit);
-        if (e.quoteMode == IAdapterRegistry.QuoteMode.SANDBOX_CALL) callGas += SANDBOX_OVERHEAD;
-        if (gasleft() < callGas + callGas / 63 + QUOTE_GAS_RESERVE()) revert InsufficientQuoteGas();
         if (e.quoteMode == IAdapterRegistry.QuoteMode.STATIC) {
             return BoundedCall.word(
-                e.quoter, abi.encodeCall(IProtocolQuoter.quoteExactIn, (input, output, amount, c.data)), callGas, true
+                e.quoter,
+                abi.encodeCall(IProtocolQuoter.quoteExactIn, (input, output, amount, c.data)),
+                e.quoteGasLimit,
+                true,
+                QUOTE_GAS_RESERVE()
             );
         }
         return BoundedCall.sandbox(
             address(this),
             abi.encodeCall(this.quoteSandbox, (e.quoter, input, output, amount, c.data, e.quoteGasLimit)),
-            callGas,
-            QuoteResult.selector
+            _sandboxGas(e.quoteGasLimit, c.data.length),
+            QuoteResult.selector,
+            QUOTE_GAS_RESERVE()
         );
+    }
+
+    function _sandboxGas(uint256 quoteGas, uint256 dataLength) private pure returns (uint256) {
+        // Both fresh frames copy the payload: proxy calldata, then the sandbox's quoter calldata.
+        // Extra words cover ABI headers and scratch space; 6*w + w*w/512 covers copy + memory cost.
+        uint256 words = (dataLength + 31) / 32 + 32;
+        uint256 frame = SANDBOX_FRAME_OVERHEAD + 6 * words + words * words / 512;
+        // Self-CALL -> proxy DELEGATECALL -> sandbox CALL -> quoter. Budget the inner two caps;
+        // BoundedCall.sandbox checks the outer self-CALL separately after encoding its calldata.
+        return BoundedCall.gasRequired(BoundedCall.gasRequired(quoteGas, frame), frame);
     }
 
     function quoteSandbox(
@@ -315,7 +326,7 @@ contract RouterEngine is IRouterEngine, Initializable, UUPSUpgradeable, Reentran
     ) external {
         if (msg.sender != address(this) || StepContext.phase() != StepContext.QUOTE || !_reentrancyGuardEntered()) revert InvalidSandbox();
         (bool ok, uint256 out) = BoundedCall.word(
-            quoter, abi.encodeCall(IProtocolQuoter.quoteExactIn, (input, output, amount, data)), gasLimit, false
+            quoter, abi.encodeCall(IProtocolQuoter.quoteExactIn, (input, output, amount, data)), gasLimit, false, 0
         );
         if (!ok) revert InvalidSandbox();
         revert QuoteResult(out); // revert only this child frame, rolling back quoter/pool effects
