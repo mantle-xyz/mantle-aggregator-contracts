@@ -213,8 +213,8 @@ code and governance roles through `TimelockChecks` and requires the registry's g
 It deploys both implementations and atomically initialized UUPS proxies, leaves Router paused/unbound,
 and writes a deployment-only manifest with implementation identities and dependencies. It does not
 generate schedule/execute calldata or require `FEE_RECIPIENT`. Engine binding and zero-fee SPOT policy
-configuration belong to the planned shared bootstrap batch; activation remains a separate operator
-action. See the [deployment scripts guide](../../script/README.md) for the inputs, checks, and remaining
+configuration belong to `PrepareBootstrapBatch`, which prepares one atomic batch and can recheck
+the exact saved operation before execution. Activation remains a separate operator action. See the [deployment scripts guide](../../script/README.md) for the inputs, checks, and remaining
 bootstrap steps.
 
 Run `forge test --offline --threads 1`, the repository release/size/dependency/storage gates, and

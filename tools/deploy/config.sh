@@ -34,6 +34,8 @@ _profile_script_name() {
     MANTLE_AGGREGATOR|GOVERNANCE_MULTISIG|OPERATOR_MULTISIG|GUARDIAN|WRAPPED_NATIVE|FEE_RECIPIENT|TIMELOCK) return 0 ;;
     # Per-source factories match by suffix, so ADAPTER_FORK, which opts into the fork tests, stays usable.
     ADAPTER_REGISTRY|ADAPTER_REGISTRY_GUARDIAN|ADAPTER_*_FACTORY|ROUTER_*) return 0 ;;
+    ROUTER_MANIFEST|REGISTRY_MANIFEST|ADAPTERS_MANIFEST|BOOTSTRAP_CHECK_FILE) return 0 ;;
+    ADAPTER_*_QUOTE_GAS|ADAPTER_*_REVISION) return 0 ;;
     BROADCAST_MODE|BROADCAST_SENDER) return 0 ;;
     # Legacy-mode keys such as DEPLOYER_PRIVATE_KEY. Task runs always sign in EXTERNAL mode, so no
     # inherited key, for the current role set or a future one, ever reaches Forge.
@@ -187,6 +189,17 @@ require_task_profile_envs() {
     script/adapter/DeployAdapters.s.sol:DeployAdapters)
       required=(ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY
         ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY)
+      ;;
+    script/router/PrepareBootstrapBatch.s.sol:PrepareBootstrapBatch)
+      if [[ -n "${BOOTSTRAP_CHECK_FILE:-}" ]]; then
+        required=(BOOTSTRAP_CHECK_FILE)
+      else
+        required=(ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST FEE_RECIPIENT
+          ADAPTER_MOE_CLASSIC_QUOTE_GAS ADAPTER_MOE_CLASSIC_REVISION
+          ADAPTER_MOE_LB_QUOTE_GAS ADAPTER_MOE_LB_REVISION ADAPTER_AGNI_QUOTE_GAS ADAPTER_AGNI_REVISION
+          ADAPTER_FLUXION_QUOTE_GAS ADAPTER_FLUXION_REVISION ADAPTER_OKU_QUOTE_GAS ADAPTER_OKU_REVISION
+          ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION)
+      fi
       ;;
     script/VerifyAggregator.s.sol:VerifyAggregator) required=(MANTLE_AGGREGATOR) ;;
     *) deploy_config_error "unsupported deployment script target: $script_target" || return 1 ;;

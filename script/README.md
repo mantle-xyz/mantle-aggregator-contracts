@@ -9,6 +9,7 @@ safeguards are described in the [root README](../README.md#deploy).
 |---|---|
 | `DeployAggregator.s.sol`, `VerifyAggregator.s.sol` | Deploy and verify the empty `MantleAggregator` placeholder |
 | `router/DeployRouter.s.sol` | Router and Engine proxies |
+| `router/PrepareBootstrapBatch.s.sol` | Read-only bootstrap preparation and pre-execution checks |
 | `adapter/DeployAdapterRegistry.s.sol` | AdapterRegistry proxy |
 | `adapter/DeployAdapters.s.sol` | The six protocol Executor/Quoter pairs |
 | `libraries/ScriptBroadcast.sol` | Resolves the signer the runner selected |
@@ -42,7 +43,7 @@ authorized through the shared timelock while the Router is paused.
 | 2 | Deploy the adapter registry | `DeployAdapterRegistry` | Implemented |
 | 3 | Deploy the protocol adapters | `DeployAdapters` | Implemented |
 | 4 | Deploy the Router and the Engine | `DeployRouter` | Implemented |
-| 5 | Generate the bootstrap batch | `PrepareBootstrapBatch` | Planned |
+| 5 | Generate the bootstrap batch | `PrepareBootstrapBatch` | Implemented |
 | 6 | Schedule and execute the batch | Governance multisig | Manual |
 | 7 | Verify the deployment | `VerifyDeployment` | Planned |
 | 8 | Unpause swaps | Operator multisig | Manual |
@@ -181,32 +182,59 @@ It writes `deployments/router-<chainId>-<router>.json` with the deployment ident
 it emits no schedule or execute calldata. Bootstrap and operator activation remain separate steps.
 The timelock checks have the same provenance and role-enumeration limits described in step 2.
 
-### 5. Bootstrap batch (planned)
+### 5. Bootstrap batch
 
-`PrepareBootstrapBatch` will be read-only. It will generate one atomic timelock batch containing:
+`task PrepareBootstrapBatch NETWORK=<network> PROFILE=<profile>` is read-only. It selects no
+wallet and rejects broadcast flags. It generates one atomic timelock batch containing exactly:
 
-- `registerAdapter` for each of the six pairs.
-- `setEngine`.
-- `registerFeePolicy(SPOT, 0, FEE_RECIPIENT)`.
-- `setCurrentFeePolicy`.
+1. Six `registerAdapter` calls in the deployment manifest's fixed source order.
+2. `setEngine`.
+3. `registerFeePolicy(SPOT, 0, FEE_RECIPIENT)`.
+4. `setCurrentFeePolicy` for that policy.
 
-It will read `Engine.MAX_QUOTE_GAS()` and `TIMELOCK.getMinDelay()` from chain rather than taking
-them as inputs. Before generating, it will check:
+The Engine binding precedes fee registration so the Router can reject the Engine as a fee recipient.
+The batch does not unpause swaps. Any failed call reverts all nine calls.
 
-- Every target's code and implementation slot.
-- That all three governance bindings equal `TIMELOCK`.
-- That the Router and the Engine both point at the registry.
-- That the Router is paused and has no Engine.
-- That the registry is empty.
-- That every quote gas limit is at most `MAX_QUOTE_GAS`.
+Generation inputs come from the selected profile:
 
-Its per-adapter quote gas and revision inputs must be added to the runner's scrub list in
-`tools/deploy/config.sh`; only `ADAPTER_*_FACTORY` names match there today.
+| Input | Meaning |
+|---|---|
+| `ROUTER_MANIFEST` | Reviewed output of `DeployRouter`, under `deployments/` |
+| `REGISTRY_MANIFEST` | Reviewed output of `DeployAdapterRegistry`, under `deployments/` |
+| `ADAPTERS_MANIFEST` | Reviewed output of `DeployAdapters`, under `deployments/` |
+| `FEE_RECIPIENT` | Dedicated nonzero treasury; kept even for the phase-one zero-fee policy |
+| `ADAPTER_<SOURCE>_QUOTE_GAS` | Positive measured quote gas limit, at most the Engine's configured cap |
+| `ADAPTER_<SOURCE>_REVISION` | Nonzero bytes32 identifier matching the off-chain IntegrationRevision |
 
-Adapter IDs 1 to 6 are only expected; the real ones are read from `AdapterRegistered` events in step
-7. A `--check` mode will repeat the checks just before execution.
+`<SOURCE>` is `MOE_CLASSIC`, `MOE_LB`, `AGNI`, `FLUXION`, `OKU`, or `FUSIONX`. No gas limit or
+revision is invented or defaulted. All these inputs are scrubbed between task runs. The committed
+profiles leave them as `REPLACE_ME`, which fails before the first RPC request.
 
-One batch means the Router configuration and the registration take effect together or not at all.
+Before generating, the script checks the chain IDs, deployed code hashes and proxy implementation
+slots against the reviewed manifests; shared governance and cross-contract bindings; role and
+wrapped-native identities; Engine limits; Router paused/unbound state; an empty registry; and the
+fee terms and adapter admission parameters. The delay and quote gas cap are read from chain.
+Adapter factory and callback bindings are checked as well.
+
+Matching a manifest's code hash does not prove that the manifest or implementation was reviewed.
+The manifests are explicit review inputs, not independent certificates of bytecode authenticity or
+deployment provenance. The Timelock uses the existing exact-runtime and role checks, with the
+provenance limitations described in step 2. Full deployment verification remains step 7.
+
+The generated file contains the frozen plan, the nine target/value/calldata entries, the operation
+ID, and the schedule/execute calldata. Its filename includes the operation ID so a changed plan
+cannot replace a previously reviewed batch. Adapter IDs 1 to 6 are only expected; the real IDs
+must be checked from `AdapterRegistered` events in step 7.
+
+Immediately before execution, set `envs.BOOTSTRAP_CHECK_FILE` in a selected local profile to the
+exact generated file and run the same task. In this mode only that file is required: the script
+reads its frozen plan, validates its operation ID and calldata, repeats the on-chain checks, and
+requires the original scheduled operation to be ready. It does not regenerate or rewrite the
+batch, and ignores generation inputs. Removing `BOOTSTRAP_CHECK_FILE` selects generation again.
+A changed implementation, binding, admission state, or payload must fail the check.
+
+This is a point-in-time check, not an on-chain lock against changes before execution. Governance
+must execute the exact reviewed operation. Successful execution leaves the Router paused for step 7.
 
 ### 6. Schedule and execute
 
@@ -264,7 +292,6 @@ until the Router is paused again.
 - **Delay floor.** Governance can lower the timelock's delay through a 48-hour operation. The
   proposed default is to accept this and monitor for any scheduled call that targets the timelock
   itself. The alternative is a timelock subclass that cannot go below 48 hours.
-- **Batch shape.** One bootstrap batch (the proposed default) or two separate batches.
 - **Guardians.** Whether the Router and the registry share one guardian. The proposed default is
   yes, with both rotated in one batch.
 - **Sepolia.** Whether to deploy adapters there. The proposed default is no, because the adapters
