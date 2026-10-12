@@ -1,0 +1,247 @@
+{
+  "contract": "IAggregatorRouter",
+  "source": "src/interfaces/IAggregatorRouter.sol",
+  "abi": [
+    {
+      "type": "function",
+      "name": "currentFeePolicy",
+      "inputs": [
+        {
+          "name": "product",
+          "type": "uint8"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "engine",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "executionActive",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "executionVersion",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "getFeePolicy",
+      "inputs": [
+        {
+          "name": "policyHash",
+          "type": "bytes32"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "terms",
+          "type": "tuple",
+          "components": [
+            {
+              "name": "product",
+              "type": "uint8"
+            },
+            {
+              "name": "feeBps",
+              "type": "uint16"
+            },
+            {
+              "name": "feeRecipient",
+              "type": "address"
+            }
+          ]
+        },
+        {
+          "name": "enabled",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "governance",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "paused",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "registry",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "swap",
+      "inputs": [
+        {
+          "name": "request",
+          "type": "tuple",
+          "components": [
+            {
+              "name": "tokenIn",
+              "type": "address"
+            },
+            {
+              "name": "tokenOut",
+              "type": "address"
+            },
+            {
+              "name": "amountIn",
+              "type": "uint256"
+            },
+            {
+              "name": "minAmountOut",
+              "type": "uint256"
+            },
+            {
+              "name": "recipient",
+              "type": "address"
+            },
+            {
+              "name": "deadline",
+              "type": "uint256"
+            },
+            {
+              "name": "expectedFeePolicyHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "expectedExecutionVersion",
+              "type": "bytes32"
+            }
+          ]
+        },
+        {
+          "name": "route",
+          "type": "bytes"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "",
+          "type": "tuple",
+          "components": [
+            {
+              "name": "executionVersion",
+              "type": "bytes32"
+            },
+            {
+              "name": "routeHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "payer",
+              "type": "address"
+            },
+            {
+              "name": "recipient",
+              "type": "address"
+            },
+            {
+              "name": "tokenIn",
+              "type": "address"
+            },
+            {
+              "name": "tokenOut",
+              "type": "address"
+            },
+            {
+              "name": "amountIn",
+              "type": "uint256"
+            },
+            {
+              "name": "feePolicyHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "feeToken",
+              "type": "address"
+            },
+            {
+              "name": "grossAmountOut",
+              "type": "uint256"
+            },
+            {
+              "name": "feeAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "netAmountOut",
+              "type": "uint256"
+            }
+          ]
+        }
+      ],
+      "stateMutability": "payable"
+    },
+    {
+      "type": "function",
+      "name": "wrappedNative",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view"
+    }
+  ]
+}

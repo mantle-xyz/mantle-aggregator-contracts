@@ -55,10 +55,12 @@ forge build --offline --sizes --skip test --skip script
 ./tools/check-contract-sizes.sh
 ./tools/check-dependency-locks.sh
 ./tools/check-storage-layout.sh
+./tools/check-interface-abi.sh
 bash test/tools/release-artifacts.sh
 bash test/tools/contract-sizes.sh
 bash test/tools/dependency-locks.sh
 bash test/tools/storage-layout.sh
+bash test/tools/interface-abi.sh
 bash test/tools/deployment-config.sh
 bash test/tools/script-broadcast.sh
 ```
@@ -88,9 +90,22 @@ What each gate protects:
 - `check-storage-layout.sh` compares compiled production layouts and Router ERC-7201 struct probes
   against fixtures in `test/fixtures/storage-layout/`, with hashes pinned in the script. Router namespace
   tests separately check actual proxy writes. Layout changes require fixture and hash review.
+- `check-interface-abi.sh` preserves the reviewed Router and Engine implementation ABIs and their
+  published `IAggregatorRouter` and `IRouterEngine` interfaces. It checks existing functions,
+  return tuples, events, errors, receive/fallback entries, and compiled function selectors while
+  allowing additive APIs. New entries become frozen only when deliberately added to the reviewed
+  baseline. Fixtures live in `test/fixtures/interface-abi/`, with their hashes pinned in the gate;
+  there is no automatic baseline update. The current published interfaces must
+  also be implemented. See the [ABI compatibility boundary](src/router/README.md#abi-compatibility-boundary)
+  for the exact checks and their limits.
 - `test/tools/*.sh` are regression tests for the gates and the deployment runner. They run offline,
   using fake Forge and Cast binaries, prepared artifacts, or local `--shared` clones where needed,
   and show that each check fails closed on bad input.
+
+The ABI gate force-builds production sources with compiler ASTs, excluding scripts and tests.
+`INTERFACE_ABI_SKIP_BUILD=1 ./tools/check-interface-abi.sh` may reuse artifacts only after a fresh
+production build with AST output, such as `build-release-artifacts.sh`. This option does not prove
+freshness: stale artifacts can hide source changes. Use the default fresh build for release checks.
 
 When a production contract is added, list it in `check-contract-sizes.sh`,
 `build-release-artifacts.sh`, and `check-storage-layout.sh`. The artifact and size gates cover
@@ -183,9 +198,6 @@ English.
   and their tests, fixtures, and gas baselines.
 - The provisional-to-finalized deployment manifest and receipt evidence chain, the Safe and
   Timelock governance bundles, and the activation, upgrade, and governance tasks.
-- `check-interface-abi.sh`, which pins published interface ABIs, selectors, and event topics. Router
-  now publishes interfaces in `src/interfaces/` and `AggregatorRouter` is a UUPS proxy, so this
-  gate is due for Router.
 - `monitor/` (the Go monitor and rebalancer), the vendored DODO code, and its Apache-2.0 license
   files.
 - The qa6 and qa7 network profiles.

@@ -93,6 +93,38 @@ including the compiled route, recipient and protections.
 assets, amountIn, fee-policy hash, fee token, gross, fee and net. They contain no order fields.
 The event indexes route hash, payer and recipient and includes the complete receipt.
 
+## ABI compatibility boundary
+
+`tools/check-interface-abi.sh` checks `AggregatorRouter`, `RouterEngine`, `IAggregatorRouter`, and
+`IRouterEngine` against reviewed normalized ABI fixtures in `test/fixtures/interface-abi/`. Each
+fixture records the exact source, contract, and ABI; its canonical JSON hash is pinned in the gate.
+Existing entries must remain unchanged, including recursive tuple component names/types/order,
+inputs, outputs, mutability, event indexing and anonymity, and error arguments. Receive and fallback
+entries are included. Constructors are excluded because they are implementation deployment inputs;
+proxy initialization remains part of the protected callable ABI.
+
+Function selectors are checked against the compiler's method identifiers. Event topics and error
+selectors are derived from canonical signatures, so signature changes cannot escape the existing
+entry checks. The gate also requires each current published interface entry to exist in its
+implementation, including newly added entries. That cross-check ignores parameter names and permits
+a `nonpayable` interface function to be implemented as `view` or `pure`, and a `view` function as
+`pure`; each contract's own baseline still preserves its reviewed names and mutability.
+
+New functions, events and errors are allowed without replacing existing entries. Additions become
+frozen only when deliberately included in the reviewed baseline. Future strategy entrypoints can
+therefore be added while preserving `swap` and its request/receipt structures, with
+any new state in its own reviewed namespace. No strategy functionality is introduced by this gate.
+Changes to a baseline require an explicit fixture and hash review; the tool never rewrites them.
+
+This is a compatibility check, not evidence that runtime behavior is unchanged or that an interface
+has been accepted by the off-chain team. Route-byte encoding, enum ordinals, transient StepContext
+semantics, and storage layout need their separate tests and review. Production integration still
+requires agreement on those contracts and the published ABI.
+
+Run `./tools/check-interface-abi.sh` for a fresh production-source build with AST output. Only after
+such a build may `INTERFACE_ABI_SKIP_BUILD=1` reuse artifacts; that option cannot detect stale build
+output. `bash test/tools/interface-abi.sh` exercises the gate with isolated compiler fixtures.
+
 ## Fees
 
 Fee-policy terms bind `(chainId, routerProxy, product, feeBps, feeRecipient)` and are immutable.
@@ -230,7 +262,7 @@ configuration belong to `PrepareBootstrapBatch`, which prepares one atomic batch
 the exact saved operation before execution. Activation remains a separate operator action. See the [deployment scripts guide](../../script/README.md) for the inputs, checks, and remaining
 bootstrap steps.
 
-Run `forge test --offline --threads 1`, the repository release/size/dependency/storage gates, and
+Run `forge test --offline --threads 1`, the repository release/size/dependency/storage/ABI gates, and
 shell-tool regressions. Deployment tests cover shared governance bindings, pre-deployment rejection
 of invalid inputs, and the deployment-only manifest. Upgrade tests cover initializer locks, authorization,
 coordinated upgrades, preserved configuration/allowances, stale prepares, failed upgrades and a new
