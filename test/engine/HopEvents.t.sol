@@ -149,7 +149,7 @@ contract EngineHopEventsTest is RouterTestBase {
     function testDispatchFailureDoesNotReachHopEmission() public {
         v.setSwapBehavior(true, 0);
         vm.recordLogs();
-        vm.expectRevert(abi.encodeWithSelector(RouterEngine.ExecutorFailed.selector, uint16(1)));
+        vm.expectRevert(abi.encodeWithSelector(RouterEngine.ExecutorFailed.selector, uint16(0), uint8(0), uint16(1)));
         run(fixedRoute(0), 1000, 1);
         assertEq(_recordedHops().length, 0);
     }

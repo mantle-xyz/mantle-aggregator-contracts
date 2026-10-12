@@ -143,7 +143,7 @@ contract AdapterRouterIntegrationTest is AdapterTestBase {
 
     function testV3PartialInputQuoteFailsAndFixedSwapRollsBack() public {
         vp.setMode(1);
-        vm.expectRevert(abi.encodeWithSelector(RouterEngine.QuoteFailed.selector, v3Id));
+        vm.expectRevert(abi.encodeWithSelector(RouterEngine.QuoteFailed.selector, uint16(0), v3Id));
         this.externalSwap(_route(address(a), address(b), v3Id, hex"0001f4", true));
         vm.expectRevert(RouterEngine.InexactInput.selector);
         this.externalSwap(_route(address(a), address(b), v3Id, hex"0001f4", false));

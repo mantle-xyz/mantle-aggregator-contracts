@@ -189,10 +189,10 @@ contract EngineExecutionTest is RouterTestBase {
 
     function testCallbackWrongSenderAndOverBudgetRevert() public {
         v.setCallbackMode(3);
-        vm.expectRevert(abi.encodeWithSelector(RouterEngine.ExecutorFailed.selector, uint16(1)));
+        vm.expectRevert(abi.encodeWithSelector(RouterEngine.ExecutorFailed.selector, uint16(0), uint8(0), uint16(1)));
         run(fixedRoute(2), 100, 1);
         v.setCallbackMode(4);
-        vm.expectRevert(abi.encodeWithSelector(RouterEngine.ExecutorFailed.selector, uint16(1)));
+        vm.expectRevert(abi.encodeWithSelector(RouterEngine.ExecutorFailed.selector, uint16(0), uint8(0), uint16(1)));
         run(fixedRoute(2), 100, 1);
     }
 

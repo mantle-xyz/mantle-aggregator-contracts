@@ -52,11 +52,13 @@ contract RouterEngine is IRouterEngine, Initializable, UUPSUpgradeable, Reentran
     error InvalidRuntimeSlot(uint256 slot);
     error BalanceMismatch(address token);
     error InexactInput();
-    error QuoteFailed(uint16 adapterId);
+    /// @notice The JIT baseline quote failed at a zero-based route instruction index.
+    error QuoteFailed(uint16 instructionIndex, uint16 adapterId);
     error QuoteResult(uint256 amountOut);
     error InvalidSandbox();
     error InsufficientQuoteGas();
-    error ExecutorFailed(uint16 adapterId);
+    /// @notice The selected Executor call failed; both indices refer to the original route.
+    error ExecutorFailed(uint16 instructionIndex, uint8 candidateIndex, uint16 adapterId);
     error CallbackFailed();
     error PersistentStateChanged();
 
@@ -161,8 +163,8 @@ contract RouterEngine is IRouterEngine, Initializable, UUPSUpgradeable, Reentran
             if (amount != 0) {
                 address inputToken = p.tokens[p.slotTokens[ins.input.slot]];
                 address outputToken = p.tokens[p.slotTokens[ins.outputSlot]];
-                uint256 winner = ins.opcode == T.JIT_SWAP ? _select(ins, inputToken, outputToken, amount) : 0;
-                out = _dispatch(ins.candidates[winner], inputToken, outputToken, amount);
+                uint256 winner = ins.opcode == T.JIT_SWAP ? _select(uint16(i), ins, inputToken, outputToken, amount) : 0;
+                out = _dispatch(uint16(i), uint8(winner), ins.candidates[winner], inputToken, outputToken, amount);
                 emit HopExecuted(uint16(i), uint8(winner), ins.candidates[winner].adapterId, amount, out);
             }
             _credit(slots, ins.outputSlot, out);
@@ -256,13 +258,16 @@ contract RouterEngine is IRouterEngine, Initializable, UUPSUpgradeable, Reentran
         }
     }
 
-    function _select(T.Instruction memory ins, address tokenIn, address tokenOut, uint256 amount)
-        private
-        returns (uint256 winner)
-    {
+    function _select(
+        uint16 instructionIndex,
+        T.Instruction memory ins,
+        address tokenIn,
+        address tokenOut,
+        uint256 amount
+    ) private returns (uint256 winner) {
         StepContext.beginQuote();
         (bool ok, uint256 baseline) = _quote(ins.candidates[0], tokenIn, tokenOut, amount);
-        if (!ok) revert QuoteFailed(ins.candidates[0].adapterId);
+        if (!ok) revert QuoteFailed(instructionIndex, ins.candidates[0].adapterId);
         uint256 best = baseline;
         for (uint256 i = 1; i < ins.candidates.length; ++i) {
             (bool candidateOk, uint256 candidateOut) = _quote(ins.candidates[i], tokenIn, tokenOut, amount);
@@ -316,10 +321,14 @@ contract RouterEngine is IRouterEngine, Initializable, UUPSUpgradeable, Reentran
         revert QuoteResult(out); // revert only this child frame, rolling back quoter/pool effects
     }
 
-    function _dispatch(T.Candidate memory c, address input, address output, uint256 amount)
-        private
-        returns (uint256 out)
-    {
+    function _dispatch(
+        uint16 instructionIndex,
+        uint8 candidateIndex,
+        T.Candidate memory c,
+        address input,
+        address output,
+        uint256 amount
+    ) private returns (uint256 out) {
         uint256 inBefore = IERC20(input).balanceOf(address(this));
         uint256 outBefore = IERC20(output).balanceOf(address(this));
         bytes32 beforeConfiguration = _configurationHash();
@@ -327,7 +336,7 @@ contract RouterEngine is IRouterEngine, Initializable, UUPSUpgradeable, Reentran
         bool ok = BoundedCall.delegate(
             c.entry.executor, abi.encodeCall(IProtocolExecutor.swap, (input, output, amount, c.data))
         );
-        if (!ok) revert ExecutorFailed(c.adapterId);
+        if (!ok) revert ExecutorFailed(instructionIndex, candidateIndex, c.adapterId);
         if (_configurationHash() != beforeConfiguration) revert PersistentStateChanged();
         StepContext.close();
         uint256 inAfter = IERC20(input).balanceOf(address(this));

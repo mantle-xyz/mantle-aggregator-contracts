@@ -75,7 +75,7 @@ contract EngineJITTest is RouterTestBase {
 
     function testBaselineFailureReverts() public {
         v.setQuoteBehavior(1, false);
-        vm.expectRevert(abi.encodeWithSelector(RouterEngine.QuoteFailed.selector, uint16(1)));
+        vm.expectRevert(abi.encodeWithSelector(RouterEngine.QuoteFailed.selector, uint16(0), uint16(1)));
         run(jit(1, 1, 0), 100, 1);
         assertEq(v.calls(), 0);
         assertEq(v2.calls(), 0);
@@ -84,7 +84,7 @@ contract EngineJITTest is RouterTestBase {
     function testWinnerFailureNeverFallsBack() public {
         v2.configure(11_000, 11_000);
         v2.setSwapBehavior(true, 0);
-        vm.expectRevert(abi.encodeWithSelector(RouterEngine.ExecutorFailed.selector, uint16(1)));
+        vm.expectRevert(abi.encodeWithSelector(RouterEngine.ExecutorFailed.selector, uint16(0), uint8(1), uint16(1)));
         run(jit(1, 1, 0), 100, 1);
         assertEq(v.calls(), 0);
         assertEq(v2.calls(), 0);

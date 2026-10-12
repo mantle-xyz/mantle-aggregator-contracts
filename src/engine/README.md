@@ -74,6 +74,26 @@ has already funded Engine at that point, but a failure reverts the entire transa
 ERC20 transfers/allowances and native wrapping. After execution, Router verifies total gross output,
 charges the configured fee once on the aggregate, checks the net minimum and pays the recipient.
 
+## Failure positions
+
+`QuoteFailed(instructionIndex, adapterId)` identifies the JIT instruction whose baseline quote
+failed. The baseline is always candidate 0, so this error does not repeat its candidate index.
+`ExecutorFailed(instructionIndex, candidateIndex, adapterId)` identifies the selected Executor
+call that reverted. Both indices are zero-based positions in the original route, matching
+`HopExecuted`; skipped zero-input instructions and failed optional quotes never renumber them.
+Candidate 0 denotes the fixed source or JIT baseline. Candidate index distinguishes different
+sources using the same Adapter ID.
+
+These errors identify the failure location, not the underlying protocol reason. Executor callback
+rejections can surface as `ExecutorFailed`; raw revert data is not copied or bubbled. Other Engine
+validation and accounting errors keep their existing types. Optional candidate quote failures are
+still skipped, and baseline quote or selected execution failure still reverts without swap fallback.
+Success logs also roll back, so they cannot locate a failed transaction on their own.
+
+Error decoders must use the new two-field `QuoteFailed` and three-field `ExecutorFailed` signatures;
+the earlier one-field selectors no longer apply. Call signatures, route encoding, quote sandbox
+boundaries and persistent/transient storage layouts are unchanged.
+
 ## Per-hop execution events
 
 `HopExecuted(instructionIndex, candidateIndex, adapterId, amountIn, amountOut)` is emitted by the
@@ -117,3 +137,8 @@ protocol adapter implementations using local protocol fixtures.
 actual split/merge amounts, zero branches, and repeated-call settlement boundaries. Late-failure
 atomicity is covered by the settlement tests; Foundry's log recorder is not used to claim mined
 receipt behavior for reverted calls.
+
+`test/engine/ErrorPositions.t.sol` checks error positions after executed and skipped instructions,
+failed baseline quotes in both quote modes, same-Adapter JIT candidates, and callback rejection.
+Exact call expectations verify no fallback attempts even when the entire execution reverts;
+rolled-back protocol counters alone would not establish that property.
