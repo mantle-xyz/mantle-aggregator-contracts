@@ -112,6 +112,7 @@ contract FalseGrossEngine is IRouterEngine {
 
 contract RouterUpgradeTest is RouterTestBase {
     bytes32 private constant IMPLEMENTATION_SLOT = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;
+    bytes32 private constant INITIALIZABLE_SLOT = 0xf0c57e16840df040f15088dc2f81fe391c3923bec73e23a9662efc9c229c6a00;
 
     function testBothImplementationsAndProxiesCannotBeReinitialized() public {
         AggregatorRouter impl = new AggregatorRouter();
@@ -393,6 +394,50 @@ contract RouterUpgradeTest is RouterTestBase {
             assertEq(vm.load(address(engine), slots[i]), beforeState);
             assertEq(a.balanceOf(user), inputBefore);
         }
+    }
+
+    function testExecutorCannotLeaveInitializedVersionChanged() public {
+        // Change only the version; no new initializer or upgrade is invoked.
+        _assertInitializationWriteRejected(bytes32(uint256(2)));
+    }
+
+    function testExecutorCannotLeaveInitializingFlagChanged() public {
+        // OpenZeppelin packs the flag immediately after its uint64 version.
+        _assertInitializationWriteRejected(bytes32(uint256(1) | (uint256(1) << 64)));
+    }
+
+    function _assertInitializationWriteRejected(bytes32 changedState) private {
+        a.mint(address(router), 17);
+        b.mint(address(router), 19);
+        a.mint(address(engine), 23);
+        b.mint(address(engine), 29);
+        bytes32 beforeState = vm.load(address(engine), INITIALIZABLE_SLOT);
+        assertEq(beforeState, bytes32(uint256(1)));
+        bytes32 versionBefore = router.executionVersion();
+        address[6] memory holders = [user, recipient, treasury, address(router), address(engine), address(v)];
+        uint256[6] memory inputBefore;
+        uint256[6] memory outputBefore;
+        for (uint256 i; i < holders.length; ++i) {
+            inputBefore[i] = a.balanceOf(holders[i]);
+            outputBefore[i] = b.balanceOf(holders[i]);
+        }
+        PersistentWriteExecutor bad = new PersistentWriteExecutor(INITIALIZABLE_SLOT, changedState);
+        IAdapterRegistry.AdapterEntry memory entry = registry.getAdapter(1);
+        entry.executor = address(bad);
+        entry.executorCodehash = address(bad).codehash;
+        registry.set(1, entry);
+
+        vm.expectRevert(RouterEngine.PersistentStateChanged.selector);
+        run(fixedRoute(0), 100, 1);
+
+        assertEq(vm.load(address(engine), INITIALIZABLE_SLOT), beforeState);
+        assertEq(router.executionVersion(), versionBefore);
+        _assertConfiguration();
+        for (uint256 i; i < holders.length; ++i) {
+            assertEq(a.balanceOf(holders[i]), inputBefore[i]);
+            assertEq(b.balanceOf(holders[i]), outputBefore[i]);
+        }
+        assertEq(v.calls(), 0);
     }
 
     function _assertStale(SwapRequest memory request) private {

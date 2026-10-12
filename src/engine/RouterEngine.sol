@@ -382,7 +382,14 @@ contract RouterEngine is IRouterEngine, Initializable, UUPSUpgradeable, Reentran
         EngineStorage storage s = _engineStorage();
         return keccak256(
             abi.encode(
-                ERC1967Utils.getImplementation(), s.router, s.registry, s.governance, s.limits, s.executionRevision
+                ERC1967Utils.getImplementation(),
+                _getInitializedVersion(),
+                _isInitializing(),
+                s.router,
+                s.registry,
+                s.governance,
+                s.limits,
+                s.executionRevision
             )
         );
     }

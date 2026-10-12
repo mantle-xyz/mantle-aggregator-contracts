@@ -1,13 +1,16 @@
 # Engine execution and route encoding
 
 `RouterEngine` executes a compiled, exact-input swap program. The compiler chooses the fund graph
-and instruction order off chain. The Engine validates that program in full before calling a protocol;
-it does not discover routes on chain. `JIT_SWAP` can select among the instruction's registered
+and instruction order off chain. The Engine validates the complete program's structural invariants
+and Registry admission before calling a protocol; it does not discover routes on chain.
+`JIT_SWAP` can select among the instruction's registered
 candidates for the same resolved input amount and output asset.
 
 See [Router responsibilities, funding and settlement](../router/README.md). Both components use
 independently upgradeable proxies. This document describes the implemented swap format, not a
 production-readiness claim or a strategy-order interface.
+The [Router conformance table](../router/README.md#design-conformance-and-integration-clarifications)
+records agreed changes and wording that must also be reflected in shared integration documents.
 
 ## Packed route version 1
 
@@ -39,6 +42,9 @@ All numbers are unsigned and big endian. There is no ABI padding inside the rout
 The decoder reads directly from calldata. Only Candidate protocol data is copied into the in-memory
 program; there is no preliminary copy of the entire route or each instruction payload.
 `RouterEngine.FORMAT_VERSION()` and the decoder use the same constant.
+This wire-format version is distinct from the Router/Engine call `INTERFACE_VERSION()` and the
+prepare's `executionVersion()`. See the [version binding contract](../router/README.md#dual-proxy-upgrades-and-version-binding)
+for the exact execution-version hash and validation order.
 
 `MalformedRoute(offset)` reports a zero-based byte offset in the **original route**, excluding the
 outer ABI wrapper. Invalid values report their field's start; failed reads report the attempted read
@@ -68,11 +74,42 @@ slot contains the actual balance-delta output, never a quoted or compiler-estima
   output. Only the external quote and swap are skipped.
 - Terminal slots must be swap outputs in the requested output token. Every other slot must close.
   Each hop returns its output to Engine; the phase-one flow has no direct hop-to-hop delivery.
+- Every hop exchanges distinct tokens, but the overall route may return to its input asset, such as
+  `A -> B -> A`. Fresh output slots keep the dependency graph acyclic even when token addresses
+  recur. Zero-instruction programs and a direct same-token swap remain invalid.
+
+When the final asset equals the funded input, Engine's baseline excludes this call's input once,
+so the final balance increase above historical dust equals gross terminal output, not output minus
+the initial funding. Router independently verifies the amount returned. The terminal amount is not
+a profit calculation; the payer's input spending and the recipient's output are separate movements.
 
 The complete format and graph are checked before any protocol quote or Executor dispatch. Router
 has already funded Engine at that point, but a failure reverts the entire transaction, including
 ERC20 transfers/allowances and native wrapping. After execution, Router verifies total gross output,
 charges the configured fee once on the aggregate, checks the net minimum and pays the recipient.
+Positive funded input is required, while a zero net minimum is valid. Actual zero output can settle
+under that minimum; Router skips the zero-value payout and native unwrap rather than calling a
+recipient with no funds.
+
+Whole-program validation does not preflight every protocol payload. The generic decoder keeps
+protocol data opaque, and admission checks bind Registry entries to their code and quote limits.
+The corresponding Quoter/Executor validates protocol-specific pool, direction, payment and callback
+details when it runs. Optional JIT quote failures follow candidate-skip rules; a selected execution
+failure rolls back every earlier hop. Zero-input instructions do not perform protocol calls or a
+separate protocol-payload validation call.
+
+## Persistent configuration guard
+
+Executors run by trusted delegatecall in the Engine proxy. The before/after configuration digest
+covers the ERC1967 implementation address, OpenZeppelin initialized version and initializing flag,
+Router, Registry, governance, resource limits and execution revision. A lasting change to any of
+these fields causes `PersistentStateChanged()` and rolls back the entire swap, including funding.
+Both lifecycle fields are covered without adding persistent storage or a public ABI getter.
+
+This check detects lasting configuration writes; it is not a sandbox against a malicious Executor
+that can modify arbitrary storage or restore values before returning. Protocol admission, immutable
+code identity and review of the shared StepContext ABI remain part of the trust boundary. Tests in
+`test/router/Upgrade.t.sol` separately check version and flag changes and all affected fund balances.
 
 ## Failure positions
 
@@ -108,6 +145,8 @@ sandbox checks again before calling the Quoter and propagates its own budget err
 that actually reverts, exhausts its configured cap or returns malformed data remains a failed quote:
 a baseline failure reverts, while an optional candidate is skipped. Quoter revert data cannot spoof
 the Engine's budget error or the sandbox result. All sandbox state changes still roll back.
+This distinguishes the design's Section 8.1 candidate "over gas" case from a transaction that
+cannot provide the registered evaluation budget; the latter must not silently exclude a candidate.
 
 The framing allowance targets the current ERC1967 proxy, sandbox ABI and Prague compiler pipeline.
 Changes to that path require rechecking its gas bounds. `test/engine/QuoteGas.t.sol` exercises
@@ -132,6 +171,9 @@ Each call starts a fresh instruction sequence. Hop events precede that call's fi
 settlement event; repeated routes in one transaction remain separate executions. Neither the
 instruction index nor the route hash is a unique execution ID. Later execution or settlement
 failure reverts all logs from that swap along with its funds.
+The event and positional errors are part of the published interface ABI. Off-chain decoders must
+use `IRouterEngine`/`IAggregatorRouter` and the reviewed ABI fixtures, including argument types and
+event indexing, rather than infer selectors from the design's abbreviated names.
 
 ## Conformance coverage
 

@@ -39,8 +39,8 @@ contract Wrapped is ERC20 {
 
     function withdraw(uint256 amount) external {
         _burn(msg.sender, amount);
-        (bool ok,) = msg.sender.call{value: amount}("");
-        require(ok);
+        // Exercise the WETH9-style 2300-gas stipend through the Router proxy.
+        payable(msg.sender).transfer(amount);
     }
 }
 

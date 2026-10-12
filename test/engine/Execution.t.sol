@@ -16,6 +16,18 @@ import {RouteDecoder} from "../../src/engine/libraries/RouteDecoder.sol";
 import {ProgramValidator} from "../../src/engine/libraries/ProgramValidator.sol";
 
 contract EngineExecutionTest is RouterTestBase {
+    function testNativeOutputWithZeroFeeSupportsWeth9StipendThroughProxy() public {
+        SwapRequest memory req = swapReq(address(a), router.NATIVE(), 1 ether, 1 ether);
+        bytes memory route = routeFor(address(a), address(wrapped), B.candidate(1, address(v), 0), 0);
+        uint256 beforeNative = recipient.balance;
+        vm.prank(user);
+        ExecutionReceipt memory result = router.swap(req, route);
+        assertEq(result.netAmountOut, 1 ether);
+        assertEq(recipient.balance - beforeNative, 1 ether);
+        assertEq(wrapped.balanceOf(address(router)), 0);
+        assertEq(wrapped.balanceOf(address(engine)), 0);
+    }
+
     function testFixedSwapAllPaymentModesPreserveDust() public {
         a.mint(address(engine), 19);
         b.mint(address(engine), 23);

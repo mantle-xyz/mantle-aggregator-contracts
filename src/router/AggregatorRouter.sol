@@ -158,8 +158,8 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
         if (target == address(0)) revert InvalidEngine();
         if (block.timestamp > c.deadline) revert DeadlineExpired();
         if (
-            c.amountIn == 0 || c.minAmountOut == 0 || c.recipient == address(0) || c.recipient == address(this)
-                || c.recipient == target || c.recipient == NATIVE || c.tokenIn == address(0) || c.tokenOut == address(0)
+            c.amountIn == 0 || c.recipient == address(0) || c.recipient == address(this) || c.recipient == target
+                || c.recipient == NATIVE || c.tokenIn == address(0) || c.tokenOut == address(0)
         ) revert InvalidRequest();
         bool nativeIn = c.tokenIn == NATIVE;
         bool nativeOut = c.tokenOut == NATIVE;
@@ -167,7 +167,7 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
         if (msg.value != (nativeIn ? c.amountIn : 0)) revert InvalidNativeValue();
         address input = nativeIn ? wrappedNative() : c.tokenIn;
         address output = nativeOut ? wrappedNative() : c.tokenOut;
-        if (input == output || input.code.length == 0 || output.code.length == 0) revert InvalidRequest();
+        if (input.code.length == 0 || output.code.length == 0) revert InvalidRequest();
         uint256 nativeBase = address(this).balance - msg.value;
         uint256 inputBase = IERC20(input).balanceOf(address(this));
         uint256 outputBase = IERC20(output).balanceOf(address(this));
@@ -191,7 +191,8 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
         uint256 net = gross - fee;
         if (net < c.minAmountOut) revert MinOutNotMet(net, c.minAmountOut);
         if (fee != 0) _payExact(output, c.fee.feeRecipient, fee);
-        if (nativeOut) {
+        // A zero minimum may accept zero output, in which case no payout or unwrap is owed.
+        if (net != 0 && nativeOut) {
             uint256 mntBefore = address(this).balance;
             bytes32 slot = UNWRAP_SLOT;
             assembly ("memory-safe") { tstore(slot, 1) }
@@ -200,7 +201,7 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
             if (address(this).balance != mntBefore + net) revert InexactTransfer(output);
             (bool paid,) = payable(c.recipient).call{value: net}("");
             if (!paid) revert NativePaymentFailed();
-        } else {
+        } else if (net != 0) {
             _payExact(output, c.recipient, net);
         }
         if (

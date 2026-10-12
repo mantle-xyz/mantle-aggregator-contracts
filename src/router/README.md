@@ -25,6 +25,10 @@ Agreed changes from that baseline:
    cancellation/progress state, or strategy fee product. Future extension is an architecture
    constraint, not dormant order functionality in this implementation.
 3. Every prepared swap binds an execution version. Upgrading either proxy invalidates old prepares.
+4. One Router pause flag guards the phase-one swap flow; separate strategy pause controls are not
+   implemented before a strategy entrypoint exists.
+5. Historical fee-recipient addresses remain permanently excluded from Engine binding, including
+   after their policies are disabled. This deliberate address-role restriction is retained.
 
 AdapterRegistry, protocol Quoters, protocol Executors, payload encoders, solver, compiler,
 OrderManager, and off-chain services are outside this implementation's scope. Protocol interfaces and
@@ -32,6 +36,26 @@ mock protocols allow Router behavior to be exercised; they are not production pr
 The published route format and protocol payload/payment rules remain the integration contract.
 Solidity selectors and the shared StepContext transient ABI must match protocol implementations
 before release.
+
+### Design conformance and integration clarifications
+
+The following table records the local contract boundary against the design baseline above and the
+provided design copies. It does not claim that the server documents or clients have been updated.
+Section numbers refer to **Router execution and settlement**, except where noted.
+
+| Area | Design reference | Implemented boundary |
+| --- | --- | --- |
+| Upgrade and phase-one scope | Sections 1.1, 11.3 | The agreed dual-UUPS, execution-version binding and swap-only scope supersede the immutable Engine and strategy-entrypoint portions of the baseline. |
+| Request and graph acceptance | Sections 5.2-5.4, 10 | Positive input is required; `minAmountOut = 0` and multi-hop routes returning to the input asset are accepted. Every hop must exchange distinct assets. |
+| Validation order | Sections 3, 5, 6; compilation Sections 7.4, 9.2 | Funding precedes Engine structural validation; all failures roll back funding. "Before external calls" means before protocol quote/execution, not before token funding calls. Protocol-specific payload checks occur in the corresponding Quoter/Executor. |
+| Candidate gas failure | Section 8.1 | A Quoter exhausting its registered cap is a failed quote. Insufficient transaction gas to evaluate a candidate causes `InsufficientQuoteGas`, not silent candidate omission. |
+| Fee address roles | Section 10.1 | The selected policy's recipient cannot equal this call's payer or recipient, including zero-fee policies. Historical fee-recipient addresses remain excluded from Engine binding. |
+| Prepare and route versions | Sections 5.2, 11.3 | `executionVersion`, `INTERFACE_VERSION` and `FORMAT_VERSION` have distinct responsibilities; exact hash encoding is specified below. |
+| Logs and error decoding | Sections 9.2, 10, 11.1 | Use the published `SwapSettled`, `HopExecuted` and positional error ABI; see the Engine guide for indexing and rollback rules. |
+
+The candidate-gas distinction, hash encoding, positional logs/errors and historical-address
+constraint are integration details to carry into the shared server specification. Protocol adapters
+remain responsible for their protocol-specific validation and the shared payment/callback ABI.
 
 ## Source boundaries
 
@@ -81,8 +105,17 @@ flow with its own authorization and result event, without adding order semantics
 
 The native sentinel is `0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE`.
 Native input requires exactly `msg.value == amountIn`; ERC20 input requires zero value.
-Native input/output normalize to the configured wrapped token internally. Same normalized asset,
-zero amounts, invalid recipients, expired requests and inexact input transfers are rejected.
+Native input/output normalize to the configured wrapped token internally. `amountIn` must be
+positive; `minAmountOut` may be zero. A zero minimum permits successful settlement with zero
+output if the executed program consumes the full input. Invalid recipients, expired requests and
+inexact input transfers are rejected.
+
+The normalized input and output assets may match for a multi-hop route such as `A -> B -> A`.
+Each hop must still exchange distinct tokens, consume its own source slots and produce fresh output
+slots. A repeated asset is not a cycle in the slot-dependency graph. Empty programs, self-swaps and
+zero-hop native/wrapped-token conversions are not supported. For a round trip, receipt `gross`
+is the full terminal output, not profit after deducting `amountIn`; fees and the minimum apply to
+that output in the same way as any other swap.
 
 The prepare service must read both policy and execution version from a coherent chain context, bind them into the
 calldata, and simulate the actual Router proxy call with the real sender/value. A simulation
@@ -145,9 +178,19 @@ before unwrapping only the recipient's net amount. ERC20 payouts verify sender d
 credit. A native receiver may forward its payment; a successful exact-value call, not its final
 wallet balance, establishes payment.
 
+When `net == 0`, settlement performs no recipient token transfer, native unwrap or native receiver
+call. The zero-output receipt is still emitted after the remaining balance checks pass. Historical
+Router/Engine balances are never used to satisfy the minimum, including same-asset round trips.
+
 Production rejects nonzero SPOT policies. Nonzero fee behavior is exercised with an explicitly
 named test-only implementation that relaxes fee-rate admission, while using the same settlement.
 Enabling nonzero fees in production requires a separately reviewed governed upgrade.
+
+The current selected policy's `feeRecipient` cannot be this execution's payer or recipient, even
+when the fee rate is zero, matching Section 10.1's per-execution role check. This is not a permanent
+swap ban on a treasury: selecting a policy with another fee recipient removes that conflict.
+Separately, registering any policy permanently records its fee-recipient address as ineligible for
+Engine binding. Disabling a policy does not remove that historical role constraint.
 
 ## Route program and execution invariants
 
@@ -156,7 +199,12 @@ Route compiler `formatVersion = 1` remains unchanged. Big-endian header:
 addresses, slot-token indices and instructions. Opcodes are SWAP and JIT_SWAP; inputs are SINGLE
 or MERGE_INTO; amounts are ALL, frozen-parent BPS or REMAINDER. Decoder must consume all bytes.
 
-The complete program and all referenced Registry entries are validated before protocol execution.
+The complete program's structural invariants and all referenced Registry entries are validated
+before protocol execution, after Router funding. Registry validation checks admission, code identity
+and quote configuration; it does not decode opaque protocol payloads. Pool identity, protocol token
+direction, venue/payment details and callback semantics are checked by the corresponding Quoter or
+Executor when invoked. A malformed optional JIT quote can therefore be skipped; selected execution
+failure rolls back the whole swap. Zero-input steps invoke neither protocol component.
 Slots have one producer, cannot read future output, cannot be consumed twice, and must close
 correctly. MERGE_INTO closes distinct same-token members and establishes a new frozen balance;
 it does not create a token transfer or additional income. Terminal outputs must all be tokenOut.
@@ -168,6 +216,11 @@ JIT compares all candidates at the same actual input, against the original basel
 ties are stable. Baseline quote failure reverts, optional candidate quote failure can be skipped,
 and a selected winner's execution failure reverts without executing another candidate. Static and
 reverting-sandbox quote modes bound gas and return data. Gas budgets include the Engine proxy hop.
+Insufficient transaction gas to evaluate the registered quote budget reverts the whole swap;
+exhausting that budget inside an optional Quoter skips only that candidate. See the
+[quote gas rules](../engine/README.md#jit-quote-gas-budgets),
+[failure positions](../engine/README.md#failure-positions) and
+[hop events](../engine/README.md#per-hop-execution-events) for the shared integration contract.
 
 ## Dual-proxy upgrades and version binding
 
@@ -194,13 +247,47 @@ wallet implementation, owners and threshold must still be reviewed at deployment
 transfer, including rollback when either proposed role is invalid.
 
 Router and Engine maintain monotonically increasing upgrade revisions. Router `executionVersion()`
-hashes its revision, Engine proxy/revision, chain and Router proxy. Rebinding Engine increments the
-Router revision. Failed upgrades roll back the revision bump. Upgrading and then returning to an
-older implementation does not revive prepared calls from before the upgrade.
+uses the following exact encoding:
+
+```solidity
+keccak256(abi.encode(
+    "mantle.aggregator.execution.v1", // string
+    block.chainid,                   // uint256
+    address(this),                   // address: Router proxy
+    routerExecutionRevision,        // uint64
+    engineProxy,                    // address: Engine proxy
+    engineExecutionRevision         // uint64
+))
+```
+
+The domain is an ABI-encoded dynamic `string`, including its offset and length; it is not a
+pre-hashed `bytes32`. `abi.encodePacked` produces a different value. Off-chain clients should
+prefer the `executionVersion()` getter and read it with the fee policy and Engine configuration at
+one coherent block. Any local recomputation must preserve the types, field order, domain and proxy
+addresses above. The getter returns zero when no Engine is bound.
+
+Integration test vector:
+
+```text
+types:  (string, uint256, address, uint64, address, uint64)
+values: ("mantle.aggregator.execution.v1", 5000,
+         0x1111111111111111111111111111111111111111, 3,
+         0x2222222222222222222222222222222222222222, 7)
+ABI payload length: 256 bytes
+keccak256: 0x9ac989345b7494e9b3ec2d30d2d0e773f54216055ba8cc0f297dacb4130473b6
+```
+
+Rebinding Engine increments the Router revision. Failed upgrades roll back the revision bump.
+Upgrading and then returning to an older implementation does not revive prepared calls from before
+the upgrade.
 
 `INTERFACE_VERSION` identifies the Router/Engine call contract. `FORMAT_VERSION` identifies route
 bytes; these are separate concepts. Router checks Engine interface compatibility both on binding
 and before swaps, so a mismatched Engine upgrade fails before funding even with a fresh prepare.
+`setEngine` does not impose a wire-format version. The compiler reads the target Engine's
+`FORMAT_VERSION()` and limits; Engine rejects unsupported route versions during decoding, before
+protocol calls, with all earlier funding reverted. A compatible call interface does not imply that
+arbitrary route-byte formats are supported.
 
 An upgrade affecting both components should use a scheduled batch: pause, perform upgrades and
 any versioned initialization, verify compatibility, then explicitly resume. Initializer calls and
@@ -220,8 +307,10 @@ identifiers or explicitly define a migration.
 Only admitted immutable Executors may execute in Engine's context. Executors are highly
 trusted: delegatecall permits access to Engine proxy storage, including the ERC1967 implementation
 slot. Namespace separation and payment-budget helpers are not a sandbox for malicious code.
-Executors must not write persistent Engine configuration or upgrade state. A before/after digest detects
-lasting writes to implementation/configuration during dispatch, but does not isolate malicious code
+Executors must not write persistent Engine configuration or upgrade/initialization state. A
+before/after digest covers the implementation address, OpenZeppelin initialized version and
+initializing flag, and Engine configuration including its execution revision. It detects lasting
+changes to those fields during dispatch, but does not isolate malicious code
 that changes and restores state or otherwise abuses delegatecall. Upgrading Engine does not make
 protocol Executor/Quoter contracts upgradeable; replacement uses a new Registry entry.
 
@@ -266,7 +355,9 @@ Run `forge test --offline --threads 1`, the repository release/size/dependency/s
 shell-tool regressions. Deployment tests cover shared governance bindings, pre-deployment rejection
 of invalid inputs, and the deployment-only manifest. Upgrade tests cover initializer locks, authorization,
 coordinated upgrades, preserved configuration/allowances, stale prepares, failed upgrades and a new
-isolated storage extension.
+isolated storage extension. Separate lifecycle-state guard regressions reject changes to either the
+initialized version or initializing flag and verify rollback of configuration, funding and historical
+balances.
 The storage gate checks ordinary layouts and compiler-materialized namespaced structs; namespace
 tests separately verify actual proxy writes at ERC-7201 locations.
 
