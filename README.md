@@ -22,7 +22,7 @@ of the AggregatorRouter proxy.
 | Release artifacts | The `production` profile writes `out-production/` with its own `cache-production/`; deployment scripts and release gates read only these |
 | Dependencies | forge-std `v1.9.7`, OpenZeppelin Contracts and Contracts Upgradeable `v5.6.1`, at the same commits as PropAMM V4 and pinned in `foundry.lock` |
 
-Local tools: Foundry (verified with 1.8.5), [go-task](https://taskfile.dev/), mikefarah `yq` v4,
+Local tools: Foundry (verified with 1.4.1), [go-task](https://taskfile.dev/), mikefarah `yq` v4,
 `jq` 1.6 or later, Git 2.23 or later, and [ShellCheck](https://www.shellcheck.net/). All scripts
 run on the macOS system bash 3.2.
 
@@ -43,6 +43,13 @@ run on the macOS system bash 3.2.
 | `docs/` | Local design notes and implementation plans produced under `AGENTS.md`; ignored by Git and never committed |
 
 ## Build and verify
+
+`task Check` runs the local acceptance suite: serial contract tests, isolated wallet-script tests,
+release gates, and shell regression suites. It does not run RPC-backed fork tests or broadcast
+transactions. Install the tools above and solc 0.8.28 first. The same command is wired into
+`.github/workflows/contracts.yml` for pull requests and pushes to `v2-develop` / `main`; CI
+installs tools before executing the offline checks. A local pass is not a recorded GitHub CI run.
+
 
 ```bash
 git submodule update --init
@@ -122,8 +129,8 @@ deliberately left out of it. The nested submodules under
 
 ```bash
 task --list
-NETWORK=mantle-sepolia task DeployAggregator -- --broadcast
-NETWORK=mantle-sepolia task VerifyAggregator
+NETWORK=mantle-sepolia PROFILE=local-review task DeployGovernance
+# Continue in the order documented in script/README.md. This command only simulates.
 ```
 
 | Task | Signer | What it does |
@@ -132,17 +139,23 @@ NETWORK=mantle-sepolia task VerifyAggregator
 | `VerifyAggregator` | none (read-only) | Requires the code at `envs.MANTLE_AGGREGATOR` to equal the compiled runtime exactly |
 | `DeployAdapterRegistry` | `deployer` | Checks the shared governance timelock, deploys the AdapterRegistry proxy bound to it, and emits a manifest |
 | `DeployAdapters` | `deployer` | Deploys the six protocol Executor/Quoter pairs and emits a manifest; registration is a separate timelock batch |
+| `DeployGovernance` | `deployer` | Deploys the shared 48-hour Timelock with no temporary admin |
+| `VerifyGovernance` | none (read-only) | Verifies creation provenance and known governance roles against canonical RPC evidence |
 | `DeployRouter` | `deployer` | Checks the shared governance timelock and registry binding, deploys the Router and Engine proxies paused, and emits a deployment manifest |
 | `PrepareBootstrapBatch` | none (read-only) | Validates reviewed deployments and generates one atomic bootstrap batch, or rechecks the exact saved batch before execution |
 | `VerifyRouterDeployment` | none (read-only) | Verifies the executed frozen bootstrap against its receipt and current Router/Engine configuration at a pinned chain snapshot |
+| `PrepareFeePolicyBatch` | none (read-only) | Generates or rechecks an exact governed fee-change batch |
+| `VerifyFeePolicy` | none (read-only) | Verifies a completed fee change, including nonzero active rates |
+| `SwapSmoke` | `deployer` | Simulates an explicitly reviewed caller-funded request; only broadcasts with an explicit flag |
+| `Check` | none | Runs local tests and release gates without network deployment |
 
-After a deployment, record the printed address as `envs.MANTLE_AGGREGATOR` in the profile and run
-`VerifyAggregator`. `DeployRouter` uses `script/router/DeployRouter.s.sol`; its required profile inputs and
+The legacy `DeployAggregator` / `VerifyAggregator` tasks target only the empty placeholder.
+Use the governance, adapter and Router sequence for the actual swap system. `DeployRouter` uses `script/router/DeployRouter.s.sol`; its required profile inputs and
 separate timelock activation are documented in [the Router guide](src/router/README.md#deployment-and-verification).
 
 The Router, the Engine, and the adapter registry share one governance timelock, which fixes the order
 of the system deployment. The full sequence covers each step's inputs, checks, and manifest, which
-steps are implemented and which are planned, and how to recover from a failed step. It is in the
+steps are automated and which require governance review, and how to recover from a failed step. It is in the
 [deployment scripts guide](script/README.md).
 
 ### Profiles

@@ -99,7 +99,9 @@ cp "$ROOT_DIR/.gitmodules" "$FIXTURE_ROOT/.gitmodules"
 
 git -C "$FIXTURE_ROOT/lib/openzeppelin-contracts" tag --delete v5.6.1 >/dev/null
 expect_gate_failure "a missing OpenZeppelin tag" "is missing tag v5.6.1"
-git -C "$FIXTURE_ROOT/lib/openzeppelin-contracts" tag v5.6.1 "$OZ_REV"
+# Recreate a lightweight fixture tag without inheriting an operator's signed-tag/editor settings.
+# This affects only the temporary clone, never repository commit or tag signing policy.
+git -C "$FIXTURE_ROOT/lib/openzeppelin-contracts" -c tag.gpgSign=false tag v5.6.1 "$OZ_REV"
 
 jq --arg revision "$OZ_PREVIOUS_REV" \
     '."lib/openzeppelin-contracts".tag.rev = $revision' \

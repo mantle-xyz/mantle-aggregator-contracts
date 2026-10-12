@@ -76,3 +76,38 @@ tasks:
     cmds:
       - task: _read_only_script
         vars: {SCRIPT_TARGET: script/router/VerifyRouterDeployment.s.sol:VerifyRouterDeployment}
+
+  Check:
+    desc: Run local contract tests, deployment-script regressions and release gates without network access
+    cmds:
+      - bash "{{ .ROOT_DIR }}/tools/verify-local.sh"
+
+  DeployGovernance:
+    desc: Deploy the shared 48-hour governance timelock
+    cmds:
+      - task: _script
+        vars: {ROLE: deployer, SCRIPT_TARGET: script/governance/DeployGovernance.s.sol:DeployGovernance}
+
+  VerifyGovernance:
+    desc: Verify timelock creation provenance and current known governance roles
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/governance/VerifyGovernance.s.sol:VerifyGovernance}
+
+  PrepareFeePolicyBatch:
+    desc: Prepare or recheck a governed fee policy change without broadcasting
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/router/PrepareFeePolicyBatch.s.sol:PrepareFeePolicyBatch}
+
+  VerifyFeePolicy:
+    desc: Verify the executed fee change against its frozen plan and receipt
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/router/VerifyFeePolicy.s.sol:VerifyFeePolicy}
+
+  SwapSmoke:
+    desc: Simulate an explicitly reviewed caller-funded swap; broadcast only with --broadcast
+    cmds:
+      - task: _script
+        vars: {ROLE: deployer, SCRIPT_TARGET: script/router/SwapSmoke.s.sol:SwapSmoke}

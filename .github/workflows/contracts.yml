@@ -1,0 +1,48 @@
+name: Contract and deployment checks
+
+on:
+  pull_request:
+  push:
+    branches: [v2-develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contracts-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  local-acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.4.1
+          cache: false
+      - name: Install script tools
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y jq shellcheck
+          mkdir -p "$RUNNER_TEMP/deploy-tools"
+          cd "$RUNNER_TEMP/deploy-tools"
+          curl -fsSLO https://github.com/go-task/task/releases/download/v3.45.5/task_linux_amd64.tar.gz
+          curl -fsSLO https://github.com/go-task/task/releases/download/v3.45.5/task_checksums.txt
+          grep ' task_linux_amd64.tar.gz$' task_checksums.txt | sha256sum --check --strict
+          tar -xzf task_linux_amd64.tar.gz task
+          curl -fsSLo yq https://github.com/mikefarah/yq/releases/download/v4.49.1/yq_linux_amd64
+          chmod +x task yq
+          echo "$RUNNER_TEMP/deploy-tools" >> "$GITHUB_PATH"
+      - name: Install the pinned compiler
+        # Only dependency/tool installation uses the network. Tests never use RPC or credentials.
+        run: FOUNDRY_OFFLINE=false forge build --skip test --skip script
+      - name: Local acceptance
+        run: task Check

@@ -8,6 +8,9 @@ safeguards are described in the [root README](../README.md#deploy).
 | Path | Purpose |
 |---|---|
 | `DeployAggregator.s.sol`, `VerifyAggregator.s.sol` | Deploy and verify the empty `MantleAggregator` placeholder |
+| `governance/DeployGovernance.s.sol`, `governance/VerifyGovernance.s.sol` | Deploy and verify creation provenance of the shared timelock |
+| `router/PrepareFeePolicyBatch.s.sol`, `router/VerifyFeePolicy.s.sol` | Prepare, recheck and verify governed SPOT fee changes |
+| `router/SwapSmoke.s.sol` | Simulate an explicitly reviewed, caller-funded swap |
 | `router/DeployRouter.s.sol` | Router and Engine proxies |
 | `router/PrepareBootstrapBatch.s.sol` | Read-only bootstrap preparation and pre-execution checks |
 | `router/VerifyRouterDeployment.s.sol` | Read-only post-bootstrap Router/Engine configuration verification |
@@ -40,7 +43,7 @@ authorized through the shared timelock while the Router is paused.
 | Step | What | Script or task | Status |
 |---|---|---|---|
 | 0 | Collect and review the inputs | Manual | Required before any step |
-| 1 | Deploy the governance timelock | `DeployGovernance` | Planned |
+| 1 | Deploy and verify the governance timelock | `DeployGovernance`, `VerifyGovernance` | Implemented; verification uses the mined creation transaction |
 | 2 | Deploy the adapter registry | `DeployAdapterRegistry` | Implemented |
 | 3 | Deploy the protocol adapters | `DeployAdapters` | Implemented |
 | 4 | Deploy the Router and the Engine | `DeployRouter` | Implemented |
@@ -77,23 +80,36 @@ Collect and review these before any step:
   - Deep V3 quotes on shallow pools have measured about 8M gas, against a 2M default.
 - **Revision IDs.** One per adapter, from the off-chain IntegrationRevision records.
 
-### 1. Governance timelock (planned)
+### 1. Governance timelock
 
-`DeployGovernance` will deploy
-`TimelockController(48 hours, [GOVERNANCE_MULTISIG], [GOVERNANCE_MULTISIG], address(0))`. It will
-record the creation transaction, so later steps can check where the timelock came from:
+`DeployGovernance` deploys
+`TimelockController(48 hours, [GOVERNANCE_MULTISIG], [GOVERNANCE_MULTISIG], address(0))`.
+The governance account must be a contract, not an EOA or EIP-7702 delegated account. The deployer
+receives no roles; the timelock is its own sole initial admin. Contract code alone does not prove
+that the governance account is the intended Safe or has the reviewed owners and threshold.
 
-- The creation transaction was sent by the expected deployer.
-- Its init code is the `TimelockController` creation code with exactly these arguments.
-- The receipt's contract address is `TIMELOCK`.
+```bash
+NETWORK=mantle-sepolia PROFILE=local-review task DeployGovernance
+# Add -- --broadcast only when deployment is explicitly intended.
+```
 
-This provenance check matters because a matching runtime code hash says nothing about storage. A
-creation transaction can write extra role grants or ready operations, and emit any events, before it
-returns the exact `TimelockController` runtime.
+The simulation writes `deployments/governance-<chainId>-<address>.json` containing the sender,
+creation nonce, roles, constructor arguments and creation/init/runtime code hashes. Its status
+is `simulated-not-verified`. The file does not claim that a transaction was mined.
 
-Until `DeployGovernance` exists, this repository has no supported way to create the shared timelock.
-`DeployAdapterRegistry` rejects a timelock whose runtime code differs from the `TimelockController`
-compiled with this repository's settings.
+After an actual deployment, set these profile inputs and run `VerifyGovernance`:
+
+| Input | Value |
+|---|---|
+| `GOVERNANCE_MANIFEST` | Reviewed deployment manifest under `deployments/` |
+| `GOVERNANCE_DEPLOYMENT_TX` | Actual nonzero CREATE transaction hash |
+
+The task independently fetches the successful receipt, creation transaction and canonical block,
+pins its state snapshot, and checks sender, nonce, exact compiled init-code, contract address,
+chain identity, runtime and visible governance roles. Profile-supplied evidence and broadcast flags
+are rejected. Direct Forge invocation trusts its evidence file and is not independent RPC verification.
+This proves the reviewed creation and known current roles, not finality or complete later history.
+Record the verified address as `TIMELOCK` for subsequent deployment tasks.
 
 ### 2. Adapter registry
 
@@ -318,7 +334,7 @@ this task does not change them.
 The following governance checks remain separate and are not implemented by this task:
 
 - Confirming both Safes' owners and thresholds against the reviewed configuration.
-- Proving the Timelock's creation provenance as described in step 1.
+- Running the separate `VerifyGovernance` creation-provenance check described in step 1.
 - Enumerating all role changes and scheduled, cancelled, executed, or still-pending operations from
   creation through a finalized block. Getter checks cover known addresses, not every possible role
   holder or operation.
@@ -357,3 +373,88 @@ until the Router is paused again.
   yes, with both rotated in one batch.
 - **Sepolia.** Whether to deploy adapters there. The proposed default is no, because the adapters
   target mainnet.
+
+## Governed SPOT fee changes
+
+The initial fee is zero. To prepare a later change, configure the following in a local profile:
+
+| Input | Value |
+|---|---|
+| `ROUTER_ADDRESS` | Existing Router proxy |
+| `GOVERNANCE_MULTISIG` | Existing governance contract |
+| `FEE_BPS` | Integer from 0 through 9999; 25 means 0.25% |
+| `FEE_RECIPIENT` | Reviewed nonzero recipient, distinct from Router and Engine |
+| `FEE_POLICY_SALT` | Fresh nonzero bytes32 plan nonce |
+
+`PrepareFeePolicyBatch` generates `deployments/fee-policy-<chainId>-<operationId>.json` without
+signing or changing contracts. It registers new terms, re-enables an existing disabled policy when
+needed, or selects an already enabled policy; registration and selection execute in one Timelock
+batch. The file contains human-readable terms, exact schedule/execute calldata and the operation ID.
+An unchanged active policy is rejected as a no-op. Both returning to zero and enabling nonzero fees
+use the same workflow; no Router upgrade is required.
+
+After the governance multisig schedules the reviewed batch and the 48-hour delay elapses, set
+`FEE_POLICY_CHECK_FILE` to the saved file and rerun `PrepareFeePolicyBatch`. This requires the exact
+operation to be ready and rejects prior-policy, code, binding, role, limit or pause-state drift.
+Do not regenerate the batch after review. The preflight is a snapshot check, not an on-chain lock;
+governance must review intervening activity and execute the exact frozen batch.
+
+After execution, set `FEE_POLICY_VERIFY_FILE` and `FEE_POLICY_EXECUTION_TX`, then run
+`VerifyFeePolicy`. It checks the active terms, completed operation and all expected `CallExecuted`
+events against independently fetched canonical receipt evidence. Unlike the bootstrap verifier,
+it accepts the newly selected nonzero fee. Keep the recorded pause state unchanged through this
+verification; unrelated configuration changes require separate review. Unknown historical roles,
+Safe ownership and chain finality remain outside these checks.
+
+## Reviewed swap smoke script
+
+`SwapSmoke` uses the profile's `deployer` wallet as the explicitly funded test payer, not an operator
+or governance impersonation. Use a separate local profile for a test payer. Its only required input
+is `SMOKE_FILE`, pointing to a reviewed JSON file under `deployments/`:
+
+```json
+{
+  "schemaVersion": 1,
+  "chainId": 5003,
+  "router": "<Router proxy address>",
+  "payer": "<selected wallet address>",
+  "route": "<encoded route bytes>",
+  "routeHash": "<keccak256 of route>",
+  "request": {
+    "tokenIn": "<input token or Router NATIVE sentinel>",
+    "tokenOut": "<output token or Router NATIVE sentinel>",
+    "amountIn": "<input amount in token base units>",
+    "minAmountOut": "<reviewed minimum net output in base units>",
+    "recipient": "<output recipient>",
+    "deadline": "<Unix timestamp in seconds>",
+    "expectedFeePolicyHash": "<current SPOT policy hash>",
+    "expectedExecutionVersion": "<current execution version>"
+  }
+}
+```
+
+Replace every placeholder with reviewed inputs. The script does not plan routes, mint tokens,
+choose a minimum, extend deadlines, or refresh a stale quote to make a failing test pass.
+It checks payer, chain, Router status, policy, execution version, funding and route hash before
+recording approvals. It grants only the exact ERC20 input allowance, executes the request unchanged,
+and checks the resulting receipt and remaining allowance. Native input/output and fees follow the
+production Router. Zero minimum is supported when explicitly present in the reviewed request.
+
+Without `--broadcast`, Forge only simulates the transactions. The reported receipt is the simulated
+result, not evidence of mining. ERC20 approvals and swap are separate transactions when broadcast;
+a mined failed swap can leave the exact approval in place and requires explicit cleanup. The script
+never broadcasts as part of `task Check` or CI.
+
+## Local acceptance coverage
+
+Run `task Check` with the pinned compiler and documented tools installed. It runs serial unit,
+fuzz/invariant and script tests, the isolated wallet-mode regressions, release gates and shell
+runner regressions. It does not enable network fork tests or broadcast transactions. The unit tests
+exercise Timelock deployment and the 48-hour schedule/execute/cancel lifecycle, frozen bootstrap and
+fee-plan acceptance, malformed/tampered/orphaned receipt evidence, signer isolation, ERC20/native
+smoke settlement and rejection of stale requests. Governance time advances only in the test VM.
+
+The GitHub workflow runs this same entry point after installing its toolchain. A workflow file or
+local pass does not mean a GitHub run has already completed. Actual Safe owner/threshold review,
+complete governance-history audit and network deployment acceptance are separate from this local
+contract/script validation.

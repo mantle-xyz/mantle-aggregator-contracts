@@ -31,10 +31,11 @@ _clear_tool_control_environment() {
 # profile to be listed here.
 _profile_script_name() {
   case "$1" in
+    GOVERNANCE_MANIFEST|GOVERNANCE_DEPLOYMENT_TX|GOVERNANCE_RPC_EVIDENCE_FILE|FEE_BPS|FEE_POLICY_*|SMOKE_FILE) return 0 ;;
     MANTLE_AGGREGATOR|GOVERNANCE_MULTISIG|OPERATOR_MULTISIG|GUARDIAN|WRAPPED_NATIVE|FEE_RECIPIENT|TIMELOCK) return 0 ;;
     # Per-source factories match by suffix, so ADAPTER_FORK, which opts into the fork tests, stays usable.
     ADAPTER_REGISTRY|ADAPTER_REGISTRY_GUARDIAN|ADAPTER_*_FACTORY|ROUTER_*) return 0 ;;
-    ROUTER_MANIFEST|REGISTRY_MANIFEST|ADAPTERS_MANIFEST|BOOTSTRAP_CHECK_FILE|BOOTSTRAP_VERIFY_FILE|BOOTSTRAP_EXECUTION_TX|BOOTSTRAP_RPC_EVIDENCE_FILE) return 0 ;;
+    REGISTRY_MANIFEST|ADAPTERS_MANIFEST|BOOTSTRAP_CHECK_FILE|BOOTSTRAP_VERIFY_FILE|BOOTSTRAP_EXECUTION_TX|BOOTSTRAP_RPC_EVIDENCE_FILE) return 0 ;;
     ADAPTER_*_QUOTE_GAS|ADAPTER_*_REVISION) return 0 ;;
     BROADCAST_MODE|BROADCAST_SENDER) return 0 ;;
     # Legacy-mode keys such as DEPLOYER_PRIVATE_KEY. Task runs always sign in EXTERNAL mode, so no
@@ -131,7 +132,7 @@ _valid_env_name() {
   case "$name" in
     PATH|BASH_ENV|ENV|CDPATH|IFS|HOME|SHELLOPTS|BASHOPTS|GLOBIGNORE|PROMPT_COMMAND|ZDOTDIR|PWD|OLDPWD|SHELL) return 1 ;;
     LD_*|DYLD_*) return 1 ;;
-    RPC_URL|CHAIN_ID|BROADCAST_MODE|BROADCAST_SENDER|NETWORK|PROFILE|CONFIG_YAML|BOOTSTRAP_RPC_EVIDENCE_FILE) return 1 ;;
+    RPC_URL|CHAIN_ID|BROADCAST_MODE|BROADCAST_SENDER|NETWORK|PROFILE|CONFIG_YAML|BOOTSTRAP_RPC_EVIDENCE_FILE|GOVERNANCE_RPC_EVIDENCE_FILE|FEE_POLICY_RPC_EVIDENCE_FILE) return 1 ;;
     # Runner-owned state: a profile key must not replace the RPC, chain ID or profile path that the
     # runner itself resolved and validated.
     DEPLOY_*) return 1 ;;
@@ -184,6 +185,17 @@ require_task_profile_envs() {
   local -a required=()
   case "$script_target" in
     script/DeployAggregator.s.sol:DeployAggregator) ;;
+    script/governance/DeployGovernance.s.sol:DeployGovernance) required=(GOVERNANCE_MULTISIG) ;;
+    script/governance/VerifyGovernance.s.sol:VerifyGovernance) required=(GOVERNANCE_MANIFEST GOVERNANCE_DEPLOYMENT_TX) ;;
+    script/router/SwapSmoke.s.sol:SwapSmoke) required=(SMOKE_FILE) ;;
+    script/router/PrepareFeePolicyBatch.s.sol:PrepareFeePolicyBatch)
+      if [[ -n "${FEE_POLICY_CHECK_FILE:-}" ]]; then
+        required=(FEE_POLICY_CHECK_FILE)
+      else
+        required=(ROUTER_ADDRESS GOVERNANCE_MULTISIG FEE_BPS FEE_RECIPIENT FEE_POLICY_SALT)
+      fi
+      ;;
+    script/router/VerifyFeePolicy.s.sol:VerifyFeePolicy) required=(FEE_POLICY_VERIFY_FILE FEE_POLICY_EXECUTION_TX) ;;
     script/router/DeployRouter.s.sol:DeployRouter) required=(TIMELOCK GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE) ;;
     script/adapter/DeployAdapterRegistry.s.sol:DeployAdapterRegistry) required=(TIMELOCK GOVERNANCE_MULTISIG ADAPTER_REGISTRY_GUARDIAN) ;;
     script/adapter/DeployAdapters.s.sol:DeployAdapters)
@@ -276,10 +288,21 @@ _verification_block_number() {
 _invoke_router_verification() (
   local root_dir="$1" script_target="$2"
   shift 2
+  local tx_key evidence_key transaction='' transaction_arg
+  case "$script_target" in
+    script/router/VerifyRouterDeployment.s.sol:VerifyRouterDeployment)
+      tx_key=BOOTSTRAP_EXECUTION_TX; evidence_key=BOOTSTRAP_RPC_EVIDENCE_FILE ;;
+    script/router/VerifyFeePolicy.s.sol:VerifyFeePolicy)
+      tx_key=FEE_POLICY_EXECUTION_TX; evidence_key=FEE_POLICY_RPC_EVIDENCE_FILE ;;
+    script/governance/VerifyGovernance.s.sol:VerifyGovernance)
+      tx_key=GOVERNANCE_DEPLOYMENT_TX; evidence_key=GOVERNANCE_RPC_EVIDENCE_FILE ;;
+    *) deploy_config_error "unsupported receipt verifier" || return 1 ;;
+  esac
+  local execution_tx="${!tx_key}"
   local snapshot_raw snapshot receipt receipt_block_raw receipt_block canonical evidence_file=''
-  [[ "${BOOTSTRAP_EXECUTION_TX:-}" =~ ^0x[0-9a-fA-F]{64}$ ]] \
-    && [[ "$BOOTSTRAP_EXECUTION_TX" != 0x0000000000000000000000000000000000000000000000000000000000000000 ]] \
-    || deploy_config_error "BOOTSTRAP_EXECUTION_TX must be a nonzero transaction hash" || return 1
+  [[ "${execution_tx:-}" =~ ^0x[0-9a-fA-F]{64}$ ]] \
+    && [[ "$execution_tx" != 0x0000000000000000000000000000000000000000000000000000000000000000 ]] \
+    || deploy_config_error "$tx_key must be a nonzero transaction hash" || return 1
 
   # Suppress cast diagnostics: an RPC endpoint can contain a bearer token.
   snapshot_raw="$(cast rpc --rpc-url "$DEPLOY_RPC_URL" eth_blockNumber 2>/dev/null)" \
@@ -288,26 +311,26 @@ _invoke_router_verification() (
     || deploy_config_error "RPC returned an invalid verification snapshot" || return 1
   snapshot="$(_verification_block_number "$snapshot_raw")" \
     || deploy_config_error "RPC returned an invalid verification snapshot" || return 1
-  receipt="$(cast rpc --rpc-url "$DEPLOY_RPC_URL" eth_getTransactionReceipt "$BOOTSTRAP_EXECUTION_TX" 2>/dev/null)" \
-    || deploy_config_error "cannot read bootstrap execution receipt" || return 1
-  printf '%s' "$receipt" | jq -e --arg tx "$BOOTSTRAP_EXECUTION_TX" '
+  receipt="$(cast rpc --rpc-url "$DEPLOY_RPC_URL" eth_getTransactionReceipt "$execution_tx" 2>/dev/null)" \
+    || deploy_config_error "cannot read execution receipt" || return 1
+  printf '%s' "$receipt" | jq -e --arg tx "$execution_tx" '
     type == "object" and .status == "0x1" and (.logs | type == "array")
     and (.transactionHash | type == "string") and (.transactionHash | ascii_downcase) == ($tx | ascii_downcase)
     and (.blockHash | type == "string") and (.blockHash | test("^0x[0-9a-fA-F]{64}$"))
     and .blockHash != "0x0000000000000000000000000000000000000000000000000000000000000000"
     and (.blockNumber | type == "string")' >/dev/null 2>&1 \
-    || deploy_config_error "bootstrap execution receipt is absent, unsuccessful, or invalid" || return 1
+    || deploy_config_error "execution receipt is absent, unsuccessful, or invalid" || return 1
   receipt_block_raw="$(printf '%s' "$receipt" | jq -r '.blockNumber')" || return 1
   receipt_block="$(_verification_block_number "$receipt_block_raw")" \
     || deploy_config_error "RPC returned an invalid execution block" || return 1
   ((receipt_block <= snapshot)) \
-    || deploy_config_error "bootstrap execution is newer than the verification snapshot; retry" || return 1
+    || deploy_config_error "execution is newer than the verification snapshot; retry" || return 1
   canonical="$(cast rpc --rpc-url "$DEPLOY_RPC_URL" eth_getBlockByNumber "$receipt_block_raw" false 2>/dev/null)" \
     || deploy_config_error "cannot read canonical execution block" || return 1
   printf '%s' "$canonical" | jq -e --argjson receipt "$receipt" '
     type == "object" and .number == $receipt.blockNumber and .hash == $receipt.blockHash
     and (.transactions | type == "array")' >/dev/null 2>&1 \
-    || deploy_config_error "bootstrap receipt does not match the canonical execution block" || return 1
+    || deploy_config_error "execution receipt does not match the canonical execution block" || return 1
 
   [[ -d "$root_dir/deployments" && ! -L "$root_dir/deployments" ]] \
     || deploy_config_error "deployments must be an existing directory, not a symlink" || return 1
@@ -317,7 +340,22 @@ _invoke_router_verification() (
   trap 'exit 143' TERM
   jq -n --arg receipt "$receipt" --arg canonical "$canonical" --argjson block "$snapshot" \
     '{receipt: $receipt, canonical: $canonical, verificationBlock: $block}' >"$evidence_file" || return 1
-  export BOOTSTRAP_RPC_EVIDENCE_FILE="$evidence_file"
+  if [[ "$tx_key" == GOVERNANCE_DEPLOYMENT_TX ]]; then
+    transaction="$(cast rpc --rpc-url "$DEPLOY_RPC_URL" eth_getTransactionByHash "$execution_tx" 2>/dev/null)" \
+      || deploy_config_error "cannot read governance deployment transaction" || return 1
+    printf '%s' "$transaction" | jq -e --argjson receipt "$receipt" '
+      type == "object" and has("to") and .to == null
+      and ($receipt | has("to")) and $receipt.to == null
+      and ($receipt.contractAddress | type == "string")
+      and ($receipt.contractAddress | test("^0x[0-9a-fA-F]{40}$"))
+      and .hash == $receipt.transactionHash
+      and .blockHash == $receipt.blockHash and .blockNumber == $receipt.blockNumber
+      and .transactionIndex == $receipt.transactionIndex' >/dev/null 2>&1 \
+      || deploy_config_error "governance deployment transaction does not match receipt" || return 1
+    transaction_arg="$(jq -c --arg transaction "$transaction" '. + {transaction: $transaction}' "$evidence_file")" || return 1
+    printf '%s\n' "$transaction_arg" >"$evidence_file"
+  fi
+  export "$evidence_key=$evidence_file"
   _invoke_forge_script "$root_dir" "$script_target" read-only --fork-block-number "$snapshot" "$@"
 )
 
@@ -344,7 +382,9 @@ run_deploy_script() {
     clear_read_only_wallet_environment
     FORGE_WALLET_ARGS=()
     printf 'deployment task: network=%s role=read-only script=%s\n' "$DEPLOY_NETWORK_NAME" "$script_target"
-    if [[ "$script_target" == script/router/VerifyRouterDeployment.s.sol:VerifyRouterDeployment ]]; then
+    if [[ "$script_target" == script/router/VerifyRouterDeployment.s.sol:VerifyRouterDeployment \
+      || "$script_target" == script/router/VerifyFeePolicy.s.sol:VerifyFeePolicy \
+      || "$script_target" == script/governance/VerifyGovernance.s.sol:VerifyGovernance ]]; then
       if ((${#READ_ONLY_CLI_ARGS[@]} == 0)); then
         _invoke_router_verification "$root_dir" "$script_target" || return 1
       else

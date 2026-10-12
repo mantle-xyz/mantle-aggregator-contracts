@@ -215,7 +215,7 @@ test_env_export() (
     foundry_evm_version Foundry_Optimizer_Runs dapp_remappings eth_rpc_url \
     AWS_KMS_KEY_ID AWS_KMS_KEY_IDS RPC_URL CHAIN_ID BROADCAST_MODE BROADCAST_SENDER NETWORK PROFILE CONFIG_YAML \
     DEPLOY_RPC_URL DEPLOY_CHAIN_ID DEPLOY_NETWORK_NAME DEPLOY_CONFIG_YAML BOOTSTRAP_RPC_EVIDENCE_FILE \
-    DEPLOYER_PRIVATE_KEY OPERATOR_PRIVATE_KEYS QA_MNEMONIC 1BAD BAD-NAME 'BAD NAME'; do
+    GOVERNANCE_RPC_EVIDENCE_FILE FEE_POLICY_RPC_EVIDENCE_FILE DEPLOYER_PRIVATE_KEY OPERATOR_PRIVATE_KEYS QA_MNEMONIC 1BAD BAD-NAME 'BAD NAME'; do
     cp "$FIXTURE" "$broken"
     KEY="$key" yq -i '.envs[strenv(KEY)] = "bad"' "$broken"
     expect_fail export_profile_envs "$broken"
@@ -518,15 +518,23 @@ elif [[ "${1:-}" == rpc ]]; then
       ;;
     eth_getTransactionReceipt)
       if [[ "${FAKE_RPC_FAILURE:-}" == absent ]]; then printf 'null\n'; exit 0; fi
-      tx="$5"; block=0x1f; status=0x1
+      tx="$5"; block=0x1f; status=0x1; destination=null
       case "${FAKE_RPC_FAILURE:-}" in
         unsuccessful) status=0x0 ;;
+        receipt-call) destination='"0x1000000000000000000000000000000000000101"' ;;
         transaction) tx=0x3333333333333333333333333333333333333333333333333333333333333333 ;;
         future) block=0x21 ;;
         block) block=invalid ;;
       esac
-      jq -cn --arg tx "$tx" --arg block "$block" --arg hash "$block_hash" --arg status "$status" \
-        '{status:$status, transactionHash:$tx, blockNumber:$block, blockHash:$hash, transactionIndex:"0x0", logs:[]}'
+      jq -cn --arg tx "$tx" --arg block "$block" --arg hash "$block_hash" --arg status "$status" --argjson destination "$destination" \
+        '{status:$status, transactionHash:$tx, blockNumber:$block, blockHash:$hash, transactionIndex:"0x0", logs:[], to:$destination, contractAddress:"0x1000000000000000000000000000000000000101"}'
+      ;;
+    eth_getTransactionByHash)
+      if [[ "${FAKE_RPC_FAILURE:-}" == transaction-null ]]; then printf 'null\n'; exit 0; fi
+      destination=null
+      [[ "${FAKE_RPC_FAILURE:-}" != transaction-call ]] || destination='"0x1000000000000000000000000000000000000101"'
+      jq -cn --arg tx "$5" --arg hash "$block_hash" --argjson destination "$destination" \
+        '{hash:$tx, to:$destination, blockNumber:"0x1f", blockHash:$hash, transactionIndex:"0x0"}'
       ;;
     eth_getBlockByNumber)
       [[ "${FAKE_RPC_FAILURE:-}" != canonical ]] || block_hash=0x3333333333333333333333333333333333333333333333333333333333333333
@@ -545,12 +553,13 @@ CAST
     ': "${FAKE_FORGE_LOG:?}"' \
     '{' \
     '  printf "BEGIN\n"' \
-    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_MAX_QUOTE_GAS TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST BOOTSTRAP_CHECK_FILE BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX BOOTSTRAP_RPC_EVIDENCE_FILE ADAPTER_MOE_CLASSIC_QUOTE_GAS ADAPTER_MOE_CLASSIC_REVISION ADAPTER_MOE_LB_QUOTE_GAS ADAPTER_MOE_LB_REVISION ADAPTER_AGNI_QUOTE_GAS ADAPTER_AGNI_REVISION ADAPTER_FLUXION_QUOTE_GAS ADAPTER_FLUXION_REVISION ADAPTER_OKU_QUOTE_GAS ADAPTER_OKU_REVISION ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY; do' \
+    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_MAX_QUOTE_GAS TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST BOOTSTRAP_CHECK_FILE BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX BOOTSTRAP_RPC_EVIDENCE_FILE GOVERNANCE_MANIFEST GOVERNANCE_DEPLOYMENT_TX GOVERNANCE_RPC_EVIDENCE_FILE FEE_BPS FEE_POLICY_SALT FEE_POLICY_CHECK_FILE FEE_POLICY_VERIFY_FILE FEE_POLICY_EXECUTION_TX FEE_POLICY_RPC_EVIDENCE_FILE SMOKE_FILE ADAPTER_MOE_CLASSIC_QUOTE_GAS ADAPTER_MOE_CLASSIC_REVISION ADAPTER_MOE_LB_QUOTE_GAS ADAPTER_MOE_LB_REVISION ADAPTER_AGNI_QUOTE_GAS ADAPTER_AGNI_REVISION ADAPTER_FLUXION_QUOTE_GAS ADAPTER_FLUXION_REVISION ADAPTER_OKU_QUOTE_GAS ADAPTER_OKU_REVISION ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY; do' \
     '    printf "ENV_%s=%s\n" "$key" "${!key-}"' \
     '  done' \
-    '  if [[ -n "${BOOTSTRAP_RPC_EVIDENCE_FILE:-}" ]]; then' \
-    '    block=$(jq -r .verificationBlock "$BOOTSTRAP_RPC_EVIDENCE_FILE")' \
-    '    tx=$(jq -r .receipt "$BOOTSTRAP_RPC_EVIDENCE_FILE" | jq -r .transactionHash)' \
+    '  evidence=${BOOTSTRAP_RPC_EVIDENCE_FILE:-${FEE_POLICY_RPC_EVIDENCE_FILE:-${GOVERNANCE_RPC_EVIDENCE_FILE:-}}}' \
+    '  if [[ -n "$evidence" ]]; then' \
+    '    block=$(jq -r .verificationBlock "$evidence")' \
+    '    tx=$(jq -r .receipt "$evidence" | jq -r .transactionHash)' \
     '    printf "EVIDENCE_BLOCK=%s\nEVIDENCE_TX=%s\n" "$block" "$tx"' \
     '  fi' \
     '  for arg in "$@"; do printf "ARG=%s\n" "$arg"; done' \
@@ -619,7 +628,7 @@ test_taskfile_public_surface_and_mappings() {
   [[ -f "$ROOT_DIR/Taskfile.yaml" ]] || fail "Taskfile.yaml missing"
   local actual_tasks expected_args
   actual_tasks="$(task --list --json | jq -r '.tasks[].name' | sort | tr '\n' ' ' | sed 's/ $//')"
-  assert_eq "$actual_tasks" 'DeployAdapterRegistry DeployAdapters DeployAggregator DeployRouter PrepareBootstrapBatch VerifyAggregator VerifyRouterDeployment'
+  assert_eq "$actual_tasks" 'Check DeployAdapterRegistry DeployAdapters DeployAggregator DeployGovernance DeployRouter PrepareBootstrapBatch PrepareFeePolicyBatch SwapSmoke VerifyAggregator VerifyFeePolicy VerifyGovernance VerifyRouterDeployment'
 
   prepare_task_profile
   task_env task DeployAggregator -- --broadcast -vvvv >/dev/null
@@ -1135,6 +1144,79 @@ test_mainnet_profile_is_fail_closed() {
   fi
 }
 
+
+# New operations share the established signer isolation and receipt acquisition boundaries.
+test_operational_task_mappings() {
+  local task_name key bad_arg evidence_file failure
+  for task_name in DeployGovernance SwapSmoke; do
+    prepare_task_profile
+    if [[ "$task_name" == DeployGovernance ]]; then key=GOVERNANCE_MULTISIG; else key=SMOKE_FILE; fi
+    fill_task_profile_envs "$key"
+    task_env task "$task_name" >/dev/null
+    assert_log_line 'ENV_BROADCAST_MODE=EXTERNAL'
+    assert_log_line "ENV_BROADCAST_SENDER=$DEV_SENDER"
+    [[ "$(forge_args)" != *--broadcast* ]] || fail "$task_name broadcast without an explicit flag"
+    expect_task_requires_input "$task_name" "$key" "$key"
+  done
+
+  prepare_task_profile
+  fill_task_profile_envs ROUTER_ADDRESS GOVERNANCE_MULTISIG FEE_BPS FEE_RECIPIENT FEE_POLICY_SALT
+  yq -i '.envs.FEE_BPS = 0' "$task_profile"
+  task_env task PrepareFeePolicyBatch >/dev/null
+  assert_log_line 'ENV_FEE_BPS=0'
+  assert_log_line 'ENV_BROADCAST_MODE='
+  for key in ROUTER_ADDRESS GOVERNANCE_MULTISIG FEE_BPS FEE_RECIPIENT FEE_POLICY_SALT; do
+    expect_task_requires_input PrepareFeePolicyBatch "$key" \
+      ROUTER_ADDRESS GOVERNANCE_MULTISIG FEE_BPS FEE_RECIPIENT FEE_POLICY_SALT
+  done
+  prepare_task_profile
+  yq -i '.envs = {"FEE_POLICY_CHECK_FILE": "deployments/reviewed-fee.json"} | del(.wallets)' "$task_profile"
+  task_env task PrepareFeePolicyBatch >/dev/null
+  assert_log_line 'ENV_FEE_POLICY_CHECK_FILE=deployments/reviewed-fee.json'
+  expect_fail task_env task PrepareFeePolicyBatch -- --broadcast
+  assert_no_tool_calls 'fee batch preparation with broadcast'
+
+  local tx=0x1111111111111111111111111111111111111111111111111111111111111111
+  local plan_key tx_key evidence_key
+  for task_name in VerifyFeePolicy VerifyGovernance; do
+    if [[ "$task_name" == VerifyFeePolicy ]]; then
+      plan_key=FEE_POLICY_VERIFY_FILE; tx_key=FEE_POLICY_EXECUTION_TX; evidence_key=FEE_POLICY_RPC_EVIDENCE_FILE
+    else
+      plan_key=GOVERNANCE_MANIFEST; tx_key=GOVERNANCE_DEPLOYMENT_TX; evidence_key=GOVERNANCE_RPC_EVIDENCE_FILE
+    fi
+    prepare_task_profile
+    PLAN="$plan_key" TX_KEY="$tx_key" TX="$tx" yq -i \
+      '.envs = {} | .envs[strenv(PLAN)] = "deployments/reviewed.json" | .envs[strenv(TX_KEY)] = strenv(TX) | del(.wallets)' "$task_profile"
+    task_env "$evidence_key=stale" task "$task_name" >/dev/null
+    assert_log_line 'EVIDENCE_BLOCK=32'
+    assert_log_line "EVIDENCE_TX=$tx"
+    assert_log_line 'ENV_BROADCAST_MODE='
+    evidence_file="$(sed -n "s/^ENV_$evidence_key=//p" "$FAKE_FORGE_LOG")"
+    [[ -n "$evidence_file" && ! -e "$evidence_file" ]] || fail 'receipt evidence was not cleaned'
+    for failure in absent unsuccessful future canonical; do
+      expect_fail task_env "FAKE_RPC_FAILURE=$failure" task "$task_name"
+      [[ ! -s "$FAKE_FORGE_LOG" ]] || fail 'invalid operation receipt reached Forge'
+    done
+    if [[ "$task_name" == VerifyGovernance ]]; then
+      for failure in transaction-null transaction-call receipt-call; do
+        expect_fail task_env "FAKE_RPC_FAILURE=$failure" task "$task_name"
+        [[ ! -s "$FAKE_FORGE_LOG" ]] || fail 'invalid CREATE evidence reached Forge'
+      done
+    fi
+    for bad_arg in --broadcast --private-key --fork-block-number; do
+      expect_fail task_env task "$task_name" -- "$bad_arg"
+      assert_no_tool_calls "$task_name $bad_arg"
+    done
+    EVIDENCE_KEY="$evidence_key" yq -i '.envs[strenv(EVIDENCE_KEY)] = "forged.json"' "$task_profile"
+    expect_fail task_env task "$task_name"
+    assert_no_tool_calls 'operator-supplied operation evidence'
+  done
+  for task_name in DeployGovernance SwapSmoke PrepareFeePolicyBatch VerifyFeePolicy VerifyGovernance; do
+    expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task "$task_name"
+    assert_no_tool_calls "unconfigured mainnet $task_name"
+  done
+}
+
 test_wallet_role_table
 test_wallet_arrays
 test_wallet_validation_failures
@@ -1155,6 +1237,7 @@ test_router_task_profile_and_arguments
 test_adapter_task_profiles_and_arguments
 test_bootstrap_task_profiles_and_arguments
 test_router_verification_task_profiles_and_arguments
+test_operational_task_mappings
 test_task_wallet_types
 test_read_only_tasks_reject_mutating_cli_flags
 test_taskfile_fail_closed_boundaries

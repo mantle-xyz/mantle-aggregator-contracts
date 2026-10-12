@@ -176,8 +176,8 @@ contract RegistryUpgradeTest is Test {
 
     function testPinnedNamespaceAndEntryStorageLayout() public {
         _register(REVISION, 123_456, IAdapterRegistry.QuoteMode.SANDBOX_CALL);
-        uint256 root = uint256(keccak256(abi.encode(uint256(keccak256("mantle.aggregator.adapter.registry")) - 1)))
-            & ~uint256(255);
+        uint256 root =
+            uint256(keccak256(abi.encode(uint256(keccak256("mantle.aggregator.adapter.registry")) - 1))) & ~uint256(255);
         assertEq(vm.load(address(registry), bytes32(root)), bytes32(uint256(uint160(address(timelock)))));
         assertEq(vm.load(address(registry), bytes32(root + 1)), bytes32(uint256(uint160(GUARDIAN))));
         assertEq(uint256(vm.load(address(registry), bytes32(root + 2))), 1);

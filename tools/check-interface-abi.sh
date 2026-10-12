@@ -20,7 +20,8 @@ trap 'rm -rf "$scratch"' EXIT
 check_abi() {
   local contract="$1" source="$2" expected_hash="$3"
   local fixture="test/fixtures/interface-abi/$contract.json"
-  local artifact_dir="out-production/$(basename "$source")"
+  local artifact_dir
+  artifact_dir="out-production/$(basename "$source")"
   local artifact="$artifact_dir/$contract.json"
   local normalized="$scratch/$contract.json"
   local observed_hash candidate signature kind digest identifier
