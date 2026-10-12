@@ -28,10 +28,10 @@ abstract contract RouterGovernance is Initializable, ReentrancyGuardTransient {
     }
 
     function _initializeGovernance(address timelock, address operator_, address guardian_) internal onlyInitializing {
-        if (
-            timelock.code.length == 0 || TimelockController(payable(timelock)).getMinDelay() < MIN_GOVERNANCE_DELAY
-                || operator_ == address(0) || guardian_ == address(0)
-        ) revert InvalidGovernance();
+        if (timelock.code.length == 0 || TimelockController(payable(timelock)).getMinDelay() < MIN_GOVERNANCE_DELAY) {
+            revert InvalidGovernance();
+        }
+        _validateRoles(timelock, operator_, guardian_);
         GovernanceStorage storage s = _governanceStorage();
         s.governance = timelock;
         s.operator = operator_;
@@ -74,10 +74,24 @@ abstract contract RouterGovernance is Initializable, ReentrancyGuardTransient {
 
     function setRoles(address operator_, address guardian_) external nonReentrant {
         _requireGovernance();
-        if (operator_ == address(0) || guardian_ == address(0)) revert InvalidGovernance();
-        _governanceStorage().operator = operator_;
-        _governanceStorage().guardian = guardian_;
+        GovernanceStorage storage s = _governanceStorage();
+        _validateRoles(s.governance, operator_, guardian_);
+        s.operator = operator_;
+        s.guardian = guardian_;
         emit RolesSet(operator_, guardian_);
+    }
+
+    /// @dev Basic account checks, not proof of multisig owners or threshold. Guardian may be an EOA.
+    function _validateRoles(address timelock, address operator_, address guardian_) private view {
+        if (
+            operator_ == address(0) || operator_ == address(this) || operator_ == timelock || guardian_ == address(0)
+                || guardian_ == address(this) || guardian_ == timelock
+        ) revert InvalidGovernance();
+        uint256 codeLength = operator_.code.length;
+        // An EIP-7702 delegation still permits transactions authorized by a single EOA key.
+        if (codeLength == 0 || (codeLength == 23 && bytes3(operator_.code) == 0xef0100)) {
+            revert InvalidGovernance();
+        }
     }
 
     function setPaused(bool pause_) external nonReentrant {

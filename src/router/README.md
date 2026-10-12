@@ -148,6 +148,19 @@ Engine also checks the Router execution lock, including funding and native payou
 own call has not started or has ended. Guardian may pause; operator may resume; neither may upgrade.
 Routine upgrades retain both proxy addresses. Governed Engine rebinding is also paused and checked.
 
+Initialization and governed `setRoles` share the same account checks. Operator must be an already
+deployed contract account; zero addresses, EOAs and EIP-7702 delegated EOAs are rejected. Guardian
+may be an EOA or a contract, but cannot be zero. Neither role may be the Router proxy itself or its
+Timelock. Operator and Guardian may share an account; assigning both combines their permissions.
+Role rotation replaces both addresses atomically through the existing Timelock and emits `RolesSet`;
+it does not change the pause state or require a separate acceptance transaction. These checks run
+only at initialization and role assignment, not on the swap path.
+
+This is protection against address misconfiguration, not multisig certification. The Operator's
+wallet implementation, owners and threshold must still be reviewed at deployment and each rotation.
+`test/router/RoleRotation.t.sol` covers initialization, rotation, forbidden accounts and authority
+transfer, including rollback when either proposed role is invalid.
+
 Router and Engine maintain monotonically increasing upgrade revisions. Router `executionVersion()`
 hashes its revision, Engine proxy/revision, chain and Router proxy. Rebinding Engine increments the
 Router revision. Failed upgrades roll back the revision bump. Upgrading and then returning to an

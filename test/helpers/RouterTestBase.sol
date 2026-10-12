@@ -10,7 +10,7 @@ import {RouterFees} from "../../src/router/RouterFees.sol";
 import {RouterGovernance} from "../../src/router/RouterGovernance.sol";
 import {IAdapterRegistry} from "../../src/interfaces/IAdapterRegistry.sol";
 import {SwapRequest, ExecutionReceipt, FeePolicy, FeeProduct} from "../../src/interfaces/RouterTypes.sol";
-import {Token, Wrapped, RegistryMock, ExecutorMock, QuoterMock, VenueMock} from "./Mocks.sol";
+import {Token, Wrapped, RegistryMock, ExecutorMock, QuoterMock, VenueMock, RoleMock} from "./Mocks.sol";
 import {RouteBuilder as B} from "./RouteBuilder.sol";
 
 abstract contract RouterTestBase is Test {
@@ -31,7 +31,7 @@ abstract contract RouterTestBase is Test {
     address internal user = address(0x101);
     address internal recipient = address(0x102);
     address internal treasury = address(0x103);
-    address internal operator_ = address(0x104);
+    address internal operator_;
     address internal guardian_ = address(0x105);
     bytes32 internal spotHash;
     bytes32 internal preparedVersion;
@@ -45,6 +45,7 @@ abstract contract RouterTestBase is Test {
         registry = new RegistryMock();
         executor = new ExecutorMock();
         quoter = new QuoterMock();
+        operator_ = address(new RoleMock());
         address[] memory roles = new address[](1);
         roles[0] = address(this);
         timelock = new TimelockController(48 hours, roles, roles, address(0));
