@@ -119,6 +119,7 @@ NETWORK=mantle-sepolia task VerifyAggregator
 | `DeployAdapters` | `deployer` | Deploys the six protocol Executor/Quoter pairs and emits a manifest; registration is a separate timelock batch |
 | `DeployRouter` | `deployer` | Checks the shared governance timelock and registry binding, deploys the Router and Engine proxies paused, and emits a deployment manifest |
 | `PrepareBootstrapBatch` | none (read-only) | Validates reviewed deployments and generates one atomic bootstrap batch, or rechecks the exact saved batch before execution |
+| `VerifyRouterDeployment` | none (read-only) | Verifies the executed frozen bootstrap against its receipt and current Router/Engine configuration at a pinned chain snapshot |
 
 After a deployment, record the printed address as `envs.MANTLE_AGGREGATOR` in the profile and run
 `VerifyAggregator`. `DeployRouter` uses `script/router/DeployRouter.s.sol`; its required profile inputs and

@@ -10,6 +10,7 @@ safeguards are described in the [root README](../README.md#deploy).
 | `DeployAggregator.s.sol`, `VerifyAggregator.s.sol` | Deploy and verify the empty `MantleAggregator` placeholder |
 | `router/DeployRouter.s.sol` | Router and Engine proxies |
 | `router/PrepareBootstrapBatch.s.sol` | Read-only bootstrap preparation and pre-execution checks |
+| `router/VerifyRouterDeployment.s.sol` | Read-only post-bootstrap Router/Engine configuration verification |
 | `adapter/DeployAdapterRegistry.s.sol` | AdapterRegistry proxy |
 | `adapter/DeployAdapters.s.sol` | The six protocol Executor/Quoter pairs |
 | `libraries/ScriptBroadcast.sol` | Resolves the signer the runner selected |
@@ -45,7 +46,7 @@ authorized through the shared timelock while the Router is paused.
 | 4 | Deploy the Router and the Engine | `DeployRouter` | Implemented |
 | 5 | Generate the bootstrap batch | `PrepareBootstrapBatch` | Implemented |
 | 6 | Schedule and execute the batch | Governance multisig | Manual |
-| 7 | Verify the deployment | `VerifyDeployment` | Planned |
+| 7 | Verify Router/Engine configuration and review governance | `VerifyRouterDeployment` plus separate governance review | Configuration checks implemented; full governance audit pending |
 | 8 | Unpause swaps | Operator multisig | Manual |
 
 Step 3 depends on nothing else and can run at any point before step 5.
@@ -219,7 +220,8 @@ Adapter factory and callback bindings are checked as well.
 Matching a manifest's code hash does not prove that the manifest or implementation was reviewed.
 The manifests are explicit review inputs, not independent certificates of bytecode authenticity or
 deployment provenance. The Timelock uses the existing exact-runtime and role checks, with the
-provenance limitations described in step 2. Full deployment verification remains step 7.
+provenance limitations described in step 2. Post-bootstrap configuration checks and the separate
+governance review are described in step 7.
 
 The generated file contains the frozen plan, the nine target/value/calldata entries, the operation
 ID, and the schedule/execute calldata. Its filename includes the operation ID so a changed plan
@@ -248,30 +250,77 @@ again. One example is a Router that was unpaused early, which makes `setEngine` 
 schedule a second operation for calls that already executed: the registrations would be duplicated
 and `registerFeePolicy` would revert.
 
-### 7. Verification (planned)
+### 7. Post-bootstrap verification
 
-`VerifyDeployment` will be read-only and will check the following on chain:
+Run `task VerifyRouterDeployment NETWORK=<network> PROFILE=<profile>` after the governance batch
+has executed and before the operator activates swaps. The task is read-only: it selects no signer,
+rejects broadcast flags, and writes no deployment manifests. It requires only these two inputs from
+the selected local profile; inherited shell values cannot fill them in:
 
-- The ERC1967 implementation slots of all three proxies.
-- Every binding.
+| Input | Meaning |
+|---|---|
+| `BOOTSTRAP_VERIFY_FILE` | Exact frozen bootstrap JSON reviewed in step 5 |
+| `BOOTSTRAP_EXECUTION_TX` | Bytes32 hash of the successful transaction that executed that batch |
+
+For example, use a local profile with its normal network section and:
+
+```yaml
+envs:
+  BOOTSTRAP_VERIFY_FILE: deployments/bootstrap-<chainId>-<operationId>.json
+  BOOTSTRAP_EXECUTION_TX: "REPLACE_ME"
+```
+
+Replace the file path and transaction hash with the real reviewed values. No `wallets` section is
+needed. The runner reads the latest block number, receipt, and canonical execution block from the
+configured RPC, then pins the Forge fork to that snapshot. The bootstrap execution must be no newer
+than the snapshot; otherwise retry the task. User-supplied fork block overrides are rejected.
+
+The runner temporarily saves the raw RPC evidence under `deployments/.router-verify.*.json` and
+passes its path through the runner-owned `BOOTSTRAP_RPC_EVIDENCE_FILE`. That variable cannot be set
+in a profile or project `.env`, and inherited values are cleared. The temporary file is removed when
+the script exits, including failure. The Solidity script validates this evidence against the frozen
+plan and pinned chain state; it does not fetch independent RPC evidence when run directly. Always use
+the Task entry point. Neither a local receipt nor current generation inputs replace the reviewed plan.
+
+The script verifies the frozen plan and the completed bootstrap operation, then checks the current
+chain snapshot against that plan:
+
+- All three proxy implementation addresses and code hashes.
+- Router/Engine/Registry bindings and the shared governance timelock.
 - The operator, both guardians, and the wrapped native token.
-- All six Engine limits.
-- The exact fee terms: `SPOT`, 0 bps, `FEE_RECIPIENT`, enabled.
-- Every registry entry against its plan, using the IDs from the `AdapterRegistered` events.
-- The Safes' owners and thresholds.
+- Engine format/interface versions, revision, and all six limits.
+- The current enabled fee policy with exact terms `SPOT`, 0 bps, and the reviewed fee recipient.
+- The original operation is done, with nine matching `CallExecuted` events in the supplied
+  successful execution receipt.
+- The six `AdapterRegistered` events and the corresponding current registry entries. Actual IDs are
+  read from those events and compared with the frozen expected IDs. The plan was generated for an
+  empty registry, so it expects IDs 1 through 6; a different registration sequence fails verification.
+- The Router remains paused, ready for the separate operator activation step.
 
-An off-chain audit will run `cast logs` over the timelock from its creation block to a finalized
-block. It requires exactly these events and nothing else:
+Output identifies the snapshot block, execution transaction, operation ID, and actual adapter IDs.
+A successful result means **Router/Engine configuration matches the reviewed bootstrap plan** at that
+snapshot. It is not a complete security audit, proof of manifest authenticity, or confirmation that
+all production readiness checks have passed. Registry and adapter contracts are read as dependencies;
+this task does not change them.
 
-- The four constructor `RoleGranted` events and `MinDelayChange(0, 172800)`.
-- The bootstrap operation's `CallScheduled`, `CallSalt`, and `CallExecuted` events.
+The following governance checks remain separate and are not implemented by this task:
 
-A creation transaction can emit any events it likes. The audit therefore proves only what happened
-after a creation whose provenance step 1 has confirmed.
+- Confirming both Safes' owners and thresholds against the reviewed configuration.
+- Proving the Timelock's creation provenance as described in step 1.
+- Enumerating all role changes and scheduled, cancelled, executed, or still-pending operations from
+  creation through a finalized block. Getter checks cover known addresses, not every possible role
+  holder or operation.
+
+The planned full off-chain audit will inspect the Timelock history. For a fresh bootstrap with no
+other governance activity, the expected events are its four constructor `RoleGranted` events,
+`MinDelayChange(0, 172800)`, and this operation's `CallScheduled`, `CallSalt`, and `CallExecuted` events.
+Unexpected events require review. A creation transaction can emit any events it likes, so this
+history check proves only what happened after a creation whose provenance has been confirmed.
 
 ### 8. Activation
 
-The operator unpauses swaps only after step 7 passes. The contracts cannot enforce this. An early
+The operator unpauses swaps only after the step 7 configuration checks and the separate governance
+review are complete. The contracts cannot enforce this. An early
 unpause fails closed: swaps revert without an Engine or adapters, and the bootstrap batch reverts
 until the Router is paused again.
 

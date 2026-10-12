@@ -3,6 +3,7 @@ pragma solidity 0.8.28;
 
 import {Test} from "forge-std/Test.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
+import {BootstrapPlanScript} from "../../script/libraries/BootstrapPlanScript.sol";
 import {PrepareBootstrapBatch} from "../../script/router/PrepareBootstrapBatch.s.sol";
 import {DeployRouter} from "../../script/router/DeployRouter.s.sol";
 import {DeployAdapterRegistry} from "../../script/adapter/DeployAdapterRegistry.s.sol";
@@ -251,7 +252,7 @@ contract BootstrapTest is Test {
         vm.writeFile(routerPath, original);
         vm.etch(pairs[0].executor, hex"");
         vm.expectRevert(
-            abi.encodeWithSelector(PrepareBootstrapBatch.InvalidAdapter.selector, uint256(0), bytes32("code"))
+            abi.encodeWithSelector(BootstrapPlanScript.InvalidAdapter.selector, uint256(0), bytes32("code"))
         );
         script.run();
         _cleanupInputs();
@@ -262,14 +263,14 @@ contract BootstrapTest is Test {
         for (uint256 i; i < invalidGas.length; ++i) {
             vm.setEnv("ADAPTER_AGNI_QUOTE_GAS", vm.toString(invalidGas[i]));
             vm.expectRevert(
-                abi.encodeWithSelector(PrepareBootstrapBatch.InvalidAdapter.selector, uint256(2), bytes32("quoteGas"))
+                abi.encodeWithSelector(BootstrapPlanScript.InvalidAdapter.selector, uint256(2), bytes32("quoteGas"))
             );
             script.run();
         }
         vm.setEnv("ADAPTER_AGNI_QUOTE_GAS", "200000");
         vm.setEnv("ADAPTER_AGNI_REVISION", vm.toString(bytes32(0)));
         vm.expectRevert(
-            abi.encodeWithSelector(PrepareBootstrapBatch.InvalidAdapter.selector, uint256(2), bytes32("revision"))
+            abi.encodeWithSelector(BootstrapPlanScript.InvalidAdapter.selector, uint256(2), bytes32("revision"))
         );
         script.run();
         _cleanupInputs();
@@ -380,12 +381,12 @@ contract BootstrapTest is Test {
     }
 
     function _expectPlan(bytes32 field) private {
-        vm.expectRevert(abi.encodeWithSelector(PrepareBootstrapBatch.InvalidPlan.selector, field));
+        vm.expectRevert(abi.encodeWithSelector(BootstrapPlanScript.InvalidPlan.selector, field));
         script.run();
     }
 
     function _expectAdapter(uint256 index, bytes32 field) private {
-        vm.expectRevert(abi.encodeWithSelector(PrepareBootstrapBatch.InvalidAdapter.selector, index, field));
+        vm.expectRevert(abi.encodeWithSelector(BootstrapPlanScript.InvalidAdapter.selector, index, field));
         script.run();
     }
 

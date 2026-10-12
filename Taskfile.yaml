@@ -70,3 +70,9 @@ tasks:
     cmds:
       - task: _read_only_script
         vars: {SCRIPT_TARGET: script/router/PrepareBootstrapBatch.s.sol:PrepareBootstrapBatch}
+
+  VerifyRouterDeployment:
+    desc: Verify the executed bootstrap and current Router/Engine configuration without broadcasting
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/router/VerifyRouterDeployment.s.sol:VerifyRouterDeployment}

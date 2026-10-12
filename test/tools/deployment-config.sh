@@ -214,7 +214,7 @@ test_env_export() (
   for key in PATH BASH_ENV LD_PRELOAD DYLD_INSERT_LIBRARIES FOUNDRY_EVM_VERSION DAPP_CHAIN_ID ETH_FROM \
     foundry_evm_version Foundry_Optimizer_Runs dapp_remappings eth_rpc_url \
     AWS_KMS_KEY_ID AWS_KMS_KEY_IDS RPC_URL CHAIN_ID BROADCAST_MODE BROADCAST_SENDER NETWORK PROFILE CONFIG_YAML \
-    DEPLOY_RPC_URL DEPLOY_CHAIN_ID DEPLOY_NETWORK_NAME DEPLOY_CONFIG_YAML \
+    DEPLOY_RPC_URL DEPLOY_CHAIN_ID DEPLOY_NETWORK_NAME DEPLOY_CONFIG_YAML BOOTSTRAP_RPC_EVIDENCE_FILE \
     DEPLOYER_PRIVATE_KEY OPERATOR_PRIVATE_KEYS QA_MNEMONIC 1BAD BAD-NAME 'BAD NAME'; do
     cp "$FIXTURE" "$broken"
     KEY="$key" yq -i '.envs[strenv(KEY)] = "bad"' "$broken"
@@ -241,6 +241,7 @@ test_profile_script_environment_is_scrubbed() (
   export DEPLOYER_PRIVATE_KEY=0x01 FUTURE_ROLE_PRIVATE_KEY=0x02
   export TIMELOCK=0x10000000000000000000000000000000000000f3 ADAPTER_REGISTRY_GUARDIAN=0x10000000000000000000000000000000000000f4
   export ADAPTER_AGNI_FACTORY=0x10000000000000000000000000000000000000f5 ADAPTER_FUTURE_SOURCE_FACTORY=stale
+  export BOOTSTRAP_VERIFY_FILE=stale BOOTSTRAP_EXECUTION_TX=stale BOOTSTRAP_RPC_EVIDENCE_FILE=stale
   export FOUNDRY_PROFILE=stale DAPP_REMAPPINGS=stale ETH_RPC_URL=http://stale.invalid AWS_KMS_KEY_IDS=stale
   export foundry_optimizer_runs=1 Foundry_Evm_Version=paris AWS_KMS_KEY_ID=stale
   export UNRELATED_SETTING=kept ETHERSCAN_API_KEY=kept ADAPTER_FORK=kept MANTLE_RPC_URL=kept
@@ -249,6 +250,7 @@ test_profile_script_environment_is_scrubbed() (
   local name
   for name in MANTLE_AGGREGATOR BROADCAST_MODE BROADCAST_SENDER DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY \
     TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_AGNI_FACTORY ADAPTER_FUTURE_SOURCE_FACTORY \
+    BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX BOOTSTRAP_RPC_EVIDENCE_FILE \
     FOUNDRY_PROFILE DAPP_REMAPPINGS ETH_RPC_URL AWS_KMS_KEY_IDS foundry_optimizer_runs Foundry_Evm_Version \
     AWS_KMS_KEY_ID; do
     [[ -z "${!name+x}" ]] || fail "$name survived the scrub"
@@ -275,6 +277,7 @@ test_dotenv_overrides_are_refused() (
     BROADCAST_SENDER=0x10000000000000000000000000000000000000f2 MANTLE_AGGREGATOR=0x10000000000000000000000000000000000000f1 \
     TIMELOCK=0x10000000000000000000000000000000000000f3 ADAPTER_REGISTRY_GUARDIAN=0x10000000000000000000000000000000000000f4 \
     ADAPTER_OKU_FACTORY=0x10000000000000000000000000000000000000f5 \
+    BOOTSTRAP_VERIFY_FILE=stale BOOTSTRAP_EXECUTION_TX=stale BOOTSTRAP_RPC_EVIDENCE_FILE=stale \
     'FOUNDRY_PROFILE.default.optimizer=false'; do
     printf '%s\n' 'ETHERSCAN_API_KEY=kept' "$line" >"$root/.env"
     expect_fail _reject_dotenv_overrides "$root"
@@ -491,31 +494,69 @@ write_fake_task_tools() {
   mkdir -p "$fake_bin"
   # The fake cast records every RPC request and, when asked, fails the way cast does: by echoing
   # the endpoint. Wallet derivation still goes to the real binary, which never touches the network.
-  printf '%s\n' \
-    '#!/usr/bin/env bash' \
-    'set -euo pipefail' \
-    'if [[ "${1:-}" == chain-id ]]; then' \
-    '  printf "%s\n" "$*" >>"${FAKE_CAST_LOG:?}"' \
-    '  if [[ "${FAKE_CAST_FAIL:-}" == 1 ]]; then' \
-    '    printf "Error: error sending request for url (%s)\n" "$3" >&2' \
-    '    exit 1' \
-    '  fi' \
-    '  printf "%s\n" "${FAKE_CHAIN_ID:-5003}"' \
-    'else' \
-    '  exec "$REAL_CAST_BIN" "$@"' \
-    'fi' >"$fake_bin/cast"
+  cat >"$fake_bin/cast" <<'CAST'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" == chain-id ]]; then
+  printf '%s\n' "$*" >>"${FAKE_CAST_LOG:?}"
+  if [[ "${FAKE_CAST_FAIL:-}" == 1 ]]; then
+    printf 'Error: error sending request for url (%s)\n' "$3" >&2
+    exit 1
+  fi
+  printf '%s\n' "${FAKE_CHAIN_ID:-5003}"
+elif [[ "${1:-}" == rpc ]]; then
+  method="$4"
+  printf 'rpc %s\n' "$method" >>"${FAKE_CAST_LOG:?}"
+  if [[ "${FAKE_RPC_FAILURE:-}" == "transport-$method" ]]; then
+    printf 'Error: error sending request for url (%s)\n' "$3" >&2
+    exit 1
+  fi
+  block_hash=0x2222222222222222222222222222222222222222222222222222222222222222
+  case "$method" in
+    eth_blockNumber)
+      if [[ "${FAKE_RPC_FAILURE:-}" == snapshot ]]; then printf '"not-a-quantity"\n'; else printf '"0x20"\n'; fi
+      ;;
+    eth_getTransactionReceipt)
+      if [[ "${FAKE_RPC_FAILURE:-}" == absent ]]; then printf 'null\n'; exit 0; fi
+      tx="$5"; block=0x1f; status=0x1
+      case "${FAKE_RPC_FAILURE:-}" in
+        unsuccessful) status=0x0 ;;
+        transaction) tx=0x3333333333333333333333333333333333333333333333333333333333333333 ;;
+        future) block=0x21 ;;
+        block) block=invalid ;;
+      esac
+      jq -cn --arg tx "$tx" --arg block "$block" --arg hash "$block_hash" --arg status "$status" \
+        '{status:$status, transactionHash:$tx, blockNumber:$block, blockHash:$hash, transactionIndex:"0x0", logs:[]}'
+      ;;
+    eth_getBlockByNumber)
+      [[ "${FAKE_RPC_FAILURE:-}" != canonical ]] || block_hash=0x3333333333333333333333333333333333333333333333333333333333333333
+      jq -cn --arg hash "$block_hash" \
+        '{number:"0x1f", hash:$hash, transactions:["0x1111111111111111111111111111111111111111111111111111111111111111"]}'
+      ;;
+    *) exit 1 ;;
+  esac
+else
+  exec "$REAL_CAST_BIN" "$@"
+fi
+CAST
   printf '%s\n' \
     '#!/usr/bin/env bash' \
     'set -euo pipefail' \
     ': "${FAKE_FORGE_LOG:?}"' \
     '{' \
     '  printf "BEGIN\n"' \
-    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_MAX_QUOTE_GAS TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST BOOTSTRAP_CHECK_FILE ADAPTER_MOE_CLASSIC_QUOTE_GAS ADAPTER_MOE_CLASSIC_REVISION ADAPTER_MOE_LB_QUOTE_GAS ADAPTER_MOE_LB_REVISION ADAPTER_AGNI_QUOTE_GAS ADAPTER_AGNI_REVISION ADAPTER_FLUXION_QUOTE_GAS ADAPTER_FLUXION_REVISION ADAPTER_OKU_QUOTE_GAS ADAPTER_OKU_REVISION ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY; do' \
+    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_MAX_QUOTE_GAS TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST BOOTSTRAP_CHECK_FILE BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX BOOTSTRAP_RPC_EVIDENCE_FILE ADAPTER_MOE_CLASSIC_QUOTE_GAS ADAPTER_MOE_CLASSIC_REVISION ADAPTER_MOE_LB_QUOTE_GAS ADAPTER_MOE_LB_REVISION ADAPTER_AGNI_QUOTE_GAS ADAPTER_AGNI_REVISION ADAPTER_FLUXION_QUOTE_GAS ADAPTER_FLUXION_REVISION ADAPTER_OKU_QUOTE_GAS ADAPTER_OKU_REVISION ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY; do' \
     '    printf "ENV_%s=%s\n" "$key" "${!key-}"' \
     '  done' \
+    '  if [[ -n "${BOOTSTRAP_RPC_EVIDENCE_FILE:-}" ]]; then' \
+    '    block=$(jq -r .verificationBlock "$BOOTSTRAP_RPC_EVIDENCE_FILE")' \
+    '    tx=$(jq -r .receipt "$BOOTSTRAP_RPC_EVIDENCE_FILE" | jq -r .transactionHash)' \
+    '    printf "EVIDENCE_BLOCK=%s\nEVIDENCE_TX=%s\n" "$block" "$tx"' \
+    '  fi' \
     '  for arg in "$@"; do printf "ARG=%s\n" "$arg"; done' \
     '  printf "END\n"' \
-    '} >>"$FAKE_FORGE_LOG"' >"$fake_bin/forge"
+    '} >>"$FAKE_FORGE_LOG"' \
+    'exit "${FAKE_FORGE_EXIT:-0}"' >"$fake_bin/forge"
   chmod +x "$fake_bin/cast" "$fake_bin/forge"
   FAKE_BIN="$fake_bin"
   FAKE_FORGE_LOG="$temp_dir/forge.log"
@@ -578,7 +619,7 @@ test_taskfile_public_surface_and_mappings() {
   [[ -f "$ROOT_DIR/Taskfile.yaml" ]] || fail "Taskfile.yaml missing"
   local actual_tasks expected_args
   actual_tasks="$(task --list --json | jq -r '.tasks[].name' | sort | tr '\n' ' ' | sed 's/ $//')"
-  assert_eq "$actual_tasks" 'DeployAdapterRegistry DeployAdapters DeployAggregator DeployRouter PrepareBootstrapBatch VerifyAggregator'
+  assert_eq "$actual_tasks" 'DeployAdapterRegistry DeployAdapters DeployAggregator DeployRouter PrepareBootstrapBatch VerifyAggregator VerifyRouterDeployment'
 
   prepare_task_profile
   task_env task DeployAggregator -- --broadcast -vvvv >/dev/null
@@ -764,6 +805,77 @@ test_bootstrap_task_profiles_and_arguments() {
   yq -i '.envs.BOOTSTRAP_CHECK_FILE = "REPLACE_ME"' "$task_profile"
   expect_fail task_env task PrepareBootstrapBatch
   assert_no_tool_calls 'bootstrap check with a placeholder batch file'
+}
+
+# Post-bootstrap acceptance needs only the frozen batch and its actual execution transaction.
+# Neither a stale shell value nor wallet credentials may change which deployment is verified.
+test_router_verification_task_profiles_and_arguments() {
+  local key bad_arg expected_args evidence_file failure output
+  local execution_tx=0x1111111111111111111111111111111111111111111111111111111111111111
+  local -a keys=(BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX)
+  prepare_task_profile
+  EXECUTION_TX="$execution_tx" yq -i '.envs = {
+      "BOOTSTRAP_VERIFY_FILE": "deployments/reviewed-bootstrap.json",
+      "BOOTSTRAP_EXECUTION_TX": strenv(EXECUTION_TX)
+    } | del(.wallets)' "$task_profile"
+  task_env BOOTSTRAP_VERIFY_FILE=stale BOOTSTRAP_EXECUTION_TX=stale BOOTSTRAP_CHECK_FILE=stale \
+    ROUTER_MANIFEST=stale REGISTRY_MANIFEST=stale ADAPTERS_MANIFEST=stale BOOTSTRAP_RPC_EVIDENCE_FILE=stale \
+    BROADCAST_MODE=EXTERNAL BROADCAST_SENDER="$DEV_SENDER" DEPLOYER_PRIVATE_KEY=stale \
+    ETH_KEYSTORE=stale ETH_PASSWORD=stale AWS_KMS_KEY_ID=stale \
+    task VerifyRouterDeployment -- -vvvv >/dev/null
+  expected_args="$(printf '%s\n' script "$ROOT_DIR/script/router/VerifyRouterDeployment.s.sol:VerifyRouterDeployment" \
+    --rpc-url http://task.invalid --fork-block-number 32 -vvvv)"
+  assert_eq "$(forge_calls)" 1
+  assert_eq "$(forge_args)" "$expected_args"
+  assert_log_line 'ENV_FOUNDRY_PROFILE=production'
+  assert_log_line 'ENV_BOOTSTRAP_VERIFY_FILE=deployments/reviewed-bootstrap.json'
+  assert_log_line "ENV_BOOTSTRAP_EXECUTION_TX=$execution_tx"
+  assert_log_line 'EVIDENCE_BLOCK=32'
+  assert_log_line "EVIDENCE_TX=$execution_tx"
+  evidence_file="$(sed -n 's/^ENV_BOOTSTRAP_RPC_EVIDENCE_FILE=//p' "$FAKE_FORGE_LOG")"
+  [[ "$evidence_file" == "$ROOT_DIR/deployments/.router-verify."* && ! -e "$evidence_file" ]] \
+    || fail 'verification did not remove its temporary RPC evidence after success'
+  for key in BROADCAST_MODE BROADCAST_SENDER DEPLOYER_PRIVATE_KEY ETH_KEYSTORE ETH_PASSWORD AWS_KMS_KEY_ID \
+    BOOTSTRAP_CHECK_FILE ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST; do
+    assert_log_line "ENV_$key="
+  done
+  assert_eq "$(cat "$FAKE_CAST_LOG")" "$(printf '%s\n' 'chain-id --rpc-url http://task.invalid' \
+    'rpc eth_blockNumber' 'rpc eth_getTransactionReceipt' 'rpc eth_getBlockByNumber')"
+
+  # RPC failures and invalid responses must never reach Forge; endpoint diagnostics stay private.
+  yq -i '.network.rpcUrl = "http://task.invalid/private-rpc-token"' "$task_profile"
+  for failure in transport-eth_blockNumber transport-eth_getTransactionReceipt transport-eth_getBlockByNumber \
+    snapshot absent unsuccessful transaction future block canonical; do
+    output="$(task_env "FAKE_RPC_FAILURE=$failure" task VerifyRouterDeployment 2>&1 || true)"
+    [[ ! -s "$FAKE_FORGE_LOG" ]] || fail "invalid verification evidence reached Forge: $failure"
+    [[ "$output" != *private-rpc-token* ]] || fail "verification RPC failure exposed endpoint: $failure"
+  done
+  expect_fail task_env FAKE_FORGE_EXIT=1 task VerifyRouterDeployment
+  evidence_file="$(sed -n 's/^ENV_BOOTSTRAP_RPC_EVIDENCE_FILE=//p' "$FAKE_FORGE_LOG")"
+  [[ -n "$evidence_file" && ! -e "$evidence_file" ]] \
+    || fail 'verification did not remove its temporary RPC evidence after Forge failure'
+  for key in "${keys[@]}"; do
+    _profile_script_name "$key" || fail "verification input $key is not scrubbed"
+    expect_task_requires_input VerifyRouterDeployment "$key" "${keys[@]}"
+  done
+
+  prepare_task_profile
+  fill_task_profile_envs "${keys[@]}"
+  for bad_arg in --broadcast --verify --private-key --sender --fork-block-number; do
+    expect_fail task_env task VerifyRouterDeployment -- "$bad_arg"
+    assert_no_tool_calls "VerifyRouterDeployment $bad_arg"
+  done
+  yq -i '.envs.BOOTSTRAP_RPC_EVIDENCE_FILE = "deployments/forged-receipt.json"' "$task_profile"
+  expect_fail task_env task VerifyRouterDeployment
+  assert_no_tool_calls 'profile-supplied RPC evidence'
+
+  # The following task must not inherit the previous verification's environment.
+  prepare_task_profile
+  task_env BOOTSTRAP_VERIFY_FILE=stale BOOTSTRAP_EXECUTION_TX=stale BOOTSTRAP_RPC_EVIDENCE_FILE=stale \
+    task VerifyAggregator >/dev/null
+  assert_log_line 'ENV_BOOTSTRAP_VERIFY_FILE='
+  assert_log_line 'ENV_BOOTSTRAP_EXECUTION_TX='
+  assert_log_line 'ENV_BOOTSTRAP_RPC_EVIDENCE_FILE='
 }
 
 # Each wallet type reaches Forge as exactly one signer selection through the full Task path.
@@ -1015,6 +1127,8 @@ test_mainnet_profile_is_fail_closed() {
   assert_no_tool_calls "mainnet DeployAdapters"
   expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task PrepareBootstrapBatch
   assert_no_tool_calls "mainnet PrepareBootstrapBatch"
+  expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task VerifyRouterDeployment
+  assert_no_tool_calls "mainnet VerifyRouterDeployment"
   if [[ "$(yq -r '.envs.MANTLE_AGGREGATOR' "$MAINNET_PROFILE")" == REPLACE_ME ]]; then
     expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task VerifyAggregator
     assert_no_tool_calls "mainnet VerifyAggregator"
@@ -1040,6 +1154,7 @@ test_taskfile_public_surface_and_mappings
 test_router_task_profile_and_arguments
 test_adapter_task_profiles_and_arguments
 test_bootstrap_task_profiles_and_arguments
+test_router_verification_task_profiles_and_arguments
 test_task_wallet_types
 test_read_only_tasks_reject_mutating_cli_flags
 test_taskfile_fail_closed_boundaries

@@ -34,7 +34,7 @@ _profile_script_name() {
     MANTLE_AGGREGATOR|GOVERNANCE_MULTISIG|OPERATOR_MULTISIG|GUARDIAN|WRAPPED_NATIVE|FEE_RECIPIENT|TIMELOCK) return 0 ;;
     # Per-source factories match by suffix, so ADAPTER_FORK, which opts into the fork tests, stays usable.
     ADAPTER_REGISTRY|ADAPTER_REGISTRY_GUARDIAN|ADAPTER_*_FACTORY|ROUTER_*) return 0 ;;
-    ROUTER_MANIFEST|REGISTRY_MANIFEST|ADAPTERS_MANIFEST|BOOTSTRAP_CHECK_FILE) return 0 ;;
+    ROUTER_MANIFEST|REGISTRY_MANIFEST|ADAPTERS_MANIFEST|BOOTSTRAP_CHECK_FILE|BOOTSTRAP_VERIFY_FILE|BOOTSTRAP_EXECUTION_TX|BOOTSTRAP_RPC_EVIDENCE_FILE) return 0 ;;
     ADAPTER_*_QUOTE_GAS|ADAPTER_*_REVISION) return 0 ;;
     BROADCAST_MODE|BROADCAST_SENDER) return 0 ;;
     # Legacy-mode keys such as DEPLOYER_PRIVATE_KEY. Task runs always sign in EXTERNAL mode, so no
@@ -131,7 +131,7 @@ _valid_env_name() {
   case "$name" in
     PATH|BASH_ENV|ENV|CDPATH|IFS|HOME|SHELLOPTS|BASHOPTS|GLOBIGNORE|PROMPT_COMMAND|ZDOTDIR|PWD|OLDPWD|SHELL) return 1 ;;
     LD_*|DYLD_*) return 1 ;;
-    RPC_URL|CHAIN_ID|BROADCAST_MODE|BROADCAST_SENDER|NETWORK|PROFILE|CONFIG_YAML) return 1 ;;
+    RPC_URL|CHAIN_ID|BROADCAST_MODE|BROADCAST_SENDER|NETWORK|PROFILE|CONFIG_YAML|BOOTSTRAP_RPC_EVIDENCE_FILE) return 1 ;;
     # Runner-owned state: a profile key must not replace the RPC, chain ID or profile path that the
     # runner itself resolved and validated.
     DEPLOY_*) return 1 ;;
@@ -201,6 +201,9 @@ require_task_profile_envs() {
           ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION)
       fi
       ;;
+    script/router/VerifyRouterDeployment.s.sol:VerifyRouterDeployment)
+      required=(BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX)
+      ;;
     script/VerifyAggregator.s.sol:VerifyAggregator) required=(MANTLE_AGGREGATOR) ;;
     *) deploy_config_error "unsupported deployment script target: $script_target" || return 1 ;;
   esac
@@ -260,6 +263,64 @@ _invoke_forge_script() {
   FOUNDRY_PROFILE="$compiler_profile" "${command[@]}"
 }
 
+# JSON-RPC quantities are untrusted strings. Restrict block numbers to exact JSON-safe integers
+# before shell arithmetic or embedding them in the evidence envelope.
+_verification_block_number() {
+  [[ "$1" =~ ^0x[0-9a-fA-F]{1,13}$ ]] || return 1
+  printf '%s\n' "$((16#${1#0x}))"
+}
+
+# Foundry's vm.rpc ABI-encodes JSON objects; it does not return raw JSON text. Collect raw evidence
+# using cast and pin the Forge fork to the same snapshot. This subshell owns its temporary file and
+# EXIT trap, so cleanup cannot replace the caller's traps or leak the file into another task.
+_invoke_router_verification() (
+  local root_dir="$1" script_target="$2"
+  shift 2
+  local snapshot_raw snapshot receipt receipt_block_raw receipt_block canonical evidence_file=''
+  [[ "${BOOTSTRAP_EXECUTION_TX:-}" =~ ^0x[0-9a-fA-F]{64}$ ]] \
+    && [[ "$BOOTSTRAP_EXECUTION_TX" != 0x0000000000000000000000000000000000000000000000000000000000000000 ]] \
+    || deploy_config_error "BOOTSTRAP_EXECUTION_TX must be a nonzero transaction hash" || return 1
+
+  # Suppress cast diagnostics: an RPC endpoint can contain a bearer token.
+  snapshot_raw="$(cast rpc --rpc-url "$DEPLOY_RPC_URL" eth_blockNumber 2>/dev/null)" \
+    || deploy_config_error "cannot read verification snapshot" || return 1
+  snapshot_raw="$(printf '%s' "$snapshot_raw" | jq -er 'select(type == "string")')" \
+    || deploy_config_error "RPC returned an invalid verification snapshot" || return 1
+  snapshot="$(_verification_block_number "$snapshot_raw")" \
+    || deploy_config_error "RPC returned an invalid verification snapshot" || return 1
+  receipt="$(cast rpc --rpc-url "$DEPLOY_RPC_URL" eth_getTransactionReceipt "$BOOTSTRAP_EXECUTION_TX" 2>/dev/null)" \
+    || deploy_config_error "cannot read bootstrap execution receipt" || return 1
+  printf '%s' "$receipt" | jq -e --arg tx "$BOOTSTRAP_EXECUTION_TX" '
+    type == "object" and .status == "0x1" and (.logs | type == "array")
+    and (.transactionHash | type == "string") and (.transactionHash | ascii_downcase) == ($tx | ascii_downcase)
+    and (.blockHash | type == "string") and (.blockHash | test("^0x[0-9a-fA-F]{64}$"))
+    and .blockHash != "0x0000000000000000000000000000000000000000000000000000000000000000"
+    and (.blockNumber | type == "string")' >/dev/null 2>&1 \
+    || deploy_config_error "bootstrap execution receipt is absent, unsuccessful, or invalid" || return 1
+  receipt_block_raw="$(printf '%s' "$receipt" | jq -r '.blockNumber')" || return 1
+  receipt_block="$(_verification_block_number "$receipt_block_raw")" \
+    || deploy_config_error "RPC returned an invalid execution block" || return 1
+  ((receipt_block <= snapshot)) \
+    || deploy_config_error "bootstrap execution is newer than the verification snapshot; retry" || return 1
+  canonical="$(cast rpc --rpc-url "$DEPLOY_RPC_URL" eth_getBlockByNumber "$receipt_block_raw" false 2>/dev/null)" \
+    || deploy_config_error "cannot read canonical execution block" || return 1
+  printf '%s' "$canonical" | jq -e --argjson receipt "$receipt" '
+    type == "object" and .number == $receipt.blockNumber and .hash == $receipt.blockHash
+    and (.transactions | type == "array")' >/dev/null 2>&1 \
+    || deploy_config_error "bootstrap receipt does not match the canonical execution block" || return 1
+
+  [[ -d "$root_dir/deployments" && ! -L "$root_dir/deployments" ]] \
+    || deploy_config_error "deployments must be an existing directory, not a symlink" || return 1
+  evidence_file="$(mktemp "$root_dir/deployments/.router-verify.XXXXXX.json")" || return 1
+  trap '[[ -z "$evidence_file" ]] || rm -f "$evidence_file"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  jq -n --arg receipt "$receipt" --arg canonical "$canonical" --argjson block "$snapshot" \
+    '{receipt: $receipt, canonical: $canonical, verificationBlock: $block}' >"$evidence_file" || return 1
+  export BOOTSTRAP_RPC_EVIDENCE_FILE="$evidence_file"
+  _invoke_forge_script "$root_dir" "$script_target" read-only --fork-block-number "$snapshot" "$@"
+)
+
 run_deploy_script() {
   local root_dir="$1" network="$2" profile="$3" mode="$4" role="$5" script_target="$6"
   shift 6
@@ -283,7 +344,13 @@ run_deploy_script() {
     clear_read_only_wallet_environment
     FORGE_WALLET_ARGS=()
     printf 'deployment task: network=%s role=read-only script=%s\n' "$DEPLOY_NETWORK_NAME" "$script_target"
-    if ((${#READ_ONLY_CLI_ARGS[@]} == 0)); then
+    if [[ "$script_target" == script/router/VerifyRouterDeployment.s.sol:VerifyRouterDeployment ]]; then
+      if ((${#READ_ONLY_CLI_ARGS[@]} == 0)); then
+        _invoke_router_verification "$root_dir" "$script_target" || return 1
+      else
+        _invoke_router_verification "$root_dir" "$script_target" "${READ_ONLY_CLI_ARGS[@]}" || return 1
+      fi
+    elif ((${#READ_ONLY_CLI_ARGS[@]} == 0)); then
       _invoke_forge_script "$root_dir" "$script_target" read-only || return 1
     else
       _invoke_forge_script "$root_dir" "$script_target" read-only "${READ_ONLY_CLI_ARGS[@]}" || return 1
