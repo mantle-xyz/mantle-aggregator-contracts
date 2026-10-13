@@ -2,7 +2,8 @@
 pragma solidity 0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {AdapterTestBase, IAdapterRegistry, ExecutionReceipt} from "./AdapterTestBase.sol";
+import {IAdapterRegistry, ExecutionReceipt} from "./AdapterTestBase.sol";
+import {MantleForkOracleBase} from "./MantleForkOracleBase.sol";
 import {IProtocolQuoter} from "../../src/interfaces/IProtocolAdapter.sol";
 import {MoeClassicExecutor, MoeClassicQuoter} from "../../src/adapter/MoeClassicAdapter.sol";
 import {MoeLBExecutor, MoeLBQuoter} from "../../src/adapter/MoeLBAdapter.sol";
@@ -10,21 +11,10 @@ import {V3Executor, V3Quoter} from "../../src/adapter/V3Adapter.sol";
 import {AdapterBase} from "../../src/adapter/AdapterBase.sol";
 
 /// @dev Opt-in, pinned mainnet fork. All writes and deployments occur in the local EVM only.
-contract AdapterMantleForkTest is AdapterTestBase {
-    uint256 private constant FORK_BLOCK = 101698859;
-    address private constant WMNT = 0x78c1b0C915c4FAA5FffA6CAbf0219DA63d7f4cb8;
-    address private constant USDC = 0x09Bc4E0D864854c6aFB6eB9A9cdF58aC190D0dF9;
-    address private constant USDT = 0x201EBa5CC46D216Ce6DC03F6a759e8E766e956aE;
+contract AdapterMantleForkTest is MantleForkOracleBase {
     address private quoteToken = USDC;
     uint256 private inputWMNT = 1e18;
     uint256 private inputStable = 1e6;
-
-    function _fork() private {
-        vm.skip(!vm.envOr("ADAPTER_FORK", false));
-        vm.createSelectFork(vm.envOr("MANTLE_RPC_URL", string("https://rpc.mantle.xyz")), FORK_BLOCK);
-        assertEq(block.chainid, 5000);
-        _deployStack(WMNT);
-    }
 
     function testForkMoeClassic() public {
         _fork();
