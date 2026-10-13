@@ -123,9 +123,14 @@ What each gate protects:
   (49,152 bytes). Test, script, and mock artifacts are excluded.
 - `check-dependency-locks.sh` requires `.gitmodules`, gitlinks, submodule HEADs, tags, and
   `foundry.lock` to agree, and the dependency worktrees to be clean. The dependency set is fixed to
-  the three pinned libraries, so an unpinned addition fails. Each import prefix must resolve to its
-  pinned library; `@openzeppelin/contracts/` may not point at the copy nested inside the
-  upgradeable library.
+  the three pinned libraries, so an unpinned addition fails. `remappings.txt` must declare each
+  locked remapping exactly once. The remappings Forge actually applies in the default and
+  production profiles (`forge remappings`, which merges `remappings.txt`, `foundry.toml`,
+  environment variables such as `FOUNDRY_REMAPPINGS`, and remappings auto-detected under `lib/`)
+  may contain nothing else that equals, extends, or is a prefix of `forge-std/`,
+  `@openzeppelin/contracts/`, or `@openzeppelin/contracts-upgradeable/`, with or without a context.
+  In particular, `@openzeppelin/contracts/` may not point at the copy nested inside the upgradeable
+  library. Run outside `task Check`, the gate reports what a build in the calling shell would use.
 - `check-storage-layout.sh` compares compiled production layouts and Router/Registry ERC-7201 struct
   probes against fixtures in `test/fixtures/storage-layout/`, with hashes pinned in the script.
   Engine must have no persistent business storage. Namespace tests separately check actual proxy
@@ -154,7 +159,9 @@ When a production contract is added, list it in `check-contract-sizes.sh`,
 Executor and Quoter contracts. The storage-layout gate covers the first four, including the
 namespaced structs of the Router and the registry and the Engine's explicitly empty storage layout;
 the adapter contracts are deliberately left out of it. The nested submodules under
-`lib/openzeppelin-contracts-upgradeable/lib` are not compiled, so `--recursive` is not needed.
+`lib/openzeppelin-contracts-upgradeable/lib` are not compiled, so `--recursive` is not needed. A
+recursive checkout still passes `check-dependency-locks.sh`: Forge exposes the nested copies only
+under other aliases and keeps serving the protected prefixes from the pinned libraries.
 
 ## Deploy
 
