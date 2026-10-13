@@ -116,14 +116,26 @@ for result_case in empty skipped; do
   [[ "$(cat "$ACCEPTANCE_TEST_LOG")" == "$(printf '%s\n' 'fmt --check' "$discovery" "$first_test")" ]]
   [[ ! -s "$ACCEPTANCE_GATE_LOG" ]]
 done
-: >"$ACCEPTANCE_TEST_LOG"
-printf 'ADAPTER_FORK=1\nSWAP_FORK=1\nRUN_EXTERNAL_WALLET_TEST=1\n' >"$TEMP_ROOT/.env"
-env PATH="$TEMP_ROOT/bin:$PATH" bash "$TEMP_ROOT/tools/verify-local.sh" >/dev/null
-[[ "$(cat "$ACCEPTANCE_TEST_LOG")" == "$expected_calls" ]]
-: >"$ACCEPTANCE_TEST_LOG"
-printf 'FOUNDRY_ETH_RPC_URL=https://rpc.invalid\n' >"$TEMP_ROOT/.env"
-if env PATH="$TEMP_ROOT/bin:$PATH" bash "$TEMP_ROOT/tools/verify-local.sh" >/dev/null 2>&1; then
-  printf 'local-acceptance: unsafe .env was accepted\n' >&2; exit 1
-fi
-[[ ! -s "$ACCEPTANCE_TEST_LOG" ]]
+# Forge would load a project .env automatically, and the project keeps no settings there, so any
+# .env stops acceptance before the first Forge call or gate: one that only sets the fork opt-ins
+# this script overrides anyway, and one that sets a Foundry override.
+dotenv_path="$(cd "$TEMP_ROOT" && pwd -P)/.env"
+for dotenv_case in harmless unsafe; do
+  : >"$ACCEPTANCE_TEST_LOG"
+  : >"$ACCEPTANCE_GATE_LOG"
+  case "$dotenv_case" in
+    harmless) printf 'ADAPTER_FORK=1\nSWAP_FORK=1\nRUN_EXTERNAL_WALLET_TEST=1\n' >"$TEMP_ROOT/.env" ;;
+    unsafe) printf 'FOUNDRY_ETH_RPC_URL=https://rpc.invalid\n' >"$TEMP_ROOT/.env" ;;
+  esac
+  if env PATH="$TEMP_ROOT/bin:$PATH" bash "$TEMP_ROOT/tools/verify-local.sh" >/dev/null 2>"$TEMP_ROOT/refusal.log"; then
+    printf 'local-acceptance: %s .env was accepted\n' "$dotenv_case" >&2; exit 1
+  fi
+  # Explicit checks: the macOS system bash 3.2 does not apply set -e to a failing [[ ]].
+  if [[ -s "$ACCEPTANCE_TEST_LOG" || -s "$ACCEPTANCE_GATE_LOG" ]]; then
+    printf 'local-acceptance: Forge or a gate ran despite the %s .env\n' "$dotenv_case" >&2; exit 1
+  fi
+  if ! grep -Fq "found $dotenv_path; this project does not use a .env" "$TEMP_ROOT/refusal.log"; then
+    printf 'local-acceptance: the %s .env refusal was not reported\n' "$dotenv_case" >&2; exit 1
+  fi
+done
 printf 'local-acceptance: PASS\n'

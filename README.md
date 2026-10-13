@@ -98,6 +98,8 @@ Mantle mainnet block **101698859**, hash
 The runner verifies the chain and block, requires all four suites to run without skips, and saves
 `deployments/mantle-fork-report.json`. It needs no private key and has no broadcast mode.
 `task Check` remains offline; it excludes these suites and tests the fork runner with mocked RPC.
+Both tasks clear inherited `FOUNDRY_*`, `DAPP_*`, and `ETH_*` settings and refuse to start while a
+project `.env` exists, so set `MANTLE_RPC_URL` in the shell or before the command, as shown above.
 
 The existing suite covers all six source bindings in both directions. The integrated suite uses
 production Router, Engine, Registry, and Adapters with real historical pools for multi-hop,
@@ -215,8 +217,11 @@ never committed; an `rpcUrl` in the profile still wins.
 ### Runner safeguards
 
 - Before every run, the runner unsets `FOUNDRY_*`, `DAPP_*`, and `ETH_*` variables in any letter
-  case, AWS KMS selections, and the script inputs of any previous run. It refuses to start when the
-  project `.env` would hand any of them back to Forge.
+  case, AWS KMS selections, and the script inputs of any previous run. The project does not use a
+  `.env`, and Forge would load one from the project root automatically, so the runner refuses to
+  start while anything exists at that path, whatever its content or file type. Keep deployment
+  inputs in the profile, pass the RPC endpoint through `DEPLOY_RPC_URL`, and export any other tool
+  setting, such as an explorer API key, in the shell.
 - After `--`, only `--broadcast`, `--verify`, `--slow`, `--non-interactive`, and the verbosity
   flags are accepted, so wallet and RPC settings cannot be overridden on the command line.
   Read-only tasks also reject `--broadcast` and `--verify`.

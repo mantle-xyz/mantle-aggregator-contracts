@@ -263,28 +263,70 @@ test_profile_script_environment_is_scrubbed() (
   [[ -n "${PATH:-}" && -n "${HOME:-}" ]] || fail "the scrub removed process variables"
 )
 
-# Forge restores variables from <project root>/.env, so a .env naming anything the runner scrubs
-# must stop the run, while unrelated settings such as an explorer API key stay usable.
-test_dotenv_overrides_are_refused() (
-  local root="$temp_dir/dotenv-repo" line
-  mkdir -p "$root"
-  _reject_dotenv_overrides "$root" || fail "a missing .env was refused"
-  printf '%s\n' '# explorer settings' 'ETHERSCAN_API_KEY=kept' '' 'export RUST_LOG=info' \
-    '# opt-in fork tests' 'ADAPTER_FORK=true' 'MANTLE_RPC_URL=https://archive.invalid' >"$root/.env"
-  _reject_dotenv_overrides "$root" || fail "a harmless .env was refused"
-  for line in FOUNDRY_OPTIMIZER_RUNS=1 'export foundry_evm_version=paris' '  DAPP_REMAPPINGS = x' \
-    ETH_RPC_URL=http://stale.invalid AWS_KMS_KEY_ID=stale DEPLOYER_PRIVATE_KEY=0x01 BROADCAST_MODE=LEGACY_PRIVATE_KEY \
-    BROADCAST_SENDER=0x10000000000000000000000000000000000000f2 MANTLE_AGGREGATOR=0x10000000000000000000000000000000000000f1 \
-    TIMELOCK=0x10000000000000000000000000000000000000f3 ADAPTER_REGISTRY_GUARDIAN=0x10000000000000000000000000000000000000f4 \
-    ADAPTER_OKU_FACTORY=0x10000000000000000000000000000000000000f5 \
-    BOOTSTRAP_VERIFY_FILE=stale BOOTSTRAP_EXECUTION_TX=stale BOOTSTRAP_RPC_EVIDENCE_FILE=stale \
-    'FOUNDRY_PROFILE.default.optimizer=false'; do
-    printf '%s\n' 'ETHERSCAN_API_KEY=kept' "$line" >"$root/.env"
-    expect_fail _reject_dotenv_overrides "$root"
+# Every .env refusal names the file and says where its settings belong instead.
+assert_dotenv_refusal() {
+  local output="$1" dotenv="$2" expected
+  for expected in "deployment config error: found $dotenv; this project does not use a .env" \
+    'Forge would load it automatically' 'deploy-config/<NETWORK>/<PROFILE>.yaml' \
+    'git-ignored local-<name>.yaml' 'deployment RPC endpoint in DEPLOY_RPC_URL' \
+    'such as an explorer API key, in the shell' 'remove the .env'; do
+    [[ "$output" == *"$expected"* ]] || fail "the .env refusal lacks [$expected]: $output"
   done
-  rm "$root/.env"
-  mkdir "$root/.env"
-  expect_fail _reject_dotenv_overrides "$root"
+}
+
+# The project keeps no settings in a .env, and Forge loads <project root>/.env automatically, so any
+# entry at that path is refused without being read: content, encoding and file type make no
+# difference, and a harmless explorer key is refused like a Foundry override.
+test_project_dotenv_is_refused() (
+  local root="$temp_dir/dotenv-repo" target="$temp_dir/dotenv-target" dotenv_case output
+  mkdir -p "$root" "$target"
+  _reject_project_dotenv "$root" || fail "a missing .env was refused"
+  printf '%s\n' 'ETHERSCAN_API_KEY=x' >"$target/env"
+  for dotenv_case in harmless empty bom crlf fifo symlink dangling-symlink directory; do
+    rm -rf "$root/.env"
+    case "$dotenv_case" in
+      harmless) printf '%s\n' 'ETHERSCAN_API_KEY=x' >"$root/.env" ;;
+      empty) : >"$root/.env" ;;
+      # A UTF-8 byte-order mark before the first name, which Forge strips when it loads the file.
+      bom) printf '\357\273\277%s\n' 'FOUNDRY_OPTIMIZER_RUNS=777' >"$root/.env" ;;
+      crlf) printf '%s\r\n' 'ETHERSCAN_API_KEY=x' 'FOUNDRY_OPTIMIZER_RUNS=777' >"$root/.env" ;;
+      fifo) mkfifo "$root/.env" ;;
+      symlink) ln -s "$target/env" "$root/.env" ;;
+      dangling-symlink) ln -s "$target/missing" "$root/.env" ;;
+      directory) mkdir "$root/.env" ;;
+    esac
+    if output="$(_reject_project_dotenv "$root" 2>&1)"; then
+      fail "a $dotenv_case .env was accepted"
+    fi
+    assert_dotenv_refusal "$output" "$root/.env"
+  done
+)
+
+# Prints the optimizer runs the real Forge config reader resolves for the production profile of the
+# Foundry project in $1. Forge runs from that directory, where it finds the project's foundry.toml
+# and .env.
+forge_production_optimizer_runs() {
+  (cd "$1" && FOUNDRY_PROFILE=production forge config --json) | jq -er '.optimizer_runs'
+}
+
+# The real Forge reads a .env whose first line starts with a UTF-8 byte-order mark: in an offline
+# scratch copy of this project's foundry.toml, FOUNDRY_OPTIMIZER_RUNS=777 behind the mark replaces
+# the reviewed 200 runs of the production profile. The shared check refuses that same directory.
+test_forge_loads_a_bom_dotenv() (
+  local root="$temp_dir/forge-dotenv" runs output
+  mkdir -p "$root"
+  cp "$ROOT_DIR/foundry.toml" "$root/foundry.toml"
+  # Forge keeps an inherited value over the .env one, so no inherited setting may decide this case.
+  _clear_tool_control_environment
+  runs="$(forge_production_optimizer_runs "$root")" || fail "Forge could not read the scratch project config"
+  assert_eq "$runs" 200
+  printf '\357\273\277%s\n' 'FOUNDRY_OPTIMIZER_RUNS=777' >"$root/.env"
+  runs="$(forge_production_optimizer_runs "$root")" || fail "Forge could not read the scratch project config"
+  assert_eq "$runs" 777
+  if output="$(_reject_project_dotenv "$root" 2>&1)"; then
+    fail "the shared check accepted a .env that Forge loads"
+  fi
+  assert_dotenv_refusal "$output" "$root/.env"
 )
 
 test_profile_resolution() {
@@ -1044,26 +1086,38 @@ test_runtime_rpc_injection() {
   ! grep -Fq injected "$FAKE_FORGE_LOG" || fail "the injected endpoint overrode the profile rpcUrl"
 }
 
-# The .env guard runs inside the runner, before the first RPC request. A temporary project root with
-# a copied profile proves it without touching this checkout's own .env.
-test_runner_refuses_dotenv_overrides() (
-  local root="$temp_dir/dotenv-runner"
+# The .env guard runs inside the runner, before the first RPC request or Forge call. A temporary
+# project root with a copied profile proves it without touching this checkout's own .env: the run
+# succeeds without a .env, and then even a harmless one stops it.
+test_runner_refuses_project_dotenv() (
+  local root="$temp_dir/dotenv-runner" output
   prepare_task_profile
   mkdir -p "$root/deploy-config/mantle-sepolia"
   cp "$task_profile" "$root/deploy-config/mantle-sepolia/default.yaml"
   export PATH="$FAKE_BIN:$PATH" AWS_PROFILE=task-test REAL_CAST_BIN FAKE_FORGE_LOG FAKE_CAST_LOG
-  printf '%s\n' 'ETHERSCAN_API_KEY=kept' >"$root/.env"
   : >"$FAKE_FORGE_LOG"
   : >"$FAKE_CAST_LOG"
   run_deploy_script "$root" mantle-sepolia default read-only NONE script/VerifyAggregator.s.sol:VerifyAggregator \
-    >/dev/null || fail "a harmless .env stopped the runner"
+    >/dev/null || fail "the runner failed without a .env"
   assert_eq "$(forge_calls)" 1
-  printf '%s\n' 'foundry_optimizer_runs=1' >>"$root/.env"
+  printf '%s\n' 'ETHERSCAN_API_KEY=x' >"$root/.env"
   : >"$FAKE_FORGE_LOG"
   : >"$FAKE_CAST_LOG"
-  expect_fail run_deploy_script "$root" mantle-sepolia default mutating deployer \
-    script/DeployAggregator.s.sol:DeployAggregator --broadcast
-  assert_no_tool_calls "a .env that restores a scrubbed Foundry setting"
+  if output="$(run_deploy_script "$root" mantle-sepolia default read-only NONE \
+    script/VerifyAggregator.s.sol:VerifyAggregator 2>&1)"; then
+    fail "a harmless .env did not stop the runner"
+  fi
+  assert_dotenv_refusal "$output" "$root/.env"
+  assert_no_tool_calls "a read-only task with a harmless .env"
+  printf '\357\273\277%s\n' 'FOUNDRY_OPTIMIZER_RUNS=777' >"$root/.env"
+  : >"$FAKE_FORGE_LOG"
+  : >"$FAKE_CAST_LOG"
+  if output="$(run_deploy_script "$root" mantle-sepolia default mutating deployer \
+    script/DeployAggregator.s.sol:DeployAggregator --broadcast 2>&1)"; then
+    fail "a .env with a byte-order mark did not stop the runner"
+  fi
+  assert_dotenv_refusal "$output" "$root/.env"
+  assert_no_tool_calls "a mutating task with a byte-order-mark .env"
 )
 
 test_parent_tool_environment_is_cleared() {
@@ -1224,7 +1278,8 @@ test_read_only_wallet_environment_is_cleared
 test_cli_allowlist
 test_env_export
 test_profile_script_environment_is_scrubbed
-test_dotenv_overrides_are_refused
+test_project_dotenv_is_refused
+test_forge_loads_a_bom_dotenv
 test_profile_resolution
 test_network_section
 test_redaction
@@ -1242,7 +1297,7 @@ test_task_wallet_types
 test_read_only_tasks_reject_mutating_cli_flags
 test_taskfile_fail_closed_boundaries
 test_runtime_rpc_injection
-test_runner_refuses_dotenv_overrides
+test_runner_refuses_project_dotenv
 test_parent_tool_environment_is_cleared
 test_read_only_tasks_clear_inherited_wallet_environment
 test_task_output_carries_no_secrets
