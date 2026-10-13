@@ -12,6 +12,25 @@ contract V3CallbackProxy {
     }
 }
 
+/// @dev Mirrors V3Quoter's transient layout, so a delegatecalled quoter callback sees an active quote.
+/// Keep the declarations identical to V3Quoter's: a mismatch leaves activePool unset there, and the test
+/// would then pass without exercising the SELF check. Re-run the SELF-check mutant after changing either.
+contract V3QuoterCallbackDelegator {
+    address private transient activePool;
+    bool private transient activeZeroForOne;
+    uint256 private transient activeAmount;
+
+    /// @dev Delegatecalls `data` on the quoter with an active quote owned by msg.sender; returns the revert data.
+    function probe(address quoter, bytes calldata data) external returns (bytes memory reason) {
+        activePool = msg.sender;
+        activeZeroForOne = true;
+        activeAmount = 1;
+        bool ok;
+        (ok, reason) = quoter.delegatecall(data);
+        require(!ok, "delegated callback succeeded");
+    }
+}
+
 contract V3FactoryFixture {
     address public pool;
 
@@ -35,6 +54,7 @@ contract V3PoolFixture {
     uint256 public swaps;
     V3CallbackProxy private immutable proxy = new V3CallbackProxy();
     bytes private revertData;
+    bool private nesting;
 
     function setRevertData(bytes calldata reason) external {
         revertData = reason;
@@ -51,7 +71,8 @@ contract V3PoolFixture {
     }
 
     /// @dev 0 normal; 1 partial; 2 both positive; 3 wrong direction; 4 zero debt;
-    /// 5 no callback; 6 forged data; 7 replay; 8 nested quote; 9 int256 minimum output;
+    /// 5 no callback; 6 forged data; 7 replay; 8 one nested quote, which must fail with
+    /// InvalidExecutionContext; 9 int256 minimum output;
     /// 10 proxy sender; 11 arbitrary revert; 12 excessive debt; 13 minimum signed debt.
     function setMode(uint8 value) external {
         mode = value;
@@ -93,8 +114,10 @@ contract V3PoolFixture {
             if (zeroForOne) d0 = type(int256).min;
             else d1 = type(int256).min;
         }
-        if (mode == 8) {
-            (bool nested,) = msg.sender
+        if (mode == 8 && !nesting) {
+            // Re-enter once only: without the quoter's guard the nested quote must succeed and fail this swap.
+            nesting = true;
+            (bool nested, bytes memory reason) = msg.sender
                 .call(
                     abi.encodeWithSignature(
                         "quoteExactIn(address,address,uint256,bytes)",
@@ -104,7 +127,11 @@ contract V3PoolFixture {
                         abi.encodePacked(fee)
                     )
                 );
-            require(!nested, "reentrant quote succeeded");
+            nesting = false;
+            require(
+                !nested && keccak256(reason) == keccak256(abi.encodeWithSignature("InvalidExecutionContext()")),
+                "reentrant quote not rejected"
+            );
         }
         bytes memory callbackData = mode == 6 ? abi.encode(input, recipient) : data;
         bytes memory callData = abi.encodeWithSelector(callbackSelector, d0, d1, callbackData);

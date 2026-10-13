@@ -182,22 +182,28 @@ task Check
 task CheckFork
 ```
 
-`MANTLE_RPC_URL` optionally selects an archive-capable RPC. `task CheckFork` explicitly enables both
-the adapter suite and the integrated swap suite, rejects skips, and records a local JSON report.
-Direct runs require `ADAPTER_FORK=true` for this adapter suite and `SWAP_FORK=true` for
-`test/integration/MantleSwapFork.t.sol`; `task Check` excludes both so normal acceptance stays offline. The fork is fixed at
+`MANTLE_RPC_URL` optionally selects an archive-capable RPC. `task CheckFork` explicitly enables all
+three adapter suites (smoke, Moe oracle, and V3 oracle) plus the integrated swap suite, requires each
+suite to report tests, rejects skips, and records a local JSON report. Direct runs require
+`ADAPTER_FORK=true` for `test/adapter/MantleFork*.t.sol` and `SWAP_FORK=true` for
+`test/integration/MantleSwapFork.t.sol`; `task Check` excludes all four so normal acceptance stays
+offline. The fork is fixed at
 Mantle block **101698859**, hash
 `0x2035f8847d6ee5979f8bd9b282137a07ba4e4b2bda85bdbc97609188d0465d7f`.
 
 The local tests cover governance delay/permissions/ID exhaustion, strict payloads,
 canonical pool validation, both directions, dust, callback authentication and budget,
 quote rollback, malformed/partial swaps, hooks failures, and real Registry plus Router and Engine
-fixed/JIT execution. Fixtures model protocol ABI/payment behavior; they do not
-replace native multi-tick or multi-bin implementations.
+fixed/JIT execution. The Moe and V3 adapter tests pin the exact revert data of each rejection,
+and their wrong-venue cases use funded fixtures, so the intended check rather than an empty pool
+causes the revert. The LB fixture prices X to Y and Y to X differently, so a direction mix-up
+changes the quote. Fixtures model protocol ABI/payment behavior as this repository understands
+it; the oracle fork suites below provide native multi-tick and multi-bin coverage against the
+protocols themselves.
 
-Fork cases run both directions through the real Router/Engine, with one fixed and
-one JIT trade per direction, comparing quotes to actual recipient balances. They
-also reject an empty LB pool and a V3 trade larger than the available depth.
+`MantleFork.t.sol` runs both directions through the real Router/Engine, with one fixed and
+one JIT trade per direction, comparing quotes to actual recipient balances. It also checks
+that the quoters reject an empty LB pool and a V3 trade larger than the available depth.
 
 | Source | Fork factory | Pair / payload |
 | --- | --- | --- |
@@ -209,11 +215,53 @@ also reject an empty LB pool and a V3 trade larger than the available depth.
 | FusionX V3 | `0x530d2766D1988CC1c000C8b7d00334c14B69AD71` | WMNT/USDC, fee 500 |
 
 These are test bindings, not a production admission manifest. The Oku pool has
-limited depth at this block; its successful samples use 0.001 WMNT and 0.001 USDC,
-while the separate 1 WMNT case must reject incomplete input. Moe LB WMNT/USDC
-binStep 25 has no executable output in the tested direction; the positive case
-uses the independently queried WMNT/USDT pool. A pool existing in a factory does
-not imply usable liquidity.
+limited depth at this block; its successful smoke samples use 0.001 WMNT and 0.001 USDC,
+while the separate 1 WMNT case must reject incomplete input. Moe LB WMNT/USDC binStep 25 has no
+executable output in the tested direction; the smoke suite's positive LB case uses the
+independently queried WMNT/USDT pool. A pool existing in a factory does not imply usable
+liquidity.
+
+`MantleForkMoeOracle.t.sol` and `MantleForkV3Oracle.t.sol` compare the adapters with each
+protocol's official periphery rather than with the adapters' own quoters. Every leg of a case
+starts from the same snapshot, and every test first checks that its reference contracts are
+bound to the adapter's factory (`factory()`, or `getFactory()` for the LB router, plus
+`deployer()` against the factory's pool deployer for Agni and FusionX).
+
+- **Moe classic:** the quote equals `MoeRouter.getAmountsOut`, and both the fixed Router route and
+  the official `swapExactTokensForTokens` pay it, at a small size and at 1%, 10%, and 50% of the
+  input reserve. The raw pair accepts exactly the quote and its K check rejects one more unit,
+  which pins the 0.3% fee. An input of `type(uint112).max - reserveIn` is accepted; one more is
+  rejected with `InvalidAmount`, matching the pair's `Moe: OVERFLOW`.
+- **Moe LB:** the quote is the pair's own `getSwapOut`, so execution is the oracle. The Router route
+  and the official LBRouter pay the same amount and leave the pair with the same active id and
+  reserves, for a size inside the active bin and one that crosses at least 10 bins. Beyond the
+  pair's depth the quoter rejects with `IncompleteInput`, the executor fails with
+  `LBPair__OutOfLiquidity()`, and the Router reverts instead of under-filling.
+- **V3:** the quote equals each deployment's QuoterV2 with `sqrtPriceLimitX96 = 0`, and both the
+  fixed Router route and the official router pay it while the pool receives exactly the input,
+  including sizes that cross dozens of initialized ticks. On the FusionX pool with a live LM pool,
+  the suite also counts the `crossLmTick` and `accumulateReward` calls made during the Router swap.
+  On Oku, the USDC to WMNT limit is 238400755 USDC units (about 238.4 USDC): one more unit is
+  rejected by the V3Quoter and by the fixed and JIT routes, while the official QuoterV2 returns
+  the output of a partial fill. In the WMNT to USDC direction, 0.17 WMNT fills and the quoter
+  rejects 0.18 WMNT. On Agni, a JIT route through a V3Quoter registered as STATIC fails closed
+  with `QuoteFailed`, while the same Quoter/Executor registered as SANDBOX_CALL pays the official
+  QuoterV2 quote.
+
+| Source | Oracle pairs | Reference periphery |
+| --- | --- | --- |
+| Moe classic | WMNT/USDC, USDT/WMNT, WMNT/mETH | MoeRouter `0xeaEE7EE68874218c3558b40063c42B82D3E7232a` |
+| Moe LB | WMNT/USDT binStep 15, WMNT/WETH binStep 10; USDC/USDT binStep 1 for the depth case | LBRouter v2.2 `0x013e138EF6008ae5FDFDE29700e3f2Bc61d21E3a` |
+| Agni | USDC/WMNT, fee 500 | QuoterV2 `0xc4aaDc921E1cdb66c5300Bc158a313292923C0cb`, SwapRouter `0x319B69888b0d11cEC22caA5034e25FfFBDc88421` |
+| Fluxion | USDC/WMNT, fee 3000 | QuoterV2 `0x3E4eE18Ac7280813236a1EB850679Da5322E14CE`, SwapRouter `0x5628a59dF0ECAC3f3171f877A94bEb26BA6DFAa0` |
+| Oku | USDC/WMNT, fee 3000 | QuoterV2 `0xdD489C75be1039ec7d843A6aC2Fd658350B067Cf`, SwapRouter02 `0x738fD6d10bCc05c230388B4027CAd37f82fe2AF2` |
+| FusionX V3 | USDC/WMNT, fee 500; USDT/WMNT, fee 500 (live LM pool) | QuoterV2 `0x90f72244294E7c5028aFd6a96E18CC2c1E913995`, SwapRouter `0x5989FB161568b9F133eDf5Cf6787f5597762797F` |
+
+With a warm RPC cache the three fork suites run in about 15 seconds, plus compilation. A cold run
+against the public RPC takes about 5 minutes, mostly in the FusionX cases, and the public RPC
+occasionally fails a storage read; rerun, or set `MANTLE_RPC_URL` to an archive-capable endpoint.
+The heaviest oracle test uses about 62M gas across all of its legs, so keep Forge's default
+per-test gas limit.
 
 No deployment, governance scheduling, or broadcast is performed by this change.
 Production admission still requires review of deployed protocol implementations,

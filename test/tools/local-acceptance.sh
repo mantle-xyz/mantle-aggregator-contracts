@@ -15,13 +15,15 @@ done
 for file in script-broadcast release-artifacts contract-sizes dependency-locks storage-layout interface-abi deployment-config local-acceptance mantle-fork; do
   cat >"$TEMP_ROOT/test/tools/$file.sh" <<'SUITE'
 #!/usr/bin/env bash
-printf 'suite\n' >>"${ACCEPTANCE_GATE_LOG:?}"
+printf 'suite %s\n' "${0##*/}" >>"${ACCEPTANCE_GATE_LOG:?}"
 SUITE
 done
 cat >"$TEMP_ROOT/inventory.json" <<'JSON'
 {
   "test/router/Zulu.t.sol": {"ZuluTest": ["testLast"]},
   "test/adapter/MantleFork.t.sol": {"NetworkTest": ["testFork"]},
+  "test/adapter/MantleForkMoeOracle.t.sol": {"MoeOracleTest": ["testForkMoeOracle"]},
+  "test/adapter/MantleForkV3Oracle.t.sol": {"V3OracleTest": ["testForkV3Oracle"]},
   "test/integration/MantleSwapFork.t.sol": {"SwapNetworkTest": ["testForkSwap"]},
   "test/adapter/Alpha.t.sol": {"AlphaTest": ["testSecond", "testFirst"]}
 }
@@ -36,12 +38,15 @@ done
 printf '%s\n' "$*" >>"${ACCEPTANCE_TEST_LOG:?}"
 [[ "${1:-}" == test ]] || exit 0
 if [[ " $* " == *' --list '* ]]; then
-  [[ " $* " == *' --no-match-path test/**/Mantle*Fork.t.sol '* ]]
+  [[ " $* " == *' --no-match-path test/**/Mantle*Fork*.t.sol '* ]]
   case "${ACCEPTANCE_DISCOVERY:-valid}" in
     empty) printf '{}\n' ;;
     malformed) printf 'not JSON\n' ;;
     invalid) printf '{"test/Bad.t.sol":{"BadTest":"not an array"}}\n' ;;
-    *) jq 'del(."test/adapter/MantleFork.t.sol", ."test/integration/MantleSwapFork.t.sol")' "${ACCEPTANCE_INVENTORY:?}" ;;
+    unfiltered) cat "${ACCEPTANCE_INVENTORY:?}" ;;
+    fork-only) jq --arg path "${ACCEPTANCE_FORK_PATH:?}" 'with_entries(select(.key == $path))' "${ACCEPTANCE_INVENTORY:?}" ;;
+    *) jq 'del(."test/adapter/MantleFork.t.sol", ."test/adapter/MantleForkMoeOracle.t.sol",
+      ."test/adapter/MantleForkV3Oracle.t.sol", ."test/integration/MantleSwapFork.t.sol")' "${ACCEPTANCE_INVENTORY:?}" ;;
   esac
   exit 0
 fi
@@ -60,7 +65,7 @@ for tool in cast task yq git shellcheck; do
 done
 export ACCEPTANCE_TEST_LOG="$TEMP_ROOT/calls.log" ACCEPTANCE_GATE_LOG="$TEMP_ROOT/gates.log"
 export ACCEPTANCE_INVENTORY="$TEMP_ROOT/inventory.json"
-discovery='test --offline --threads 1 --no-match-path test/**/Mantle*Fork.t.sol --list --json'
+discovery='test --offline --threads 1 --no-match-path test/**/Mantle*Fork*.t.sol --list --json'
 first_test='test --offline --threads 1 --json --match-path test/adapter/Alpha.t.sol --match-contract ^AlphaTest$ --match-test ^testFirst\('
 expected_calls="$(printf '%s\n' 'fmt --check' "$discovery" "$first_test" \
   'test --offline --threads 1 --json --match-path test/adapter/Alpha.t.sol --match-contract ^AlphaTest$ --match-test ^testSecond\(' \
@@ -71,7 +76,7 @@ env PATH="$TEMP_ROOT/bin:$PATH" FOUNDRY_ETH_RPC_URL=https://rpc.invalid FOUNDRY_
   DEPLOYER_PRIVATE_KEY=invalid BROADCAST_SENDER=stale ADAPTER_FORK=1 SWAP_FORK=1 RUN_EXTERNAL_WALLET_TEST=1 \
   bash "$TEMP_ROOT/tools/verify-local.sh" >/dev/null
 [[ "$(cat "$ACCEPTANCE_TEST_LOG")" == "$expected_calls" ]]
-[[ -s "$ACCEPTANCE_GATE_LOG" ]]
+[[ "$(cat "$ACCEPTANCE_GATE_LOG")" == *'suite mantle-fork.sh'* ]]
 # A failed test stops before later tests, wallet scripts, or release gates.
 : >"$ACCEPTANCE_TEST_LOG"
 : >"$ACCEPTANCE_GATE_LOG"
@@ -81,11 +86,23 @@ if env PATH="$TEMP_ROOT/bin:$PATH" ACCEPTANCE_FAIL_TEST='^testFirst\(' \
 fi
 [[ "$(cat "$ACCEPTANCE_TEST_LOG")" == "$(printf '%s\n' 'fmt --check' "$discovery" "$first_test")" ]]
 [[ ! -s "$ACCEPTANCE_GATE_LOG" ]]
-for discovery_case in empty malformed invalid; do
+# "unfiltered" returns the fork suites despite the exclusion; the inventory guard must reject them.
+for discovery_case in empty malformed invalid unfiltered; do
   : >"$ACCEPTANCE_TEST_LOG"
   if env PATH="$TEMP_ROOT/bin:$PATH" ACCEPTANCE_DISCOVERY="$discovery_case" \
     bash "$TEMP_ROOT/tools/verify-local.sh" >/dev/null 2>&1; then
     printf 'local-acceptance: %s discovery was accepted\n' "$discovery_case" >&2; exit 1
+  fi
+  [[ "$(cat "$ACCEPTANCE_TEST_LOG")" == "$(printf '%s\n' 'fmt --check' "$discovery")" ]]
+  [[ ! -s "$ACCEPTANCE_GATE_LOG" ]]
+done
+# Reject each network-backed suite independently so one guard cannot mask another missing guard.
+for fork_path in test/adapter/MantleFork.t.sol test/adapter/MantleForkMoeOracle.t.sol \
+  test/adapter/MantleForkV3Oracle.t.sol test/integration/MantleSwapFork.t.sol; do
+  : >"$ACCEPTANCE_TEST_LOG"
+  if env PATH="$TEMP_ROOT/bin:$PATH" ACCEPTANCE_DISCOVERY=fork-only ACCEPTANCE_FORK_PATH="$fork_path" \
+    bash "$TEMP_ROOT/tools/verify-local.sh" >/dev/null 2>&1; then
+    printf 'local-acceptance: fork suite %s was accepted\n' "$fork_path" >&2; exit 1
   fi
   [[ "$(cat "$ACCEPTANCE_TEST_LOG")" == "$(printf '%s\n' 'fmt --check' "$discovery")" ]]
   [[ ! -s "$ACCEPTANCE_GATE_LOG" ]]

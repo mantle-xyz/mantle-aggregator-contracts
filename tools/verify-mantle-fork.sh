@@ -68,7 +68,7 @@ rpc_verified=true
 
 stage=tests
 forge_code=0
-forge test --offline --threads 1 --json --match-path 'test/**/Mantle*Fork.t.sol' \
+forge test --offline --threads 1 --json --match-path 'test/**/Mantle*Fork*.t.sol' \
   >"$scratch/forge.json" 2>"$scratch/forge.stderr" || forge_code=$?
 # Reject malformed/empty results, missing suites and skipped tests even when Forge exits zero.
 if ! jq -e '
@@ -82,6 +82,8 @@ jq '[to_entries[] | .key as $suite | .value.test_results | to_entries[] |
   {suite: $suite, test: .key, status: .value.status}]' "$scratch/forge.json" >"$scratch/results.json"
 for suite in \
   test/adapter/MantleFork.t.sol:AdapterMantleForkTest \
+  test/adapter/MantleForkMoeOracle.t.sol:AdapterMantleForkMoeOracleTest \
+  test/adapter/MantleForkV3Oracle.t.sol:AdapterMantleForkV3OracleTest \
   test/integration/MantleSwapFork.t.sol:MantleSwapForkTest; do
   jq -e --arg suite "$suite" '[.[] | select(.suite == $suite)] | length > 0' \
     "$scratch/results.json" >/dev/null || fail 'an expected fork suite selected no tests'

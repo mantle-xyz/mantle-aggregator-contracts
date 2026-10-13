@@ -34,17 +34,45 @@ contract AdapterHarness {
         external
         returns (uint256 received)
     {
+        (received,) = _execute(executor, input, output, amount, data);
+    }
+
+    /// @dev Also returns the unspent payment budget, read before close() clears it. An executor that pays
+    /// any input outside StepContext.pay leaves it nonzero.
+    function executeAndInspect(address executor, address input, address output, uint256 amount, bytes calldata data)
+        external
+        returns (uint256 received, uint256 remaining)
+    {
+        return _execute(executor, input, output, amount, data);
+    }
+
+    /// @dev Returns the exact revert data of a failing step.
+    function executeExpectingRevert(
+        address executor,
+        address input,
+        address output,
+        uint256 amount,
+        bytes calldata data
+    ) external returns (bytes memory reason) {
+        try this.execute(executor, input, output, amount, data) {
+            revert("step succeeded");
+        } catch (bytes memory caught) {
+            reason = caught;
+        }
+    }
+
+    function _execute(address executor, address input, address output, uint256 amount, bytes calldata data)
+        private
+        returns (uint256 received, uint256 remaining)
+    {
         uint256 beforeIn = IERC20(input).balanceOf(address(this));
         uint256 beforeOut = IERC20(output).balanceOf(address(this));
         StepContext.open(executor, input, output, amount, msg.sender);
         _delegate(executor, abi.encodeCall(IProtocolExecutor.swap, (input, output, amount, data)));
+        remaining = StepContext.remaining();
         StepContext.close();
         require(beforeIn - IERC20(input).balanceOf(address(this)) == amount, "inexact input");
         received = IERC20(output).balanceOf(address(this)) - beforeOut;
-    }
-
-    function contextClosed() external view returns (bool) {
-        return StepContext.phase() == StepContext.IDLE && StepContext.venue() == address(0);
     }
 
     function uniswapV3SwapCallback(int256, int256, bytes calldata) external {
@@ -138,7 +166,7 @@ contract LBFactoryFixture {
     }
 }
 
-/// @dev A single fixed-price bin fixture; it does not model real multi-bin math.
+/// @dev A single fixed-price bin fixture that honours swap direction; it does not model real multi-bin math.
 contract LBPairFixture {
     address private immutable x;
     address private immutable y;
@@ -180,9 +208,15 @@ contract LBPairFixture {
         reserveY = IERC20(y).balanceOf(address(this));
     }
 
-    function getSwapOut(uint128 amount, bool) external view returns (uint128 left, uint128 out, uint128 fee) {
+    function getSwapOut(uint128 amount, bool swapForY) external view returns (uint128 left, uint128 out, uint128 fee) {
         uint128 used = amount > capacity ? capacity : amount;
-        return (amount - used, used - used / 1000, used / 1000);
+        return (amount - used, uint128(_out(used, swapForY)), used / 1000);
+    }
+
+    /// @dev After a 0.1% input fee, X sells 1:1 but Y sells 2:1, so each direction quotes differently.
+    function _out(uint256 amount, bool swapForY) private pure returns (uint256) {
+        uint256 net = amount - amount / 1000;
+        return swapForY ? net : net / 2;
     }
 
     function swap(bool swapForY, address to) external returns (bytes32 amountsOut) {
@@ -191,7 +225,7 @@ contract LBPairFixture {
         address output = swapForY ? y : x;
         uint256 amount = IERC20(input).balanceOf(address(this)) - (swapForY ? reserveX : reserveY);
         require(amount <= capacity, "insufficient depth");
-        uint256 out = amount - amount / 1000;
+        uint256 out = _out(amount, swapForY);
         IERC20(output).transfer(to, out);
         ++swaps;
         sync();

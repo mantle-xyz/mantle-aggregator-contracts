@@ -53,7 +53,7 @@ if [[ "$*" == --version ]]; then
   printf 'forge Version: 1.8.5\nCommit SHA: fixture\n'
   exit 0
 fi
-[[ "$*" == 'test --offline --threads 1 --json --match-path test/**/Mantle*Fork.t.sol' ]]
+[[ "$*" == 'test --offline --threads 1 --json --match-path test/**/Mantle*Fork*.t.sol' ]]
 # The parent must not disclose raw RPC diagnostics even when a provider echoes credentials.
 printf 'archive endpoint %s\n' "$MANTLE_RPC_URL" >&2
 case "${FORK_TEST_CASE:-}" in
@@ -69,11 +69,25 @@ case "${FORK_TEST_CASE:-}" in
   missing-swap) filter='del(.["test/integration/MantleSwapFork.t.sol:MantleSwapForkTest"])' ;;
   zero-adapter) filter='.["test/adapter/MantleFork.t.sol:AdapterMantleForkTest"].test_results = {}' ;;
   zero-swap) filter='.["test/integration/MantleSwapFork.t.sol:MantleSwapForkTest"].test_results = {}' ;;
+  missing-moe-oracle) filter='del(.["test/adapter/MantleForkMoeOracle.t.sol:AdapterMantleForkMoeOracleTest"])' ;;
+  zero-moe-oracle) filter='.["test/adapter/MantleForkMoeOracle.t.sol:AdapterMantleForkMoeOracleTest"].test_results = {}' ;;
+  failed-moe-oracle) filter='.["test/adapter/MantleForkMoeOracle.t.sol:AdapterMantleForkMoeOracleTest"].test_results["testMoeOracle()"].status = "Failure"' ;;
+  skipped-moe-oracle) filter='.["test/adapter/MantleForkMoeOracle.t.sol:AdapterMantleForkMoeOracleTest"].test_results["testMoeOracle()"].status = "Skipped"' ;;
+  missing-v3-oracle) filter='del(.["test/adapter/MantleForkV3Oracle.t.sol:AdapterMantleForkV3OracleTest"])' ;;
+  zero-v3-oracle) filter='.["test/adapter/MantleForkV3Oracle.t.sol:AdapterMantleForkV3OracleTest"].test_results = {}' ;;
+  failed-v3-oracle) filter='.["test/adapter/MantleForkV3Oracle.t.sol:AdapterMantleForkV3OracleTest"].test_results["testV3Oracle()"].status = "Failure"' ;;
+  skipped-v3-oracle) filter='.["test/adapter/MantleForkV3Oracle.t.sol:AdapterMantleForkV3OracleTest"].test_results["testV3Oracle()"].status = "Skipped"' ;;
 esac
 jq "$filter" <<'JSON'
 {
   "test/adapter/MantleFork.t.sol:AdapterMantleForkTest": {
     "test_results": {"testAdapter()": {"status": "Success", "reason": "private diagnostic"}}
+  },
+  "test/adapter/MantleForkMoeOracle.t.sol:AdapterMantleForkMoeOracleTest": {
+    "test_results": {"testMoeOracle()": {"status": "Success", "reason": "private diagnostic"}}
+  },
+  "test/adapter/MantleForkV3Oracle.t.sol:AdapterMantleForkV3OracleTest": {
+    "test_results": {"testV3Oracle()": {"status": "Success", "reason": "private diagnostic"}}
   },
   "test/integration/MantleSwapFork.t.sol:MantleSwapForkTest": {
     "test_results": {"testSwap()": {"status": "Success", "reason": "private diagnostic"}}
@@ -88,7 +102,7 @@ export FORK_EXPECT_RPC=https://rpc.mantle.xyz
 report="$TEMP_ROOT/deployments/mantle-fork-report.json"
 output="$TEMP_ROOT/output.log"
 expected_calls="$(printf '%s\n' --version chain-id rpc \
-  'test --offline --threads 1 --json --match-path test/**/Mantle*Fork.t.sol')"
+  'test --offline --threads 1 --json --match-path test/**/Mantle*Fork*.t.sol')"
 run_fixture() {
   env PATH="$TEMP_ROOT/bin:$PATH" FOUNDRY_ETH_RPC_URL=https://wrong.invalid FOUNDRY_PROFILE=wrong \
     FOUNDRY_MATCH_TEST=NoTests FOUNDRY_FFI=true ETH_RPC_URL=https://wrong.invalid foundry_optimizer_runs=1 \
@@ -102,7 +116,7 @@ unset MANTLE_RPC_URL
 run_fixture
 [[ "$(cat "$FORK_CALL_LOG")" == "$expected_calls" ]]
 jq -e '.status == "success" and .stage == "complete" and .rpcVerified == true
-  and .chainId == 5000 and .blockNumber == 101698859 and .testCount == 2 and .successful == 2
+  and .chainId == 5000 and .blockNumber == 101698859 and .testCount == 4 and .successful == 4
   and .foundryVersion == "forge Version: 1.8.5"
   and (.generatedAt | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))
   and all(.tests[]; .status == "Success" and (has("reason") | not))' "$report" >/dev/null
@@ -117,7 +131,9 @@ run_fixture
 [[ "$(cat "$output" "$report")" != *private-credential* ]]
 
 for failure in chain-error wrong-chain block-error missing-block wrong-hash wrong-block \
-  empty malformed invalid-results failed skipped missing-adapter missing-swap zero-adapter zero-swap nonzero; do
+  empty malformed invalid-results failed skipped missing-adapter missing-swap zero-adapter zero-swap \
+  missing-moe-oracle zero-moe-oracle failed-moe-oracle skipped-moe-oracle \
+  missing-v3-oracle zero-v3-oracle failed-v3-oracle skipped-v3-oracle nonzero; do
   export FORK_TEST_CASE="$failure"
   : >"$FORK_CALL_LOG"
   if run_fixture; then
