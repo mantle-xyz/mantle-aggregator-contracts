@@ -5,7 +5,9 @@ import {Test} from "forge-std/Test.sol";
 import {Token} from "../helpers/Mocks.sol";
 import {AdapterHarness} from "./AdapterFixtures.sol";
 import {V3FactoryFixture, V3PoolFixture} from "./V3Fixtures.sol";
-import {V3Quoter, V3Executor} from "../../src/adapter/V3Adapter.sol";
+import {V3Binding, V3Quoter, V3Executor} from "../../src/adapter/V3Adapter.sol";
+import {AdapterBase} from "../../src/adapter/AdapterBase.sol";
+import {StepContext} from "../../src/engine/libraries/StepContext.sol";
 
 contract V3AdaptersTest is Test {
     Token internal a;
@@ -46,6 +48,18 @@ contract V3AdaptersTest is Test {
         return engine.execute(address(executor), address(a), address(b), 1e18, hex"000bb8");
     }
 
+    /// @dev Asserts the exact revert data of the failing step.
+    function _expectExecuteRevert(bytes memory expected) private {
+        assertEq(engine.executeExpectingRevert(address(executor), address(a), address(b), 1e18, hex"000bb8"), expected);
+    }
+
+    function _fundedPool(address tokenB, uint24 fee) private returns (V3PoolFixture target) {
+        target = new V3PoolFixture(address(a), tokenB, fee, UNI);
+        a.mint(address(target), 1e25);
+        Token(tokenB).mint(address(target), 1e25);
+        factory.setPool(address(target));
+    }
+
     function testAllSelectorsAndBothDirections() public {
         bytes4[3] memory selectors = [UNI, AGNI, FUSION];
         for (uint256 s; s < 3; ++s) {
@@ -55,8 +69,10 @@ contract V3AdaptersTest is Test {
                 (address input, address output) = i == 0 ? (address(a), address(b)) : (address(b), address(a));
                 uint256 quoted = quoter.quoteExactIn(input, output, 1e18, hex"000bb8");
                 assertEq(quoted, 97e16);
-                assertEq(engine.execute(address(executor), input, output, 1e18, hex"000bb8"), quoted);
-                assertTrue(engine.contextClosed());
+                (uint256 actual, uint256 remaining) =
+                    engine.executeAndInspect(address(executor), input, output, 1e18, hex"000bb8");
+                assertEq(actual, quoted);
+                assertEq(remaining, 0);
             }
         }
     }
@@ -71,77 +87,97 @@ contract V3AdaptersTest is Test {
     }
 
     function testMalformedPayload() public {
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidPayload.selector);
         quoter.quoteExactIn(address(a), address(b), 1, hex"0bb8");
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidPayload.selector);
         quoter.quoteExactIn(address(a), address(b), 1, hex"000bb800");
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidPayload.selector);
         engine.execute(address(executor), address(a), address(b), 1, abi.encode(uint24(3000)));
     }
 
-    function testMissingWrongTokensAndFee() public {
+    function testMissingPool() public {
         factory.setPool(address(0));
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidVenue.selector);
         _quote();
-        factory.setPool(address(new V3PoolFixture(address(a), address(b), 500, UNI)));
-        vm.expectRevert();
-        _quote();
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidVenue.selector);
         _execute();
-        factory.setPool(address(new V3PoolFixture(address(a), address(new Token("C")), 3000, UNI)));
-        vm.expectRevert();
+    }
+
+    /// @dev The wrong pool is funded, so only the fee venue check can reject it.
+    function testRejectsFundedPoolWithWrongFee() public {
+        _fundedPool(address(b), 500);
+        vm.expectRevert(AdapterBase.InvalidVenue.selector);
         _quote();
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidVenue.selector);
+        _execute();
+    }
+
+    /// @dev The wrong pool is funded, so only the token venue check can reject it.
+    function testRejectsFundedPoolWithWrongTokens() public {
+        _fundedPool(address(new Token("C")), 3000);
+        vm.expectRevert(AdapterBase.InvalidVenue.selector);
+        _quote();
+        vm.expectRevert(AdapterBase.InvalidVenue.selector);
         _execute();
     }
 
     function testZeroAndOverflowAmounts() public {
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidAmount.selector);
         quoter.quoteExactIn(address(a), address(b), 0, hex"000bb8");
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidAmount.selector);
         quoter.quoteExactIn(address(a), address(b), uint256(type(int256).max) + 1, hex"000bb8");
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidAmount.selector);
         engine.execute(address(executor), address(a), address(b), uint256(type(int256).max) + 1, hex"000bb8");
     }
 
     function testRejectsBadDeltasPayloadAndPartialInput() public {
-        uint256 balance = a.balanceOf(address(engine));
+        bytes memory invalidCallback = abi.encodeWithSelector(V3Binding.InvalidCallback.selector);
+        bytes memory inexactInput = abi.encodeWithSignature("Error(string)", "inexact input");
+        // Modes: 1 partial, 2 both positive, 3 wrong direction, 4 zero debt, 5 no callback, 6 forged data.
+        bytes[6] memory quoteErrors = [
+            abi.encodeWithSelector(AdapterBase.IncompleteInput.selector),
+            invalidCallback,
+            invalidCallback,
+            invalidCallback,
+            abi.encodeWithSelector(V3Quoter.UnexpectedSwapSuccess.selector),
+            invalidCallback
+        ];
+        bytes[6] memory executeErrors =
+            [inexactInput, invalidCallback, invalidCallback, invalidCallback, inexactInput, invalidCallback];
         for (uint8 mode = 1; mode <= 6; ++mode) {
             pool.setMode(mode);
-            vm.expectRevert();
+            vm.expectRevert(quoteErrors[mode - 1]);
             _quote();
-            vm.expectRevert();
-            _execute();
-            assertEq(a.balanceOf(address(engine)), balance);
-            assertTrue(engine.contextClosed());
+            _expectExecuteRevert(executeErrors[mode - 1]);
         }
     }
 
     function testWrongSelectorAndDirectCallbacks() public {
         quoter = new V3Quoter(address(factory), AGNI);
         executor = new V3Executor(address(factory), AGNI);
-        vm.expectRevert();
+        vm.expectRevert(V3Binding.InvalidCallback.selector);
         _quote();
-        vm.expectRevert();
+        vm.expectRevert(V3Binding.InvalidCallback.selector);
         _execute();
-        vm.expectRevert();
+        vm.expectRevert(V3Binding.InvalidCallback.selector);
         quoter.agniSwapCallback(1, -1, "");
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidExecutionContext.selector);
         executor.agniSwapCallback(1, -1, "");
-        vm.expectRevert();
+        vm.expectRevert(StepContext.BadStepContext.selector);
         engine.agniSwapCallback(1, -1, "");
     }
 
     function testReplayCannotSpendTwiceAndQuoteReentrancyIsRejected() public {
         pool.setMode(7);
-        vm.expectRevert();
-        _execute();
+        _expectExecuteRevert(abi.encodeWithSelector(StepContext.PaymentBudgetExceeded.selector));
         assertEq(pool.swaps(), 0);
         pool.setMode(8);
         assertEq(_quote(), 1e18);
         pool.setMode(0);
-        assertEq(_execute(), 1e18);
-        assertTrue(engine.contextClosed());
+        (uint256 actual, uint256 remaining) =
+            engine.executeAndInspect(address(executor), address(a), address(b), 1e18, hex"000bb8");
+        assertEq(actual, 1e18);
+        assertEq(remaining, 0);
     }
 
     function testSignedMinimumOutputDoesNotOverflow() public {
@@ -150,24 +186,34 @@ contract V3AdaptersTest is Test {
     }
 
     function testStandaloneAndDeploymentGuards() public {
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidExecutionContext.selector);
         executor.swap(address(a), address(b), 1e18, hex"000bb8");
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidConfiguration.selector);
         new V3Quoter(address(0), UNI);
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidConfiguration.selector);
         new V3Executor(address(factory), bytes4(0));
-        vm.expectRevert();
-        engine.execute(address(quoter), address(a), address(b), 1, hex"000bb8");
+        // The quoter has no swap entry point and no fallback, so the delegatecall reverts without data.
+        (bool ok, bytes memory reason) = address(engine)
+            .call(abi.encodeCall(engine.execute, (address(quoter), address(a), address(b), 1, hex"000bb8")));
+        assertFalse(ok);
+        assertEq(reason.length, 0);
     }
 
     function testForgedSenderAndDebtCorners() public {
+        bytes memory invalidCallback = abi.encodeWithSelector(V3Binding.InvalidCallback.selector);
+        // Modes: 10 proxy sender, 12 excessive debt, 13 minimum signed debt.
+        bytes[3] memory quoteErrors =
+            [invalidCallback, abi.encodeWithSelector(AdapterBase.IncompleteInput.selector), invalidCallback];
+        bytes[3] memory executeErrors = [
+            abi.encodeWithSelector(StepContext.BadStepContext.selector),
+            abi.encodeWithSelector(StepContext.PaymentBudgetExceeded.selector),
+            invalidCallback
+        ];
         for (uint8 i; i < 3; ++i) {
             pool.setMode(i == 0 ? 10 : i == 1 ? 12 : 13);
-            vm.expectRevert();
+            vm.expectRevert(quoteErrors[i]);
             _quote();
-            vm.expectRevert();
-            _execute();
-            assertTrue(engine.contextClosed());
+            _expectExecuteRevert(executeErrors[i]);
         }
         pool.setMode(0);
         assertEq(_quote(), 1e18);
@@ -175,19 +221,19 @@ contract V3AdaptersTest is Test {
 
     function testRejectsMalformedAndForeignQuoteRevertEnvelopes() public {
         pool.setMode(11);
-        pool.setRevertData(abi.encode(uint256(1e18)));
-        vm.expectRevert();
-        _quote();
-        pool.setRevertData(abi.encodeWithSelector(bytes4(0x12345678), uint256(1e18), uint256(1e18)));
-        vm.expectRevert();
-        _quote();
-        pool.setRevertData(
+        bytes[3] memory foreign = [
+            abi.encode(uint256(1e18)),
+            abi.encodeWithSelector(bytes4(0x12345678), uint256(1e18), uint256(1e18)),
             abi.encodeWithSelector(V3Quoter.QuoteResult.selector, uint256(1e18), uint256(1e18), uint256(0))
-        );
-        vm.expectRevert();
-        _quote();
+        ];
+        for (uint256 i; i < 3; ++i) {
+            // Envelopes that are not a well-formed QuoteResult are bubbled unchanged.
+            pool.setRevertData(foreign[i]);
+            vm.expectRevert(foreign[i]);
+            _quote();
+        }
         pool.setRevertData(abi.encodeWithSelector(V3Quoter.QuoteResult.selector, uint256(1), uint256(1e18)));
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.IncompleteInput.selector);
         _quote();
         pool.setMode(0);
         assertEq(_quote(), 1e18);
@@ -202,7 +248,7 @@ contract V3AdaptersTest is Test {
         assertEq(result.length, 32);
         assertEq(abi.decode(result, (uint256)), 1e18);
         vm.prank(address(pool));
-        vm.expectRevert();
+        vm.expectRevert(V3Binding.InvalidCallback.selector);
         quoter.uniswapV3SwapCallback(1, -1, "");
     }
 
@@ -211,8 +257,10 @@ contract V3AdaptersTest is Test {
         pool.setRate(0);
         assertEq(quoter.quoteExactIn(address(a), address(b), amount, hex"000bb8"), 0);
         a.mint(address(engine), amount);
-        assertEq(engine.execute(address(executor), address(a), address(b), amount, hex"000bb8"), 0);
-        assertTrue(engine.contextClosed());
+        (uint256 actual, uint256 remaining) =
+            engine.executeAndInspect(address(executor), address(a), address(b), amount, hex"000bb8");
+        assertEq(actual, 0);
+        assertEq(remaining, 0);
     }
 
     function testFuzzQuoteExecutionParity(uint96 raw, bool reverse, uint16 rawRate) public {
