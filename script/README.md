@@ -84,7 +84,10 @@ Collect and review these before any step:
     single-candidate step.
   - Registry entries cannot be edited, so a wrong limit means registering the pair again under a new
     ID.
-  - Deep V3 quotes on shallow pools have measured about 8M gas, against a 2M default.
+  - Use the reproducible [gas calibration profile](../deploy-config/README.md) for snapshot-bound
+    limits. `task CalibrateGas` records exact snapshots, pools, amounts,
+    failures and bounded Engine JIT verification. All six Engine limits are required explicitly;
+    the deployment script no longer silently defaults to 2M.
 - **Revision IDs.** One per adapter, from the off-chain IntegrationRevision records.
 
 ### 1. Governance timelock
@@ -188,7 +191,8 @@ Notes:
 [Router guide](../src/router/README.md#deployment-and-verification).
 
 The profile must provide `TIMELOCK`, `GOVERNANCE_MULTISIG`, `OPERATOR_MULTISIG`, `GUARDIAN`,
-`ADAPTER_REGISTRY`, and `WRAPPED_NATIVE`. It reuses the existing timelock; it does not create one.
+`ADAPTER_REGISTRY`, `WRAPPED_NATIVE`, and all six `ROUTER_*` resource inputs listed in the
+[configuration guide](../deploy-config/README.md). It reuses the existing timelock; it does not create one.
 `FEE_RECIPIENT` is not a deployment input. Fee configuration belongs to the shared bootstrap batch
 in step 5.
 

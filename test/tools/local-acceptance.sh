@@ -18,9 +18,17 @@ for file in script-broadcast release-artifacts contract-sizes dependency-locks s
 printf 'suite %s\n' "${0##*/}" >>"${ACCEPTANCE_GATE_LOG:?}"
 SUITE
 done
+for file in tools/gas-report.py test/tools/gas-report.py; do
+  cat >"$TEMP_ROOT/$file" <<'PYGATE'
+import os
+with open(os.environ["ACCEPTANCE_GATE_LOG"], "a") as out:
+    out.write("gas gate\n")
+PYGATE
+done
 cat >"$TEMP_ROOT/inventory.json" <<'JSON'
 {
   "test/router/Zulu.t.sol": {"ZuluTest": ["testLast"]},
+  "test/adapter/MantleQuoteGasFork.t.sol": {"QuoteGasTest": ["testGas"]},
   "test/adapter/MantleFork.t.sol": {"NetworkTest": ["testFork"]},
   "test/adapter/MantleForkMoeOracle.t.sol": {"MoeOracleTest": ["testForkMoeOracle"]},
   "test/adapter/MantleForkV3Oracle.t.sol": {"V3OracleTest": ["testForkV3Oracle"]},
@@ -45,7 +53,7 @@ if [[ " $* " == *' --list '* ]]; then
     invalid) printf '{"test/Bad.t.sol":{"BadTest":"not an array"}}\n' ;;
     unfiltered) cat "${ACCEPTANCE_INVENTORY:?}" ;;
     fork-only) jq --arg path "${ACCEPTANCE_FORK_PATH:?}" 'with_entries(select(.key == $path))' "${ACCEPTANCE_INVENTORY:?}" ;;
-    *) jq 'del(."test/adapter/MantleFork.t.sol", ."test/adapter/MantleForkMoeOracle.t.sol",
+    *) jq 'del(."test/adapter/MantleQuoteGasFork.t.sol", ."test/adapter/MantleFork.t.sol", ."test/adapter/MantleForkMoeOracle.t.sol",
       ."test/adapter/MantleForkV3Oracle.t.sol", ."test/integration/MantleSwapFork.t.sol")' "${ACCEPTANCE_INVENTORY:?}" ;;
   esac
   exit 0
@@ -77,6 +85,7 @@ env PATH="$TEMP_ROOT/bin:$PATH" FOUNDRY_ETH_RPC_URL=https://rpc.invalid FOUNDRY_
   bash "$TEMP_ROOT/tools/verify-local.sh" >/dev/null
 [[ "$(cat "$ACCEPTANCE_TEST_LOG")" == "$expected_calls" ]]
 [[ "$(cat "$ACCEPTANCE_GATE_LOG")" == *'suite mantle-fork.sh'* ]]
+[[ "$(cat "$ACCEPTANCE_GATE_LOG")" == *'gas gate'* ]]
 # A failed test stops before later tests, wallet scripts, or release gates.
 : >"$ACCEPTANCE_TEST_LOG"
 : >"$ACCEPTANCE_GATE_LOG"
@@ -97,7 +106,7 @@ for discovery_case in empty malformed invalid unfiltered; do
   [[ ! -s "$ACCEPTANCE_GATE_LOG" ]]
 done
 # Reject each network-backed suite independently so one guard cannot mask another missing guard.
-for fork_path in test/adapter/MantleFork.t.sol test/adapter/MantleForkMoeOracle.t.sol \
+for fork_path in test/adapter/MantleQuoteGasFork.t.sol test/adapter/MantleFork.t.sol test/adapter/MantleForkMoeOracle.t.sol \
   test/adapter/MantleForkV3Oracle.t.sol test/integration/MantleSwapFork.t.sol; do
   : >"$ACCEPTANCE_TEST_LOG"
   if env PATH="$TEMP_ROOT/bin:$PATH" ACCEPTANCE_DISCOVERY=fork-only ACCEPTANCE_FORK_PATH="$fork_path" \

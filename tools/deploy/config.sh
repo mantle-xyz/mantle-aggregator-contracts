@@ -196,7 +196,11 @@ require_task_profile_envs() {
       fi
       ;;
     script/router/VerifyFeePolicy.s.sol:VerifyFeePolicy) required=(FEE_POLICY_VERIFY_FILE FEE_POLICY_EXECUTION_TX) ;;
-    script/router/DeployRouter.s.sol:DeployRouter) required=(TIMELOCK GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE) ;;
+    script/router/DeployRouter.s.sol:DeployRouter)
+      required=(TIMELOCK GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE
+        ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS
+        ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE)
+      ;;
     script/adapter/DeployAdapterRegistry.s.sol:DeployAdapterRegistry) required=(TIMELOCK GOVERNANCE_MULTISIG ADAPTER_REGISTRY_GUARDIAN) ;;
     script/adapter/DeployAdapters.s.sol:DeployAdapters)
       required=(ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY
@@ -219,7 +223,26 @@ require_task_profile_envs() {
     script/VerifyAggregator.s.sol:VerifyAggregator) required=(MANTLE_AGGREGATOR) ;;
     *) deploy_config_error "unsupported deployment script target: $script_target" || return 1 ;;
   esac
-  ((${#required[@]} == 0)) || require_profile_envs "$config_yaml" "${required[@]}"
+  ((${#required[@]} == 0)) || require_profile_envs "$config_yaml" "${required[@]}" || return 1
+  if [[ "$script_target" == script/router/DeployRouter.s.sol:DeployRouter ]]; then
+    _require_resource_limit ROUTER_MAX_INSTRUCTIONS 1 65535 || return 1
+    _require_resource_limit ROUTER_MAX_JIT_CANDIDATES 0 255 || return 1
+    _require_resource_limit ROUTER_MAX_MERGE_INPUTS 2 4 || return 1
+    _require_resource_limit ROUTER_MAX_ROUTE_BYTES 64 4294967295 || return 1
+    _require_resource_limit ROUTER_MAX_QUOTE_GAS 1 4294967295 || return 1
+    _require_resource_limit ROUTER_QUOTE_GAS_RESERVE 30000 4294967295 || return 1
+  fi
+}
+
+# All values are uint32 or narrower. Validate their spelling and length before shell arithmetic;
+# an oversized integer or shell expression must fail before contacting an RPC or loading a signer.
+_require_resource_limit() {
+  local key="$1" minimum="$2" maximum="$3" value
+  value="${!key-}"
+  [[ "$value" =~ ^(0|[1-9][0-9]*)$ && ${#value} -le 10 ]] \
+    || deploy_config_error "$key must be a decimal integer between $minimum and $maximum" || return 1
+  ((value >= minimum && value <= maximum)) \
+    || deploy_config_error "$key must be between $minimum and $maximum" || return 1
 }
 
 _validate_rpc_chain() {

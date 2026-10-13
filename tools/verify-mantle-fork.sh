@@ -68,7 +68,7 @@ rpc_verified=true
 
 stage=tests
 forge_code=0
-forge test --offline --threads 1 --json --match-path 'test/**/Mantle*Fork*.t.sol' \
+forge test --offline --threads 1 --json --match-path 'test/**/Mantle*Fork*.t.sol' --no-match-path 'test/adapter/MantleQuoteGasFork.t.sol' \
   >"$scratch/forge.json" 2>"$scratch/forge.stderr" || forge_code=$?
 # Reject malformed/empty results, missing suites and skipped tests even when Forge exits zero.
 if ! jq -e '

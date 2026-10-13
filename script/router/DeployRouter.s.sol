@@ -43,27 +43,13 @@ contract DeployRouter is Script {
             revert RegistryGovernanceMismatch(registry, address(timelock), registryGovernance);
         }
         if (wrapped.code.length == 0) revert InvalidInput("WRAPPED_NATIVE");
-        uint256 instructionLimit = vm.envOr("ROUTER_MAX_INSTRUCTIONS", uint256(32));
-        uint256 candidateLimit = vm.envOr("ROUTER_MAX_JIT_CANDIDATES", uint256(8));
-        uint256 mergeLimit = vm.envOr("ROUTER_MAX_MERGE_INPUTS", uint256(4));
-        uint256 routeLimit = vm.envOr("ROUTER_MAX_ROUTE_BYTES", uint256(65_536));
-        uint256 quoteGas = vm.envOr("ROUTER_MAX_QUOTE_GAS", uint256(2_000_000));
-        uint256 reserve = vm.envOr("ROUTER_QUOTE_GAS_RESERVE", uint256(50_000));
-        require(
-            instructionLimit <= type(uint16).max && candidateLimit <= type(uint8).max && mergeLimit <= type(uint8).max,
-            "limit overflow"
-        );
-        require(
-            routeLimit <= type(uint32).max && quoteGas <= type(uint32).max && reserve <= type(uint32).max,
-            "limit overflow"
-        );
         RouterEngine.Limits memory limits = RouterEngine.Limits(
-            uint16(instructionLimit),
-            uint8(candidateLimit),
-            uint8(mergeLimit),
-            uint32(routeLimit),
-            uint32(quoteGas),
-            uint32(reserve)
+            uint16(_resourceLimit("ROUTER_MAX_INSTRUCTIONS", 1, type(uint16).max)),
+            uint8(_resourceLimit("ROUTER_MAX_JIT_CANDIDATES", 0, type(uint8).max)),
+            uint8(_resourceLimit("ROUTER_MAX_MERGE_INPUTS", 2, 4)),
+            uint32(_resourceLimit("ROUTER_MAX_ROUTE_BYTES", 64, type(uint32).max)),
+            uint32(_resourceLimit("ROUTER_MAX_QUOTE_GAS", 1, type(uint32).max)),
+            uint32(_resourceLimit("ROUTER_QUOTE_GAS_RESERVE", 30_000, type(uint32).max))
         );
         ScriptBroadcast.start(vm, signer);
         AggregatorRouter impl = new AggregatorRouter();
@@ -85,6 +71,16 @@ contract DeployRouter is Script {
         console2.log("Router proxy", address(router));
         console2.log("Immutable Engine (not activated)", address(engine));
         _writeManifest(router, engine, signer.account, multisig, address(impl), limits);
+    }
+
+    /// @dev Validate every immutable limit before starting the first deployment transaction.
+    function _resourceLimit(string memory field, uint256 minimum, uint256 maximum)
+        private
+        view
+        returns (uint256 value)
+    {
+        value = vm.envUint(field);
+        if (value < minimum || value > maximum) revert InvalidInput(bytes32(bytes(field)));
     }
 
     /// @dev Written during simulation; addresses must be verified on chain after broadcast.

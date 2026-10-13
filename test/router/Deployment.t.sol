@@ -105,6 +105,86 @@ contract RouterDeploymentTest is Test {
         assertFalse(vm.keyExistsJson(manifest, ".spotFeePolicy"));
     }
 
+    function testExplicitNonDefaultLimitsMatchEngineAndManifest() public {
+        _deploymentEnv();
+        vm.setEnv("ROUTER_MAX_INSTRUCTIONS", "48");
+        vm.setEnv("ROUTER_MAX_JIT_CANDIDATES", "0");
+        vm.setEnv("ROUTER_MAX_MERGE_INPUTS", "3");
+        vm.setEnv("ROUTER_MAX_ROUTE_BYTES", "8192");
+        vm.setEnv("ROUTER_MAX_QUOTE_GAS", "10000000");
+        vm.setEnv("ROUTER_QUOTE_GAS_RESERVE", "90000");
+        _pinSigner();
+        (AggregatorRouter router, RouterEngine engine,) = script.run();
+        _clearSigner();
+        string memory manifest = _takeManifest(address(router));
+        assertEq(engine.MAX_INSTRUCTIONS(), 48);
+        assertEq(engine.MAX_JIT_CANDIDATES(), 0);
+        assertEq(engine.MAX_MERGE_INPUTS(), 3);
+        assertEq(engine.MAX_ROUTE_BYTES(), 8192);
+        assertEq(engine.MAX_QUOTE_GAS(), 10_000_000);
+        assertEq(engine.QUOTE_GAS_RESERVE(), 90_000);
+        assertEq(
+            vm.parseJsonBytes(manifest, ".engineConstructorArguments"),
+            abi.encode(
+                address(router),
+                IAdapterRegistry(address(registry)),
+                RouterEngine.Limits(48, 0, 3, 8192, 10_000_000, 90_000)
+            )
+        );
+    }
+
+    function testRejectsEmptyAndMalformedResourceLimitsBeforeBroadcast() public {
+        string[6] memory fields = [
+            "ROUTER_MAX_INSTRUCTIONS",
+            "ROUTER_MAX_JIT_CANDIDATES",
+            "ROUTER_MAX_MERGE_INPUTS",
+            "ROUTER_MAX_ROUTE_BYTES",
+            "ROUTER_MAX_QUOTE_GAS",
+            "ROUTER_QUOTE_GAS_RESERVE"
+        ];
+        string[2] memory values = ["", "REPLACE_ME"];
+        for (uint256 i; i < fields.length; ++i) {
+            for (uint256 j; j < values.length; ++j) {
+                _deploymentEnv();
+                vm.setEnv(fields[i], values[j]);
+                uint64 nonce = vm.getNonce(DEPLOYER);
+                _pinSigner();
+                vm.expectRevert();
+                script.run();
+                _clearSigner();
+                assertEq(vm.getNonce(DEPLOYER), nonce, "invalid limits must not deploy any contract");
+            }
+        }
+    }
+
+    function testRejectsOutOfRangeResourceLimitsBeforeBroadcast() public {
+        string[6] memory fields = [
+            "ROUTER_MAX_INSTRUCTIONS",
+            "ROUTER_MAX_JIT_CANDIDATES",
+            "ROUTER_MAX_MERGE_INPUTS",
+            "ROUTER_MAX_ROUTE_BYTES",
+            "ROUTER_MAX_QUOTE_GAS",
+            "ROUTER_QUOTE_GAS_RESERVE"
+        ];
+        uint256[6] memory maximums = [
+            uint256(type(uint16).max),
+            uint256(type(uint8).max),
+            uint256(4),
+            uint256(type(uint32).max),
+            uint256(type(uint32).max),
+            uint256(type(uint32).max)
+        ];
+        uint256[6] memory minimums = [uint256(1), 0, 2, 64, 1, 30_000];
+        for (uint256 i; i < fields.length; ++i) {
+            _deploymentEnv();
+            vm.setEnv(fields[i], vm.toString(maximums[i] + 1));
+            _expectFailure(abi.encodeWithSelector(DeployRouter.InvalidInput.selector, bytes32(bytes(fields[i]))));
+            if (minimums[i] == 0) continue;
+            vm.setEnv(fields[i], vm.toString(minimums[i] - 1));
+            _expectFailure(abi.encodeWithSelector(DeployRouter.InvalidInput.selector, bytes32(bytes(fields[i]))));
+        }
+    }
+
     function testExistingTimelockCanBindEngineOnlyAfterDelay() public {
         _deploymentEnv();
         _pinSigner();

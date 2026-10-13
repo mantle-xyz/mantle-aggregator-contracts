@@ -154,6 +154,9 @@ namespaced structs of the Router and the registry and the Engine's explicitly em
 the adapter contracts are deliberately left out of it. The nested submodules under
 `lib/openzeppelin-contracts-upgradeable/lib` are not compiled, so `--recursive` is not needed.
 
+Gas budgets and measured resource costs are documented in [deploy-config/README.md](deploy-config/README.md).
+`task CalibrateGas` reproduces the sampled budgets with read-only RPC; it never broadcasts or overwrites profiles.
+
 ## Deploy
 
 `Taskfile.yaml` is the entry point. Each task reads `deploy-config/<NETWORK>/<PROFILE>.yaml`;

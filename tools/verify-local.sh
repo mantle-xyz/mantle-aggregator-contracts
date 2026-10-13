@@ -10,7 +10,7 @@ source "$REPO_ROOT/tools/deploy/config.sh"
 _clear_tool_control_environment
 _clear_profile_script_environment
 _reject_dotenv_overrides "$REPO_ROOT"
-for tool in forge cast task yq jq git shellcheck; do
+for tool in forge cast task yq jq git shellcheck python3; do
   command -v "$tool" >/dev/null || { printf 'Missing required tool: %s\n' "$tool" >&2; exit 1; }
 done
 # This acceptance entry point never enables RPC-backed fork tests or real broadcasting.
@@ -72,6 +72,8 @@ bash tools/build-release-artifacts.sh
 CONTRACT_SIZE_SKIP_BUILD=1 bash tools/check-contract-sizes.sh
 INTERFACE_ABI_SKIP_BUILD=1 bash tools/check-interface-abi.sh
 bash tools/check-dependency-locks.sh
+python3 tools/gas-report.py check
+python3 test/tools/gas-report.py
 bash tools/check-storage-layout.sh
 for suite in release-artifacts contract-sizes dependency-locks storage-layout interface-abi deployment-config local-acceptance mantle-fork; do
   bash "test/tools/$suite.sh"

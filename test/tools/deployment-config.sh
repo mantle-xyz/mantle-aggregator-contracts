@@ -553,7 +553,7 @@ CAST
     ': "${FAKE_FORGE_LOG:?}"' \
     '{' \
     '  printf "BEGIN\n"' \
-    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_MAX_QUOTE_GAS TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST BOOTSTRAP_CHECK_FILE BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX BOOTSTRAP_RPC_EVIDENCE_FILE GOVERNANCE_MANIFEST GOVERNANCE_DEPLOYMENT_TX GOVERNANCE_RPC_EVIDENCE_FILE FEE_BPS FEE_POLICY_SALT FEE_POLICY_CHECK_FILE FEE_POLICY_VERIFY_FILE FEE_POLICY_EXECUTION_TX FEE_POLICY_RPC_EVIDENCE_FILE SMOKE_FILE ADAPTER_MOE_CLASSIC_QUOTE_GAS ADAPTER_MOE_CLASSIC_REVISION ADAPTER_MOE_LB_QUOTE_GAS ADAPTER_MOE_LB_REVISION ADAPTER_AGNI_QUOTE_GAS ADAPTER_AGNI_REVISION ADAPTER_FLUXION_QUOTE_GAS ADAPTER_FLUXION_REVISION ADAPTER_OKU_QUOTE_GAS ADAPTER_OKU_REVISION ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY; do' \
+    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST BOOTSTRAP_CHECK_FILE BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX BOOTSTRAP_RPC_EVIDENCE_FILE GOVERNANCE_MANIFEST GOVERNANCE_DEPLOYMENT_TX GOVERNANCE_RPC_EVIDENCE_FILE FEE_BPS FEE_POLICY_SALT FEE_POLICY_CHECK_FILE FEE_POLICY_VERIFY_FILE FEE_POLICY_EXECUTION_TX FEE_POLICY_RPC_EVIDENCE_FILE SMOKE_FILE ADAPTER_MOE_CLASSIC_QUOTE_GAS ADAPTER_MOE_CLASSIC_REVISION ADAPTER_MOE_LB_QUOTE_GAS ADAPTER_MOE_LB_REVISION ADAPTER_AGNI_QUOTE_GAS ADAPTER_AGNI_REVISION ADAPTER_FLUXION_QUOTE_GAS ADAPTER_FLUXION_REVISION ADAPTER_OKU_QUOTE_GAS ADAPTER_OKU_REVISION ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY; do' \
     '    printf "ENV_%s=%s\n" "$key" "${!key-}"' \
     '  done' \
     '  evidence=${BOOTSTRAP_RPC_EVIDENCE_FILE:-${FEE_POLICY_RPC_EVIDENCE_FILE:-${GOVERNANCE_RPC_EVIDENCE_FILE:-}}}' \
@@ -628,7 +628,7 @@ test_taskfile_public_surface_and_mappings() {
   [[ -f "$ROOT_DIR/Taskfile.yaml" ]] || fail "Taskfile.yaml missing"
   local actual_tasks expected_args
   actual_tasks="$(task --list --json | jq -r '.tasks[].name' | sort | tr '\n' ' ' | sed 's/ $//')"
-  assert_eq "$actual_tasks" 'Check CheckFork DeployAdapterRegistry DeployAdapters DeployAggregator DeployGovernance DeployRouter PrepareBootstrapBatch PrepareFeePolicyBatch SwapSmoke VerifyAggregator VerifyFeePolicy VerifyGovernance VerifyRouterDeployment'
+  assert_eq "$actual_tasks" 'CalibrateGas Check CheckFork DeployAdapterRegistry DeployAdapters DeployAggregator DeployGovernance DeployRouter PrepareBootstrapBatch PrepareFeePolicyBatch SwapSmoke VerifyAggregator VerifyFeePolicy VerifyGovernance VerifyRouterDeployment'
 
   prepare_task_profile
   task_env task DeployAggregator -- --broadcast -vvvv >/dev/null
@@ -670,7 +670,10 @@ test_taskfile_public_surface_and_mappings() {
 # Router inputs must come from the selected profile; inherited dependency addresses never fill gaps.
 test_router_task_profile_and_arguments() {
   local key expected_args
-  local -a router_keys=(TIMELOCK GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE)
+  local -a dependency_keys=(TIMELOCK GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE)
+  local -a limit_keys=(ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS
+    ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE)
+  local -a router_keys=("${dependency_keys[@]}" "${limit_keys[@]}")
   prepare_task_profile
   expect_fail task_env GOVERNANCE_MULTISIG="$TASK_AGGREGATOR" task DeployRouter
   assert_no_tool_calls "DeployRouter without profile dependencies"
@@ -685,21 +688,70 @@ test_router_task_profile_and_arguments() {
   assert_log_line 'ENV_FOUNDRY_PROFILE=production'
   assert_log_line 'ENV_BROADCAST_MODE=EXTERNAL'
   assert_log_line "ENV_BROADCAST_SENDER=$DEV_SENDER"
-  for key in "${router_keys[@]}"; do
+  for key in "${dependency_keys[@]}"; do
     assert_log_line "ENV_$key=$TASK_AGGREGATOR"
   done
   assert_log_line 'ENV_FEE_RECIPIENT='
+  assert_log_line 'ENV_ROUTER_MAX_INSTRUCTIONS=32'
+  assert_log_line 'ENV_ROUTER_MAX_JIT_CANDIDATES=8'
+  assert_log_line 'ENV_ROUTER_MAX_MERGE_INPUTS=4'
+  assert_log_line 'ENV_ROUTER_MAX_ROUTE_BYTES=65536'
   assert_log_line 'ENV_ROUTER_MAX_QUOTE_GAS=1000000'
+  assert_log_line 'ENV_ROUTER_QUOTE_GAS_RESERVE=50000'
   for key in "${router_keys[@]}"; do
     expect_task_requires_input DeployRouter "$key" "${router_keys[@]}"
   done
 }
 
-# Sets each named profile env of the temporary profile to the task fixture address.
+# Resource limits are rejected locally, before RPC access, including values too large for shell arithmetic.
+test_router_resource_limits_fail_before_rpc() {
+  local key value index
+  local -a dependencies=(TIMELOCK GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE)
+  local -a limits=(ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS
+    ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE)
+  local -a lower_invalid=(0 -1 1 63 0 29999)
+  local -a upper_invalid=(65536 256 5 4294967296 4294967296 4294967296)
+  for index in "${!limits[@]}"; do
+    key="${limits[$index]}"
+    for value in "${lower_invalid[$index]}" "${upper_invalid[$index]}" -1 1.5 true '1+1' 999999999999999999999999; do
+      prepare_task_profile
+      fill_task_profile_envs "${dependencies[@]}" "${limits[@]}"
+      KEY="$key" VALUE="$value" yq -i '.envs[strenv(KEY)] = strenv(VALUE)' "$task_profile"
+      expect_fail task_env task DeployRouter -- --broadcast
+      assert_no_tool_calls "DeployRouter with invalid $key"
+    done
+  done
+
+  # Zero additional JIT candidates is valid; custom limits must reach Forge verbatim.
+  prepare_task_profile
+  fill_task_profile_envs "${dependencies[@]}" "${limits[@]}"
+  yq -i '.envs.ROUTER_MAX_INSTRUCTIONS = "48" |
+    .envs.ROUTER_MAX_JIT_CANDIDATES = "0" | .envs.ROUTER_MAX_MERGE_INPUTS = "3" |
+    .envs.ROUTER_MAX_ROUTE_BYTES = "8192" | .envs.ROUTER_MAX_QUOTE_GAS = "10000000" |
+    .envs.ROUTER_QUOTE_GAS_RESERVE = "90000"' "$task_profile"
+  task_env task DeployRouter >/dev/null
+  assert_log_line 'ENV_ROUTER_MAX_INSTRUCTIONS=48'
+  assert_log_line 'ENV_ROUTER_MAX_JIT_CANDIDATES=0'
+  assert_log_line 'ENV_ROUTER_MAX_MERGE_INPUTS=3'
+  assert_log_line 'ENV_ROUTER_MAX_ROUTE_BYTES=8192'
+  assert_log_line 'ENV_ROUTER_MAX_QUOTE_GAS=10000000'
+  assert_log_line 'ENV_ROUTER_QUOTE_GAS_RESERVE=90000'
+}
+
+# Uses explicit resource limits for Router inputs and a fixture address for other task inputs.
 fill_task_profile_envs() {
-  local key
+  local key value
   for key in "$@"; do
-    KEY="$key" ADDRESS="$TASK_AGGREGATOR" yq -i '.envs[strenv(KEY)] = strenv(ADDRESS)' "$task_profile"
+    case "$key" in
+      ROUTER_MAX_INSTRUCTIONS) value=32 ;;
+      ROUTER_MAX_JIT_CANDIDATES) value=8 ;;
+      ROUTER_MAX_MERGE_INPUTS) value=4 ;;
+      ROUTER_MAX_ROUTE_BYTES) value=65536 ;;
+      ROUTER_MAX_QUOTE_GAS) value=2000000 ;;
+      ROUTER_QUOTE_GAS_RESERVE) value=50000 ;;
+      *) value="$TASK_AGGREGATOR" ;;
+    esac
+    KEY="$key" VALUE="$value" yq -i '.envs[strenv(KEY)] = strenv(VALUE)' "$task_profile"
   done
 }
 
@@ -1234,6 +1286,7 @@ test_every_profile_env_key_is_scrubbed
 write_fake_task_tools
 test_taskfile_public_surface_and_mappings
 test_router_task_profile_and_arguments
+test_router_resource_limits_fail_before_rpc
 test_adapter_task_profiles_and_arguments
 test_bootstrap_task_profiles_and_arguments
 test_router_verification_task_profiles_and_arguments

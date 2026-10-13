@@ -87,6 +87,11 @@ tasks:
     cmds:
       - bash "{{ .ROOT_DIR }}/tools/verify-mantle-fork.sh"
 
+  CalibrateGas:
+    desc: Measure quote and Engine resource gas on local EVMs and pinned Mantle forks without broadcasting
+    cmds:
+      - bash "{{ .ROOT_DIR }}/tools/calibrate-gas.sh"
+
   DeployGovernance:
     desc: Deploy the shared 48-hour governance timelock
     cmds:

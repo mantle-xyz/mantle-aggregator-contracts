@@ -376,9 +376,9 @@ order identity must not be tied to a transient prepare version; that policy belo
 
 `task DeployRouter NETWORK=<network> PROFILE=<profile>` uses the existing multi-wallet deployer runner.
 The profile must supply `TIMELOCK`, `GOVERNANCE_MULTISIG`, `OPERATOR_MULTISIG`, `GUARDIAN`,
-`ADAPTER_REGISTRY` and `WRAPPED_NATIVE`. Optional resource inputs are `ROUTER_MAX_INSTRUCTIONS`,
+`ADAPTER_REGISTRY` and `WRAPPED_NATIVE`. Required, explicit resource inputs are `ROUTER_MAX_INSTRUCTIONS`,
 `ROUTER_MAX_JIT_CANDIDATES`, `ROUTER_MAX_MERGE_INPUTS`, `ROUTER_MAX_ROUTE_BYTES`,
-`ROUTER_MAX_QUOTE_GAS` and `ROUTER_QUOTE_GAS_RESERVE`. No production addresses are guessed.
+`ROUTER_MAX_QUOTE_GAS` and `ROUTER_QUOTE_GAS_RESERVE`. Missing limits fail before broadcasting; there is no implicit 2M quote budget. See the [gas calibration profile](../../deploy-config/README.md). No production addresses are guessed.
 Direct Forge use follows ScriptBroadcast's EXTERNAL or LEGACY_PRIVATE_KEY mode.
 
 The script reuses the supplied 48-hour TimelockController. Before deploying, it checks its runtime
