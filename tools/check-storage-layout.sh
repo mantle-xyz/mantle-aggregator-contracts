@@ -69,8 +69,8 @@ check_layout() {
   [[ -f "$source" ]] || { echo "storage-layout gate: missing source $source" >&2; exit 1; }
 
   local standard_layout
-  # Foundry 1.4.1 can reuse an artifact that was built without storageLayout output; no-cache
-  # makes this inspection deterministic without deleting the shared production cache/artifacts.
+  # Inspect without cache so previously built artifacts without storageLayout output cannot
+  # affect the result; retain the shared production cache/artifacts for other release gates.
   if [[ -n "$compiled_artifact" ]]; then
     standard_layout="$(jq '.storageLayout' "$compiled_artifact")"
   else

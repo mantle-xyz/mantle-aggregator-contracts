@@ -4,8 +4,8 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 cd "$REPO_ROOT"
 
-# vm.setEnv is process-global in Foundry 1.4.1. Run the wallet-mode tests in
-# dedicated single-threaded processes so they cannot contaminate normal tests.
+# Keep wallet-mode environment changes in dedicated single-threaded processes so they
+# cannot contaminate normal tests or inherit another test suite's signer configuration.
 unset BROADCAST_MODE BROADCAST_SENDER DEPLOYER_PRIVATE_KEY MANTLE_AGGREGATOR
 
 # The selected tests skip themselves without RUN_EXTERNAL_WALLET_TEST, and a skipped test still

@@ -172,8 +172,9 @@ contract EngineQuoteGasTest is RouterTestBase {
     }
 
     function assertDirectQuoteFits(bytes memory data) private view {
-        (bool ok, bytes memory result) = address(gasQuoter)
-        .staticcall{gas: QUOTE_GAS}(abi.encodeCall(IProtocolQuoter.quoteExactIn, (address(a), address(b), 1000, data)));
+        (bool ok, bytes memory result) = address(gasQuoter).staticcall{gas: QUOTE_GAS}(
+            abi.encodeCall(IProtocolQuoter.quoteExactIn, (address(a), address(b), 1000, data))
+        );
         assertTrue(ok);
         assertEq(abi.decode(result, (uint256)), 1100);
     }

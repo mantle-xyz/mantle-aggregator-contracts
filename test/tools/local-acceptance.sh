@@ -7,11 +7,24 @@ mkdir -p "$TEMP_ROOT/tools/deploy" "$TEMP_ROOT/test/tools" "$TEMP_ROOT/bin"
 cp "$REPO_ROOT/tools/verify-local.sh" "$TEMP_ROOT/tools/verify-local.sh"
 cp "$REPO_ROOT/tools/deploy/config.sh" "$TEMP_ROOT/tools/deploy/config.sh"
 for file in build-release-artifacts check-contract-sizes check-dependency-locks check-storage-layout check-interface-abi; do
-  printf '#!/usr/bin/env bash\nexit 0\n' >"$TEMP_ROOT/tools/$file.sh"
+  cat >"$TEMP_ROOT/tools/$file.sh" <<'GATE'
+#!/usr/bin/env bash
+printf 'gate\n' >>"${ACCEPTANCE_GATE_LOG:?}"
+GATE
 done
 for file in script-broadcast release-artifacts contract-sizes dependency-locks storage-layout interface-abi deployment-config local-acceptance; do
-  printf '#!/usr/bin/env bash\nexit 0\n' >"$TEMP_ROOT/test/tools/$file.sh"
+  cat >"$TEMP_ROOT/test/tools/$file.sh" <<'SUITE'
+#!/usr/bin/env bash
+printf 'suite\n' >>"${ACCEPTANCE_GATE_LOG:?}"
+SUITE
 done
+cat >"$TEMP_ROOT/inventory.json" <<'JSON'
+{
+  "test/router/Zulu.t.sol": {"ZuluTest": ["testLast"]},
+  "test/adapter/MantleFork.t.sol": {"NetworkTest": ["testFork"]},
+  "test/adapter/Alpha.t.sol": {"AlphaTest": ["testSecond", "testFirst"]}
+}
+JSON
 cat >"$TEMP_ROOT/bin/forge" <<'FORGE'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -20,23 +33,75 @@ for name in FOUNDRY_ETH_RPC_URL FOUNDRY_PROFILE FOUNDRY_MATCH_TEST FOUNDRY_FFI E
 done
 [[ "${ADAPTER_FORK:-}" == 0 && "${RUN_EXTERNAL_WALLET_TEST:-}" == 0 ]]
 printf '%s\n' "$*" >>"${ACCEPTANCE_TEST_LOG:?}"
+[[ "${1:-}" == test ]] || exit 0
+if [[ " $* " == *' --list '* ]]; then
+  [[ " $* " == *' --no-match-path test/adapter/MantleFork.t.sol '* ]]
+  case "${ACCEPTANCE_DISCOVERY:-valid}" in
+    empty) printf '{}\n' ;;
+    malformed) printf 'not JSON\n' ;;
+    invalid) printf '{"test/Bad.t.sol":{"BadTest":"not an array"}}\n' ;;
+    *) jq 'del(."test/adapter/MantleFork.t.sol")' "${ACCEPTANCE_INVENTORY:?}" ;;
+  esac
+  exit 0
+fi
+[[ "${!#}" != "${ACCEPTANCE_FAIL_TEST:-}" ]] || exit 42
+case "${ACCEPTANCE_RESULT:-success}" in
+  empty) printf '{}\n' ;;
+  skipped) printf '{"fixture:Test":{"test_results":{"testSelected()":{"status":"Skipped"}}}}\n' ;;
+  *) printf '{"fixture:Test":{"test_results":{"testSelected()":{"status":"Success"}}}}\n' ;;
+esac
 FORGE
 chmod +x "$TEMP_ROOT/bin/forge"
-for tool in cast task yq jq git shellcheck; do
+# jq is real: the test exercises the inventory and result parsers rather than mocking them.
+for tool in cast task yq git shellcheck; do
   printf '#!/usr/bin/env bash\nexit 0\n' >"$TEMP_ROOT/bin/$tool"
   chmod +x "$TEMP_ROOT/bin/$tool"
 done
-export ACCEPTANCE_TEST_LOG="$TEMP_ROOT/calls.log"
+export ACCEPTANCE_TEST_LOG="$TEMP_ROOT/calls.log" ACCEPTANCE_GATE_LOG="$TEMP_ROOT/gates.log"
+export ACCEPTANCE_INVENTORY="$TEMP_ROOT/inventory.json"
+discovery='test --offline --threads 1 --no-match-path test/adapter/MantleFork.t.sol --list --json'
+first_test='test --offline --threads 1 --json --match-path test/adapter/Alpha.t.sol --match-contract ^AlphaTest$ --match-test ^testFirst\('
+expected_calls="$(printf '%s\n' 'fmt --check' "$discovery" "$first_test" \
+  'test --offline --threads 1 --json --match-path test/adapter/Alpha.t.sol --match-contract ^AlphaTest$ --match-test ^testSecond\(' \
+  'test --offline --threads 1 --json --match-path test/router/Zulu.t.sol --match-contract ^ZuluTest$ --match-test ^testLast\(')"
 env PATH="$TEMP_ROOT/bin:$PATH" FOUNDRY_ETH_RPC_URL=https://rpc.invalid FOUNDRY_PROFILE=wrong \
   FOUNDRY_MATCH_TEST=NoTests FOUNDRY_FFI=true ETH_RPC_URL=https://rpc.invalid foundry_optimizer_runs=1 \
   CONTRACT_SIZE_ARTIFACT_ROOT=/wrong CONTRACT_SIZE_SKIP_BUILD=1 INTERFACE_ABI_SKIP_BUILD=1 \
   DEPLOYER_PRIVATE_KEY=invalid BROADCAST_SENDER=stale ADAPTER_FORK=1 RUN_EXTERNAL_WALLET_TEST=1 \
   bash "$TEMP_ROOT/tools/verify-local.sh" >/dev/null
-[[ "$(cat "$ACCEPTANCE_TEST_LOG")" == "$(printf '%s\n' 'fmt --check' 'test --offline --threads 1 --no-match-path test/adapter/MantleFork.t.sol')" ]]
+[[ "$(cat "$ACCEPTANCE_TEST_LOG")" == "$expected_calls" ]]
+[[ -s "$ACCEPTANCE_GATE_LOG" ]]
+# A failed test stops before later tests, wallet scripts, or release gates.
+: >"$ACCEPTANCE_TEST_LOG"
+: >"$ACCEPTANCE_GATE_LOG"
+if env PATH="$TEMP_ROOT/bin:$PATH" ACCEPTANCE_FAIL_TEST='^testFirst\(' \
+  bash "$TEMP_ROOT/tools/verify-local.sh" >/dev/null 2>&1; then
+  printf 'local-acceptance: a failed test was ignored\n' >&2; exit 1
+fi
+[[ "$(cat "$ACCEPTANCE_TEST_LOG")" == "$(printf '%s\n' 'fmt --check' "$discovery" "$first_test")" ]]
+[[ ! -s "$ACCEPTANCE_GATE_LOG" ]]
+for discovery_case in empty malformed invalid; do
+  : >"$ACCEPTANCE_TEST_LOG"
+  if env PATH="$TEMP_ROOT/bin:$PATH" ACCEPTANCE_DISCOVERY="$discovery_case" \
+    bash "$TEMP_ROOT/tools/verify-local.sh" >/dev/null 2>&1; then
+    printf 'local-acceptance: %s discovery was accepted\n' "$discovery_case" >&2; exit 1
+  fi
+  [[ "$(cat "$ACCEPTANCE_TEST_LOG")" == "$(printf '%s\n' 'fmt --check' "$discovery")" ]]
+  [[ ! -s "$ACCEPTANCE_GATE_LOG" ]]
+done
+for result_case in empty skipped; do
+  : >"$ACCEPTANCE_TEST_LOG"
+  if env PATH="$TEMP_ROOT/bin:$PATH" ACCEPTANCE_RESULT="$result_case" \
+    bash "$TEMP_ROOT/tools/verify-local.sh" >/dev/null 2>&1; then
+    printf 'local-acceptance: %s test result was accepted\n' "$result_case" >&2; exit 1
+  fi
+  [[ "$(cat "$ACCEPTANCE_TEST_LOG")" == "$(printf '%s\n' 'fmt --check' "$discovery" "$first_test")" ]]
+  [[ ! -s "$ACCEPTANCE_GATE_LOG" ]]
+done
 : >"$ACCEPTANCE_TEST_LOG"
 printf 'ADAPTER_FORK=1\nRUN_EXTERNAL_WALLET_TEST=1\n' >"$TEMP_ROOT/.env"
 env PATH="$TEMP_ROOT/bin:$PATH" bash "$TEMP_ROOT/tools/verify-local.sh" >/dev/null
-[[ -s "$ACCEPTANCE_TEST_LOG" ]]
+[[ "$(cat "$ACCEPTANCE_TEST_LOG")" == "$expected_calls" ]]
 : >"$ACCEPTANCE_TEST_LOG"
 printf 'FOUNDRY_ETH_RPC_URL=https://rpc.invalid\n' >"$TEMP_ROOT/.env"
 if env PATH="$TEMP_ROOT/bin:$PATH" bash "$TEMP_ROOT/tools/verify-local.sh" >/dev/null 2>&1; then

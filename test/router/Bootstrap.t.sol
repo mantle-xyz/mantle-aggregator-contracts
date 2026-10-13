@@ -381,13 +381,17 @@ contract BootstrapTest is Test {
     function _schedule(PrepareBootstrapBatch.Batch memory batch) private {
         vm.prank(multisig);
         (bool ok, bytes memory reason) = address(timelock).call(batch.scheduleCalldata);
-        if (!ok) assembly ("memory-safe") { revert(add(reason, 32), mload(reason)) }
+        if (!ok) {
+            assembly ("memory-safe") { revert(add(reason, 32), mload(reason)) }
+        }
     }
 
     function _execute(PrepareBootstrapBatch.Batch memory batch) private {
         vm.prank(multisig);
         (bool ok, bytes memory reason) = address(timelock).call(batch.executeCalldata);
-        if (!ok) assembly ("memory-safe") { revert(add(reason, 32), mload(reason)) }
+        if (!ok) {
+            assembly ("memory-safe") { revert(add(reason, 32), mload(reason)) }
+        }
     }
 
     function _expectPlan(bytes32 field) private {

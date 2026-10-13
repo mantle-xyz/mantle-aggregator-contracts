@@ -20,7 +20,50 @@ export ADAPTER_FORK=0 RUN_EXTERNAL_WALLET_TEST=0
 unset CONTRACT_SIZE_ARTIFACT_ROOT CONTRACT_SIZE_SKIP_BUILD INTERFACE_ABI_SKIP_BUILD
 forge fmt --check
 shellcheck tools/*.sh tools/deploy/*.sh test/tools/*.sh
-forge test --offline --threads 1 --no-match-path test/adapter/MantleFork.t.sol
+# vm.setEnv and fixture files are process-wide. Run each discovered test in a separate
+# process; --threads 1 alone does not prevent nested work from interleaving these fixtures.
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+forge test --offline --threads 1 --no-match-path test/adapter/MantleFork.t.sol --list --json >"$scratch/inventory.json"
+jq -er '
+  def valid_name: type == "string" and length > 0 and (test("[\\t\\r\\n]") | not);
+  if type != "object" then error("invalid test inventory") else to_entries[] end
+  | .key as $path
+  | if ($path | valid_name) and $path != "test/adapter/MantleFork.t.sol" and (.value | type == "object")
+    then .value | to_entries[] else error("invalid test source") end
+  | .key as $contract
+  | if ($contract | valid_name) and (.value | type == "array")
+    then .value[] else error("invalid test contract") end
+  | if valid_name then [$path, $contract, .] | @tsv else error("invalid test name") end
+' "$scratch/inventory.json" | LC_ALL=C sort -u >"$scratch/tests.tsv"
+if [[ ! -s "$scratch/tests.tsv" ]]; then
+  printf 'No local Solidity tests found.\n' >&2
+  exit 1
+fi
+escape_regex() { printf '%s' "$1" | sed 's/[][\\.^$*+?(){}|]/\\&/g'; }
+while IFS=$'\t' read -r test_path test_contract test_name; do
+  contract_pattern="^$(escape_regex "$test_contract")$"
+  case "$test_name" in
+    *'('*) test_pattern="^$(escape_regex "$test_name")$" ;;
+    *) test_pattern="^$(escape_regex "$test_name")\\(" ;;
+  esac
+  if ! forge test --offline --threads 1 --json --match-path "$test_path" \
+    --match-contract "$contract_pattern" --match-test "$test_pattern" >"$scratch/result.json"; then
+    cat "$scratch/result.json"
+    exit 1
+  fi
+  status="$(jq -er '[.[].test_results[]] | select(length == 1) | .[0].status' "$scratch/result.json")" || {
+    printf 'Expected exactly one result for %s:%s:%s\n' "$test_path" "$test_contract" "$test_name" >&2
+    cat "$scratch/result.json" >&2
+    exit 1
+  }
+  case "$status:$test_path:$test_name" in
+    Success:*) printf '[PASS] %s:%s:%s\n' "$test_path" "$test_contract" "$test_name" ;;
+    Skipped:test/unit/ScriptBroadcast.t.sol:testSignerResolutionAndBroadcastModes|Skipped:test/integration/DeploymentScripts.t.sol:test_externalWalletModeDeploysFromTheConfiguredSender)
+      printf '[SKIP] %s (covered by the dedicated wallet process)\n' "$test_name" ;;
+    *) printf 'Unexpected test status: %s:%s:%s\n' "$status" "$test_path" "$test_name" >&2; exit 1 ;;
+  esac
+done <"$scratch/tests.tsv"
 bash test/tools/script-broadcast.sh
 bash tools/build-release-artifacts.sh
 # These two gates consume the fresh AST-bearing production build above. Run them before

@@ -13,6 +13,8 @@ evm_version = "prague"
 bytecode_hash = "none"
 cbor_metadata = false
 offline = true
+# Preserve shared-transaction test semantics across top-level calls, including transient state.
+isolate = false
 fs_permissions = [
   { access = "read-write", path = "./deployments" },
 ]

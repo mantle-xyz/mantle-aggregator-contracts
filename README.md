@@ -22,9 +22,10 @@ of the AggregatorRouter proxy.
 | Release artifacts | The `production` profile writes `out-production/` with its own `cache-production/`; deployment scripts and release gates read only these |
 | Dependencies | forge-std `v1.9.7`, OpenZeppelin Contracts and Contracts Upgradeable `v5.6.1`, at the same commits as PropAMM V4 and pinned in `foundry.lock` |
 
-Local tools: Foundry (verified with 1.4.1), [go-task](https://taskfile.dev/), mikefarah `yq` v4,
+Local tools: Foundry 1.8.5 (`forge`, `cast`, `anvil`, and `chisel`), [go-task](https://taskfile.dev/), mikefarah `yq` v4,
 `jq` 1.6 or later, Git 2.23 or later, and [ShellCheck](https://www.shellcheck.net/). All scripts
 run on the macOS system bash 3.2.
+Install the same Foundry release used by CI with `foundryup --install v1.8.5`.
 
 ## Layout
 
@@ -44,38 +45,38 @@ run on the macOS system bash 3.2.
 
 ## Build and verify
 
-`task Check` runs the local acceptance suite: serial contract tests, isolated wallet-script tests,
-release gates, and shell regression suites. It does not run RPC-backed fork tests or broadcast
-transactions. Install the tools above and solc 0.8.28 first. The same command is wired into
+`task Check` runs the local acceptance suite: each discovered contract test in its own Forge process,
+isolated wallet-script tests, release gates, and shell regression suites. It does not run RPC-backed
+fork tests or broadcast transactions. Install the tools above and solc 0.8.28 first. The same command is wired into
 `.github/workflows/contracts.yml` for pull requests and pushes to `v2-develop` / `main`; CI
 installs tools before executing the offline checks. A local pass is not a recorded GitHub CI run.
 
 
 ```bash
 git submodule update --init
-forge fmt --check
-shellcheck tools/*.sh tools/deploy/*.sh test/tools/*.sh
-forge build --offline
-forge test --offline --threads 1
-forge build --offline --sizes --skip test --skip script
-./tools/build-release-artifacts.sh
-./tools/check-contract-sizes.sh
-./tools/check-dependency-locks.sh
-./tools/check-storage-layout.sh
-./tools/check-interface-abi.sh
-bash test/tools/release-artifacts.sh
-bash test/tools/contract-sizes.sh
-bash test/tools/dependency-locks.sh
-bash test/tools/storage-layout.sh
-bash test/tools/interface-abi.sh
-bash test/tools/deployment-config.sh
-bash test/tools/script-broadcast.sh
+task Check
 ```
 
-`--threads 1` is required. The deployment-script tests call `vm.setEnv`, which changes
-process-wide environment variables, so test functions running in parallel would overwrite each
-other's values. The external-wallet tests skip in the default run; `test/tools/script-broadcast.sh`
-runs them in dedicated processes. `forge build --sizes` prints the size of every production
+For a targeted test, select its file, contract, and function explicitly:
+
+```bash
+forge test --offline --threads 1 --match-path test/router/Bootstrap.t.sol \
+  --match-contract '^BootstrapTest$' --match-test '^testNineCallBatchExecutesAtomicallyAfterDelayAndStaysPaused\('
+```
+
+Deployment-script tests call `vm.setEnv`, which changes process-wide environment variables.
+Foundry can interleave tests even with `--threads 1`, so that flag alone does not isolate their
+inputs or shared fixture files. `task Check` discovers the complete local test inventory, excludes
+the opt-in network fork suite, and runs each test in its own process. It rejects empty discovery,
+missing results, and unexpected skips. The two external-wallet tests skip in those runs;
+`test/tools/script-broadcast.sh` runs them in dedicated processes.
+
+`foundry.toml` explicitly sets `isolate = false` to preserve the existing shared-transaction test
+semantics after upgrading Foundry. This keeps transient-storage cleanup and repeated calls in one
+transaction covered and avoids adding artificial top-level transaction nonces to deployment-script
+assertions. It changes the local test execution mode, not how live swaps are submitted or executed.
+
+`forge build --offline --sizes --skip test --skip script` prints the size of every production
 contract; the production size gate also explicitly covers the Router and Engine implementations.
 
 What each gate protects:
