@@ -22,6 +22,7 @@ cat >"$TEMP_ROOT/inventory.json" <<'JSON'
 {
   "test/router/Zulu.t.sol": {"ZuluTest": ["testLast"]},
   "test/adapter/MantleFork.t.sol": {"NetworkTest": ["testFork"]},
+  "test/adapter/MantleForkOracle.t.sol": {"OracleTest": ["testForkOracle"]},
   "test/adapter/Alpha.t.sol": {"AlphaTest": ["testSecond", "testFirst"]}
 }
 JSON
@@ -35,12 +36,13 @@ done
 printf '%s\n' "$*" >>"${ACCEPTANCE_TEST_LOG:?}"
 [[ "${1:-}" == test ]] || exit 0
 if [[ " $* " == *' --list '* ]]; then
-  [[ " $* " == *' --no-match-path test/adapter/MantleFork.t.sol '* ]]
+  [[ " $* " == *' --no-match-path test/adapter/MantleFork*.t.sol '* ]]
   case "${ACCEPTANCE_DISCOVERY:-valid}" in
     empty) printf '{}\n' ;;
     malformed) printf 'not JSON\n' ;;
     invalid) printf '{"test/Bad.t.sol":{"BadTest":"not an array"}}\n' ;;
-    *) jq 'del(."test/adapter/MantleFork.t.sol")' "${ACCEPTANCE_INVENTORY:?}" ;;
+    unfiltered) cat "${ACCEPTANCE_INVENTORY:?}" ;;
+    *) jq 'with_entries(select(.key | test("^test/adapter/MantleFork[^/]*[.]t[.]sol$") | not))' "${ACCEPTANCE_INVENTORY:?}" ;;
   esac
   exit 0
 fi
@@ -59,7 +61,7 @@ for tool in cast task yq git shellcheck; do
 done
 export ACCEPTANCE_TEST_LOG="$TEMP_ROOT/calls.log" ACCEPTANCE_GATE_LOG="$TEMP_ROOT/gates.log"
 export ACCEPTANCE_INVENTORY="$TEMP_ROOT/inventory.json"
-discovery='test --offline --threads 1 --no-match-path test/adapter/MantleFork.t.sol --list --json'
+discovery='test --offline --threads 1 --no-match-path test/adapter/MantleFork*.t.sol --list --json'
 first_test='test --offline --threads 1 --json --match-path test/adapter/Alpha.t.sol --match-contract ^AlphaTest$ --match-test ^testFirst\('
 expected_calls="$(printf '%s\n' 'fmt --check' "$discovery" "$first_test" \
   'test --offline --threads 1 --json --match-path test/adapter/Alpha.t.sol --match-contract ^AlphaTest$ --match-test ^testSecond\(' \
@@ -80,7 +82,8 @@ if env PATH="$TEMP_ROOT/bin:$PATH" ACCEPTANCE_FAIL_TEST='^testFirst\(' \
 fi
 [[ "$(cat "$ACCEPTANCE_TEST_LOG")" == "$(printf '%s\n' 'fmt --check' "$discovery" "$first_test")" ]]
 [[ ! -s "$ACCEPTANCE_GATE_LOG" ]]
-for discovery_case in empty malformed invalid; do
+# "unfiltered" returns the fork suites despite the exclusion; the inventory guard must reject them.
+for discovery_case in empty malformed invalid unfiltered; do
   : >"$ACCEPTANCE_TEST_LOG"
   if env PATH="$TEMP_ROOT/bin:$PATH" ACCEPTANCE_DISCOVERY="$discovery_case" \
     bash "$TEMP_ROOT/tools/verify-local.sh" >/dev/null 2>&1; then

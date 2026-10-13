@@ -24,12 +24,13 @@ shellcheck tools/*.sh tools/deploy/*.sh test/tools/*.sh
 # process; --threads 1 alone does not prevent nested work from interleaving these fixtures.
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-forge test --offline --threads 1 --no-match-path test/adapter/MantleFork.t.sol --list --json >"$scratch/inventory.json"
+forge test --offline --threads 1 --no-match-path 'test/adapter/MantleFork*.t.sol' --list --json >"$scratch/inventory.json"
 jq -er '
   def valid_name: type == "string" and length > 0 and (test("[\\t\\r\\n]") | not);
   if type != "object" then error("invalid test inventory") else to_entries[] end
   | .key as $path
-  | if ($path | valid_name) and $path != "test/adapter/MantleFork.t.sol" and (.value | type == "object")
+  | if ($path | valid_name) and ($path | test("^test/adapter/MantleFork[^/]*[.]t[.]sol$") | not)
+    and (.value | type == "object")
     then .value | to_entries[] else error("invalid test source") end
   | .key as $contract
   | if ($contract | valid_name) and (.value | type == "array")
