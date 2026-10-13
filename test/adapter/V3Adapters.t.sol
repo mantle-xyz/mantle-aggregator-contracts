@@ -4,7 +4,7 @@ pragma solidity 0.8.28;
 import {Test} from "forge-std/Test.sol";
 import {Token} from "../helpers/Mocks.sol";
 import {AdapterHarness} from "./AdapterFixtures.sol";
-import {V3FactoryFixture, V3PoolFixture} from "./V3Fixtures.sol";
+import {V3FactoryFixture, V3PoolFixture, V3QuoterCallbackDelegator} from "./V3Fixtures.sol";
 import {V3Binding, V3Quoter, V3Executor} from "../../src/adapter/V3Adapter.sol";
 import {AdapterBase} from "../../src/adapter/AdapterBase.sol";
 import {StepContext} from "../../src/engine/libraries/StepContext.sol";
@@ -239,10 +239,19 @@ contract V3AdaptersTest is Test {
         assertEq(_quote(), 1e18);
     }
 
+    /// @dev Without the SELF check, a delegator with V3Quoter's transient layout would get a QuoteResult envelope.
+    function testQuoterCallbackRejectsDelegatecall() public {
+        V3QuoterCallbackDelegator delegator = new V3QuoterCallbackDelegator();
+        bytes memory reason =
+            delegator.probe(address(quoter), abi.encodeCall(quoter.uniswapV3SwapCallback, (1, -2, "")));
+        assertEq(reason, abi.encodeWithSelector(V3Binding.InvalidCallback.selector));
+    }
+
     function testQuoterRejectsDelegatecallAndReturnsOneWord() public {
         bytes memory data = abi.encodeCall(quoter.quoteExactIn, (address(a), address(b), 1e18, hex"000bb8"));
-        (bool delegated,) = address(quoter).delegatecall(data);
+        (bool delegated, bytes memory reason) = address(quoter).delegatecall(data);
         assertFalse(delegated);
+        assertEq(reason, abi.encodeWithSelector(AdapterBase.InvalidExecutionContext.selector));
         (bool called, bytes memory result) = address(quoter).call(data);
         assertTrue(called);
         assertEq(result.length, 32);
