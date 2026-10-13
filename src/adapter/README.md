@@ -176,19 +176,16 @@ malicious *admitted delegatecall code*; registration is a high-trust governance 
 ## Verification
 
 ```sh
-# --threads 1: the deployment-script tests write process-wide environment variables.
-forge test --match-path 'test/adapter/*' --threads 1 -vv
-forge test --threads 1
-forge fmt --check src/adapter test/adapter
-bash test/tools/contract-sizes.sh
-bash tools/check-contract-sizes.sh
-
+# Offline unit, script, and release checks:
+task Check
 # Read-only RPC, with all deployments and swaps inside the local fork EVM:
-ADAPTER_FORK=true forge test --match-path test/adapter/MantleFork.t.sol --threads 1 -vv
+task CheckFork
 ```
 
-`MANTLE_RPC_URL` optionally selects an archive-capable RPC. Without `ADAPTER_FORK=true`,
-fork tests explicitly skip and normal tests remain offline. The fork is fixed at
+`MANTLE_RPC_URL` optionally selects an archive-capable RPC. `task CheckFork` explicitly enables both
+the adapter suite and the integrated swap suite, rejects skips, and records a local JSON report.
+Direct runs require `ADAPTER_FORK=true` for this adapter suite and `SWAP_FORK=true` for
+`test/integration/MantleSwapFork.t.sol`; `task Check` excludes both so normal acceptance stays offline. The fork is fixed at
 Mantle block **101698859**, hash
 `0x2035f8847d6ee5979f8bd9b282137a07ba4e4b2bda85bdbc97609188d0465d7f`.
 

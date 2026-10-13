@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-/// @notice ABI proposed for protocol adapter integration. No production Quoter/Executor is implemented here.
+/// @notice Shared ABI implemented by the protocol Quoter/Executor contracts.
 interface IProtocolQuoter {
     /// @dev Return exactly one ABI word. STATIC or sandboxed CALL is selected by the registry.
     function quoteExactIn(address tokenIn, address tokenOut, uint256 amountIn, bytes calldata data)

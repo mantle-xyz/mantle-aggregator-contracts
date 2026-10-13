@@ -12,7 +12,7 @@ for file in build-release-artifacts check-contract-sizes check-dependency-locks 
 printf 'gate\n' >>"${ACCEPTANCE_GATE_LOG:?}"
 GATE
 done
-for file in script-broadcast release-artifacts contract-sizes dependency-locks storage-layout interface-abi deployment-config local-acceptance; do
+for file in script-broadcast release-artifacts contract-sizes dependency-locks storage-layout interface-abi deployment-config local-acceptance mantle-fork; do
   cat >"$TEMP_ROOT/test/tools/$file.sh" <<'SUITE'
 #!/usr/bin/env bash
 printf 'suite\n' >>"${ACCEPTANCE_GATE_LOG:?}"
@@ -22,6 +22,7 @@ cat >"$TEMP_ROOT/inventory.json" <<'JSON'
 {
   "test/router/Zulu.t.sol": {"ZuluTest": ["testLast"]},
   "test/adapter/MantleFork.t.sol": {"NetworkTest": ["testFork"]},
+  "test/integration/MantleSwapFork.t.sol": {"SwapNetworkTest": ["testForkSwap"]},
   "test/adapter/Alpha.t.sol": {"AlphaTest": ["testSecond", "testFirst"]}
 }
 JSON
@@ -31,16 +32,16 @@ set -euo pipefail
 for name in FOUNDRY_ETH_RPC_URL FOUNDRY_PROFILE FOUNDRY_MATCH_TEST FOUNDRY_FFI ETH_RPC_URL foundry_optimizer_runs DEPLOYER_PRIVATE_KEY BROADCAST_SENDER CONTRACT_SIZE_ARTIFACT_ROOT CONTRACT_SIZE_SKIP_BUILD INTERFACE_ABI_SKIP_BUILD; do
   [[ -z "${!name+x}" ]] || { printf 'inherited override: %s\n' "$name" >&2; exit 1; }
 done
-[[ "${ADAPTER_FORK:-}" == 0 && "${RUN_EXTERNAL_WALLET_TEST:-}" == 0 ]]
+[[ "${ADAPTER_FORK:-}" == 0 && "${SWAP_FORK:-}" == 0 && "${RUN_EXTERNAL_WALLET_TEST:-}" == 0 ]]
 printf '%s\n' "$*" >>"${ACCEPTANCE_TEST_LOG:?}"
 [[ "${1:-}" == test ]] || exit 0
 if [[ " $* " == *' --list '* ]]; then
-  [[ " $* " == *' --no-match-path test/adapter/MantleFork.t.sol '* ]]
+  [[ " $* " == *' --no-match-path test/**/Mantle*Fork.t.sol '* ]]
   case "${ACCEPTANCE_DISCOVERY:-valid}" in
     empty) printf '{}\n' ;;
     malformed) printf 'not JSON\n' ;;
     invalid) printf '{"test/Bad.t.sol":{"BadTest":"not an array"}}\n' ;;
-    *) jq 'del(."test/adapter/MantleFork.t.sol")' "${ACCEPTANCE_INVENTORY:?}" ;;
+    *) jq 'del(."test/adapter/MantleFork.t.sol", ."test/integration/MantleSwapFork.t.sol")' "${ACCEPTANCE_INVENTORY:?}" ;;
   esac
   exit 0
 fi
@@ -59,7 +60,7 @@ for tool in cast task yq git shellcheck; do
 done
 export ACCEPTANCE_TEST_LOG="$TEMP_ROOT/calls.log" ACCEPTANCE_GATE_LOG="$TEMP_ROOT/gates.log"
 export ACCEPTANCE_INVENTORY="$TEMP_ROOT/inventory.json"
-discovery='test --offline --threads 1 --no-match-path test/adapter/MantleFork.t.sol --list --json'
+discovery='test --offline --threads 1 --no-match-path test/**/Mantle*Fork.t.sol --list --json'
 first_test='test --offline --threads 1 --json --match-path test/adapter/Alpha.t.sol --match-contract ^AlphaTest$ --match-test ^testFirst\('
 expected_calls="$(printf '%s\n' 'fmt --check' "$discovery" "$first_test" \
   'test --offline --threads 1 --json --match-path test/adapter/Alpha.t.sol --match-contract ^AlphaTest$ --match-test ^testSecond\(' \
@@ -67,7 +68,7 @@ expected_calls="$(printf '%s\n' 'fmt --check' "$discovery" "$first_test" \
 env PATH="$TEMP_ROOT/bin:$PATH" FOUNDRY_ETH_RPC_URL=https://rpc.invalid FOUNDRY_PROFILE=wrong \
   FOUNDRY_MATCH_TEST=NoTests FOUNDRY_FFI=true ETH_RPC_URL=https://rpc.invalid foundry_optimizer_runs=1 \
   CONTRACT_SIZE_ARTIFACT_ROOT=/wrong CONTRACT_SIZE_SKIP_BUILD=1 INTERFACE_ABI_SKIP_BUILD=1 \
-  DEPLOYER_PRIVATE_KEY=invalid BROADCAST_SENDER=stale ADAPTER_FORK=1 RUN_EXTERNAL_WALLET_TEST=1 \
+  DEPLOYER_PRIVATE_KEY=invalid BROADCAST_SENDER=stale ADAPTER_FORK=1 SWAP_FORK=1 RUN_EXTERNAL_WALLET_TEST=1 \
   bash "$TEMP_ROOT/tools/verify-local.sh" >/dev/null
 [[ "$(cat "$ACCEPTANCE_TEST_LOG")" == "$expected_calls" ]]
 [[ -s "$ACCEPTANCE_GATE_LOG" ]]
@@ -99,7 +100,7 @@ for result_case in empty skipped; do
   [[ ! -s "$ACCEPTANCE_GATE_LOG" ]]
 done
 : >"$ACCEPTANCE_TEST_LOG"
-printf 'ADAPTER_FORK=1\nRUN_EXTERNAL_WALLET_TEST=1\n' >"$TEMP_ROOT/.env"
+printf 'ADAPTER_FORK=1\nSWAP_FORK=1\nRUN_EXTERNAL_WALLET_TEST=1\n' >"$TEMP_ROOT/.env"
 env PATH="$TEMP_ROOT/bin:$PATH" bash "$TEMP_ROOT/tools/verify-local.sh" >/dev/null
 [[ "$(cat "$ACCEPTANCE_TEST_LOG")" == "$expected_calls" ]]
 : >"$ACCEPTANCE_TEST_LOG"

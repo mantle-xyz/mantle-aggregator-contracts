@@ -82,6 +82,11 @@ tasks:
     cmds:
       - bash "{{ .ROOT_DIR }}/tools/verify-local.sh"
 
+  CheckFork:
+    desc: Verify real Mantle pool swaps on a pinned local fork using read-only RPC
+    cmds:
+      - bash "{{ .ROOT_DIR }}/tools/verify-mantle-fork.sh"
+
   DeployGovernance:
     desc: Deploy the shared 48-hour governance timelock
     cmds:

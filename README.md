@@ -7,9 +7,9 @@ gates. The V1 implementation lives on `develop`; this branch does not inherit it
 
 The swap subsystem separates entry and settlement in `src/router/` from route execution in
 `src/engine/`. Shared integration contracts live in `src/interfaces/`. Its scope, integration ABI,
-and design baseline are in the [Router and Engine implementation guide](src/router/README.md). AdapterRegistry, Quoter,
-and Executor production implementations are outside the Router scope; Router provides their integration
-interfaces and test doubles only. `src/MantleAggregator.sol` is an empty placeholder, independent
+and design baseline are in the [Router and Engine implementation guide](src/router/README.md). The
+[adapter subsystem](src/adapter/README.md) implements the Registry and production Quoter/Executor
+pairs for six external DEX sources; Router and Engine use their shared integration interfaces. `src/MantleAggregator.sol` is an empty placeholder, independent
 of the AggregatorRouter proxy.
 
 ## Toolchain
@@ -67,7 +67,7 @@ forge test --offline --threads 1 --match-path test/router/Bootstrap.t.sol \
 Deployment-script tests call `vm.setEnv`, which changes process-wide environment variables.
 Foundry can interleave tests even with `--threads 1`, so that flag alone does not isolate their
 inputs or shared fixture files. `task Check` discovers the complete local test inventory, excludes
-the opt-in network fork suite, and runs each test in its own process. It rejects empty discovery,
+the opt-in network fork suites, and runs each test in its own process. It rejects empty discovery,
 missing results, and unexpected skips. The two external-wallet tests skip in those runs;
 `test/tools/script-broadcast.sh` runs them in dedicated processes.
 
@@ -78,6 +78,31 @@ assertions. It changes the local test execution mode, not how live swaps are sub
 
 `forge build --offline --sizes --skip test --skip script` prints the size of every production
 contract; the production size gate also explicitly covers the Router and Engine implementations.
+
+### Real-pool swap verification
+
+```bash
+# Read-only archive RPC; deployments and swaps execute only in the local fork EVM.
+task CheckFork
+# Optional archive endpoint override (never commit credentials):
+MANTLE_RPC_URL=https://rpc.mantle.xyz task CheckFork
+```
+
+This runs `test/adapter/MantleFork.t.sol` and `test/integration/MantleSwapFork.t.sol` against
+Mantle mainnet block **101698859**, hash
+`0x2035f8847d6ee5979f8bd9b282137a07ba4e4b2bda85bdbc97609188d0465d7f`.
+The runner verifies the chain and block, requires both suites to run without skips, and saves
+`deployments/mantle-fork-report.json`. It needs no private key and has no broadcast mode.
+`task Check` remains offline; it excludes these suites and tests the fork runner with mocked RPC.
+
+The existing suite covers all six source bindings in both directions. The integrated suite uses
+production Router, Engine, Registry, and Adapters with real historical pools for multi-hop,
+split/merge, JIT candidate competition, native MNT input/output, protocol fees, and atomic rollback.
+It checks actual balance deltas, per-hop events, receipts, and preservation of historical dust.
+Test accounts are locally funded; external pool balances, code, and storage are not overwritten.
+Quotes provide deterministic expectations for the pinned, independent pools, not live price guarantees.
+Routes are explicitly encoded fixtures: this validates the on-chain path, not an off-chain solver.
+The fork uses this repository's Prague EVM configuration and is not a live-chain deployment or gas estimate.
 
 What each gate protects:
 

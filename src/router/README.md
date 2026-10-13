@@ -6,8 +6,9 @@ implementations behind ERC1967 proxies. The Router retains protocol-fee policy m
 fee accounting, and final net-output protection. SPOT fees are governance-configurable; the initial
 bootstrap policy uses zero fees.
 
-This is development work, not a production-readiness or audit claim. Production protocol adapters,
-Mantle integration, and shared ABI agreement remain release dependencies.
+This is development work, not a production-readiness or audit claim. Production adapter implementations
+and pinned Mantle fork tests now live in this repository. Shared off-chain ABI agreement, deployed
+configuration review, and production acceptance remain release dependencies.
 
 ## Scope and design baseline
 
@@ -31,9 +32,10 @@ Agreed changes from that baseline:
 5. Historical fee-recipient addresses remain permanently excluded from Engine binding, including
    after their policies are disabled. This deliberate address-role restriction is retained.
 
-AdapterRegistry, protocol Quoters, protocol Executors, payload encoders, solver, compiler,
-OrderManager, and off-chain services are outside this implementation's scope. Protocol interfaces and
-mock protocols allow Router behavior to be exercised; they are not production protocol adapters.
+AdapterRegistry, protocol Quoters, and protocol Executors are implemented separately in
+[`src/adapter/`](../adapter/README.md). Payload encoders, solver, compiler, OrderManager, and off-chain
+services remain outside the Router implementation. Unit tests use mock protocols; `task CheckFork`
+exercises production adapters and real historical pools through Router and Engine.
 The published route format and protocol payload/payment rules remain the integration contract.
 Solidity selectors and the shared StepContext transient ABI must match protocol implementations
 before release.

@@ -628,7 +628,7 @@ test_taskfile_public_surface_and_mappings() {
   [[ -f "$ROOT_DIR/Taskfile.yaml" ]] || fail "Taskfile.yaml missing"
   local actual_tasks expected_args
   actual_tasks="$(task --list --json | jq -r '.tasks[].name' | sort | tr '\n' ' ' | sed 's/ $//')"
-  assert_eq "$actual_tasks" 'Check DeployAdapterRegistry DeployAdapters DeployAggregator DeployGovernance DeployRouter PrepareBootstrapBatch PrepareFeePolicyBatch SwapSmoke VerifyAggregator VerifyFeePolicy VerifyGovernance VerifyRouterDeployment'
+  assert_eq "$actual_tasks" 'Check CheckFork DeployAdapterRegistry DeployAdapters DeployAggregator DeployGovernance DeployRouter PrepareBootstrapBatch PrepareFeePolicyBatch SwapSmoke VerifyAggregator VerifyFeePolicy VerifyGovernance VerifyRouterDeployment'
 
   prepare_task_profile
   task_env task DeployAggregator -- --broadcast -vvvv >/dev/null

@@ -16,7 +16,7 @@ done
 # This acceptance entry point never enables RPC-backed fork tests or real broadcasting.
 # Wallet-mode regressions run in their own processes below.
 # Export zero so Forge cannot restore an opt-in from .env after an unset.
-export ADAPTER_FORK=0 RUN_EXTERNAL_WALLET_TEST=0
+export ADAPTER_FORK=0 SWAP_FORK=0 RUN_EXTERNAL_WALLET_TEST=0
 unset CONTRACT_SIZE_ARTIFACT_ROOT CONTRACT_SIZE_SKIP_BUILD INTERFACE_ABI_SKIP_BUILD
 forge fmt --check
 shellcheck tools/*.sh tools/deploy/*.sh test/tools/*.sh
@@ -24,12 +24,13 @@ shellcheck tools/*.sh tools/deploy/*.sh test/tools/*.sh
 # process; --threads 1 alone does not prevent nested work from interleaving these fixtures.
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-forge test --offline --threads 1 --no-match-path test/adapter/MantleFork.t.sol --list --json >"$scratch/inventory.json"
+forge test --offline --threads 1 --no-match-path 'test/**/Mantle*Fork.t.sol' --list --json >"$scratch/inventory.json"
 jq -er '
   def valid_name: type == "string" and length > 0 and (test("[\\t\\r\\n]") | not);
   if type != "object" then error("invalid test inventory") else to_entries[] end
   | .key as $path
-  | if ($path | valid_name) and $path != "test/adapter/MantleFork.t.sol" and (.value | type == "object")
+  | if ($path | valid_name) and $path != "test/adapter/MantleFork.t.sol"
+    and $path != "test/integration/MantleSwapFork.t.sol" and (.value | type == "object")
     then .value | to_entries[] else error("invalid test source") end
   | .key as $contract
   | if ($contract | valid_name) and (.value | type == "array")
@@ -72,7 +73,7 @@ CONTRACT_SIZE_SKIP_BUILD=1 bash tools/check-contract-sizes.sh
 INTERFACE_ABI_SKIP_BUILD=1 bash tools/check-interface-abi.sh
 bash tools/check-dependency-locks.sh
 bash tools/check-storage-layout.sh
-for suite in release-artifacts contract-sizes dependency-locks storage-layout interface-abi deployment-config local-acceptance; do
+for suite in release-artifacts contract-sizes dependency-locks storage-layout interface-abi deployment-config local-acceptance mantle-fork; do
   bash "test/tools/$suite.sh"
 done
 printf 'Local acceptance checks passed. No network deployment or fork test was performed.\n'
