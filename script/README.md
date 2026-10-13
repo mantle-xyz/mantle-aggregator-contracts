@@ -11,32 +11,34 @@ safeguards are described in the [root README](../README.md#deploy).
 | `governance/DeployGovernance.s.sol`, `governance/VerifyGovernance.s.sol` | Deploy and verify creation provenance of the shared timelock |
 | `router/PrepareFeePolicyBatch.s.sol`, `router/VerifyFeePolicy.s.sol` | Prepare, recheck and verify governed SPOT fee changes |
 | `router/SwapSmoke.s.sol` | Simulate an explicitly reviewed, caller-funded swap |
-| `router/DeployRouter.s.sol` | Router and Engine proxies |
+| `router/DeployRouter.s.sol` | Router UUPS proxy and immutable Engine |
 | `router/PrepareBootstrapBatch.s.sol` | Read-only bootstrap preparation and pre-execution checks |
 | `router/VerifyRouterDeployment.s.sol` | Read-only post-bootstrap Router/Engine configuration verification |
 | `adapter/DeployAdapterRegistry.s.sol` | AdapterRegistry proxy |
 | `adapter/DeployAdapters.s.sol` | The six protocol Executor/Quoter pairs |
 | `libraries/ScriptBroadcast.sol` | Resolves the signer the runner selected |
 | `libraries/TimelockChecks.sol` | On-chain checks of the shared governance timelock |
+| `libraries/EngineChecks.sol` | Exact compiled Engine runtime checks with immutable references |
 
 ## Shared governance
 
-One OpenZeppelin TimelockController governs the Router, the Engine, and the AdapterRegistry. It has:
+One OpenZeppelin TimelockController governs the Router and the AdapterRegistry, including the Router's selection of an immutable Engine. It has:
 
 - A delay of 48 hours.
 - The governance multisig as its only proposer, executor, and canceller.
 - No admin other than itself.
 
-Each of the three contracts records its governance once, in `initialize`, and has no setter. The
-timelock therefore has to exist before the registry, and every later step has to receive the same
-address. Nothing on chain checks that the Router and the registry share it:
+The Router and registry record governance once, in `initialize`, and have no governance setter.
+The timelock therefore has to exist before the registry, and deployment must reuse that address.
+`AggregatorRouter.initialize` only requires the registry to have code; `DeployRouter` additionally
+checks that the Router and registry share governance.
 
-- `AggregatorRouter.initialize` only requires the registry to have code.
-- `RouterEngine.initialize` copies the Router's governance.
-
-`DeployRouter` enforces the shared Router/registry binding before deployment. The Engine then
-inherits that governance from the Router. Both Router and Engine use UUPS proxies; upgrades are
-authorized through the shared timelock while the Router is paused.
+The Router uses a UUPS proxy. The Engine is deployed directly with immutable Router, registry, and
+six execution limits; it has no initializer, governance role, proxy, or upgrade entry point.
+Changing Engine code or limits requires deploying a replacement and scheduling `Router.setEngine`
+through the timelock. The replacement can be deployed while swaps are active, but activation and
+Router upgrades require the Router to be paused. The Engine's `executionRevision()` getter is fixed at 1
+for execution-version compatibility.
 
 ## Deployment order
 
@@ -193,10 +195,19 @@ Before deploying, the script:
 - Requires `ADAPTER_REGISTRY`'s `governance()` to equal `TIMELOCK`.
 - Validates the configured Engine limits before narrowing their integer widths.
 
-It deploys both implementations and atomically initialized UUPS proxies. The Router stays paused,
-without an Engine binding or an active fee policy. The Engine binds to that Router and registry.
-It writes `deployments/router-<chainId>-<router>.json` with the deployment identities and dependencies;
-it emits no schedule or execute calldata. Bootstrap and operator activation remain separate steps.
+It deploys the Router implementation, its atomically initialized UUPS proxy, and a direct Engine
+using `constructor(address router, IAdapterRegistry registry, Limits limits)`. The Router stays
+paused, without an Engine binding or an active fee policy. The Engine permanently binds to that
+Router and registry.
+
+It writes `deployments/router-<chainId>-<router>.json` with the deployment identities and dependencies.
+The manifest preserves `routerImplementation` and `routerImplementationCodehash`, and records the
+Engine as `engine`, `engineCodehash`, and `engineConstructorArguments`. The constructor arguments
+are the ABI encoding of the Router address, registry address, and `Limits` tuple in this order:
+`instructions`, `jitCandidates`, `mergeInputs`, `routeBytes`, `quoteGas`,
+`quoteGasReserve`. There are no Engine implementation-address or implementation-codehash fields.
+The manifest also includes `routeFormatVersion` and `engineInterfaceVersion`; it emits no schedule
+or execute calldata. Bootstrap and operator activation remain separate steps.
 The timelock checks have the same provenance and role-enumeration limits described in step 2.
 
 ### 5. Bootstrap batch
@@ -216,7 +227,7 @@ Zero is the initial fee setting. After bootstrap, governance can configure a dif
 (`0 <= feeBps < 10_000`) through the existing 48-hour Timelock: register a new immutable policy,
 then select its hash with `setCurrentFeePolicy`. These two calls can share one atomic batch.
 Changing an already registered policy is not supported; switching back to an existing enabled
-zero-fee policy requires only the selection call. No Router or Engine upgrade is required.
+zero-fee policy requires only the selection call. No Router upgrade or Engine replacement is required.
 Prepare must bind the selected hash; requests carrying an old hash revert before funding.
 
 Bootstrap generation and saved-plan checks use `isFeeRecipient` to reject Engine addresses ever
@@ -239,11 +250,18 @@ Generation inputs come from the selected profile:
 revision is invented or defaulted. All these inputs are scrubbed between task runs. The committed
 profiles leave them as `REPLACE_ME`, which fails before the first RPC request.
 
-Before generating, the script checks the chain IDs, deployed code hashes and proxy implementation
-slots against the reviewed manifests; shared governance and cross-contract bindings; role and
-wrapped-native identities; Engine limits; Router paused/unbound state; an empty registry; and the
-fee terms and adapter admission parameters. The delay and quote gas cap are read from chain.
-Adapter factory and callback bindings are checked as well.
+Before generating, the script checks chain IDs, the Router and registry proxy implementation slots
+and code hashes, and the direct Engine runtime against the reviewed manifests. `EngineChecks` also
+compares the Engine to the locally compiled artifact: only compiler-declared immutable words may
+differ, every reference to the same immutable must contain the same value, and all words must
+match the canonical constructor values without masked upper bits. The binding and
+limit getters must match the manifest's exact constructor arguments. Artifact reads are allowed
+from `out/` and `out-production/`; use the reviewed source and selected build profile.
+
+It also checks shared Router/registry governance and cross-contract bindings; role and wrapped-native
+identities; all six Engine limits; Router paused/unbound state; an empty registry; and fee terms and
+adapter admission parameters. The delay and quote gas cap are read from chain. Adapter factory and
+callback bindings are checked as well.
 
 Matching a manifest's code hash does not prove that the manifest or implementation was reviewed.
 The manifests are explicit review inputs, not independent certificates of bytecode authenticity or
@@ -261,7 +279,8 @@ exact generated file and run the same task. In this mode only that file is requi
 reads its frozen plan, validates its operation ID and calldata, repeats the on-chain checks, and
 requires the original scheduled operation to be ready. It does not regenerate or rewrite the
 batch, and ignores generation inputs. Removing `BOOTSTRAP_CHECK_FILE` selects generation again.
-A changed implementation, binding, admission state, or payload must fail the check.
+A changed Router/registry implementation, Engine runtime or immutable configuration, binding,
+admission state, or payload must fail the check.
 
 This is a point-in-time check, not an on-chain lock against changes before execution. Governance
 must execute the exact reviewed operation. Successful execution leaves the Router paused for step 7.
@@ -313,10 +332,11 @@ the Task entry point. Neither a local receipt nor current generation inputs repl
 The script verifies the frozen plan and the completed bootstrap operation, then checks the current
 chain snapshot against that plan:
 
-- All three proxy implementation addresses and code hashes.
-- Router/Engine/Registry bindings and the shared governance timelock.
+- Router and registry proxy implementation addresses, slots, and code hashes.
+- The direct Engine code hash, compiled runtime identity, and exact immutable constructor arguments.
+- Router/Engine/Registry bindings and the shared Router/registry governance timelock.
 - The operator, both guardians, and the wrapped native token.
-- Engine format/interface versions, revision, and all six limits.
+- Engine format/interface versions and all six immutable limits.
 - The current enabled fee policy with exact terms `SPOT`, 0 bps, and the reviewed fee recipient.
 - The original operation is done, with nine matching `CallExecuted` events in the supplied
   successful execution receipt.
@@ -396,6 +416,8 @@ use the same workflow; no Router upgrade is required.
 After the governance multisig schedules the reviewed batch and the 48-hour delay elapses, set
 `FEE_POLICY_CHECK_FILE` to the saved file and rerun `PrepareFeePolicyBatch`. This requires the exact
 operation to be ready and rejects prior-policy, code, binding, role, limit or pause-state drift.
+Engine identity uses the compiled immutable runtime and direct address/code hash; Router proxy
+implementation checks remain in force.
 Do not regenerate the batch after review. The preflight is a snapshot check, not an on-chain lock;
 governance must review intervening activity and execute the exact frozen batch.
 

@@ -22,9 +22,9 @@ fi
 if [[ "$1" == build ]]; then
   output="${@: -1}"
   mkdir -p "$output/LayoutProbes.sol"
-  for contract in RouterLayoutProbe EngineLayoutProbe; do
-    if [[ "${MOCK_ROUTER_DRIFT:-0}" == 1 && "$contract" == EngineLayoutProbe ]]; then
-      jq '.types |= with_entries(if (.value.label // "") == "struct RouterEngine.EngineStorage" then .value.members[0].offset = 1 else . end)
+  for contract in RouterLayoutProbe; do
+    if [[ "${MOCK_ROUTER_DRIFT:-0}" == 1 && "$contract" == RouterLayoutProbe ]]; then
+      jq '.types |= with_entries(if (.value.label // "") == "struct AggregatorRouter.RouterStorage" then .value.members[0].offset = 1 else . end)
         | {storageLayout: .}' "$ROUTER_LAYOUT_FIXTURE_ROOT/$contract.json" >"$output/LayoutProbes.sol/$contract.json"
     else
       jq '{storageLayout: .}' "$ROUTER_LAYOUT_FIXTURE_ROOT/$contract.json" >"$output/LayoutProbes.sol/$contract.json"
@@ -42,6 +42,12 @@ if [[ "$1" == build ]]; then
         >"$output/RegistryLayoutProbe.sol/RegistryLayoutProbe.json"
     fi
   fi
+  exit 0
+fi
+if [[ "$2" == src/engine/RouterEngine.sol:RouterEngine && "${MOCK_ENGINE_STATE:-0}" == 1 ]]; then
+  jq '.storage += [{label: "_extra", offset: 0, slot: "0", type: "t_address"}]
+    | .types["t_address"] = {encoding: "inplace", label: "address", numberOfBytes: "20"}' \
+    "$ROUTER_LAYOUT_FIXTURE_ROOT/RouterEngine.json"
   exit 0
 fi
 if [[ "$2" == src/adapter/AdapterRegistry.sol:AdapterRegistry && "${MOCK_REGISTRY_STATE:-0}" == 1 ]]; then
@@ -160,11 +166,13 @@ grep -Fx 'inspect src/adapter/AdapterRegistry.sol:AdapterRegistry storage-layout
   || { printf 'storage-layout gate did not inspect the production AdapterRegistry layout\n' >&2; exit 1; }
 # Every pinned target must report, so a check_layout line dropped from the gate fails here.
 for target in MantleAggregator AggregatorRouter RouterEngine AdapterRegistry \
-  RouterLayoutProbe EngineLayoutProbe RegistryLayoutProbe; do
+  RouterLayoutProbe RegistryLayoutProbe; do
   grep -Fq "storage-layout gate: $target OK (" "$test_dir/gate.out" \
     || { printf 'storage-layout gate did not check %s\n' "$target" >&2; exit 1; }
 done
 
+MOCK_ENGINE_STATE=1 expect_gate_failure "a persistent business field added to immutable RouterEngine" \
+  "RouterEngine must not use persistent storage" run_gate "$gate" "$test_dir/layouts/empty.json"
 MOCK_REGISTRY_STATE=1 expect_gate_failure "a plain state variable added to AdapterRegistry" \
   "AdapterRegistry storage layout changed" run_gate "$gate" "$test_dir/layouts/empty.json"
 MOCK_REGISTRY_DRIFT=1 expect_gate_failure "a repacked AdapterEntry in the registry namespace" \
@@ -194,10 +202,23 @@ done
 mkdir -p "$fixture_root/test/fixtures/router-storage" "$fixture_root/test/fixtures/adapter-storage"
 cp "$repo_root/test/fixtures/router-storage/LayoutProbes.sol" "$fixture_root/test/fixtures/router-storage/"
 cp "$repo_root/test/fixtures/adapter-storage/RegistryLayoutProbe.sol" "$fixture_root/test/fixtures/adapter-storage/"
-for contract in MantleAggregator AggregatorRouter RouterEngine AdapterRegistry RouterLayoutProbe EngineLayoutProbe \
+for contract in MantleAggregator AggregatorRouter RouterEngine AdapterRegistry RouterLayoutProbe \
   RegistryLayoutProbe; do
   cp "$repo_root/test/fixtures/storage-layout/$contract.json" "$fixture_root/test/fixtures/storage-layout/"
 done
+
+# Engine's zero-storage rule survives even a fixture/hash edit; it is an architecture invariant.
+engine_fixture="$fixture_root/test/fixtures/storage-layout/RouterEngine.json"
+engine_hash="$(jq -cS . "$engine_fixture" | cast keccak)"
+jq '.storage += [{label: "_extra", offset: 0, slot: "0", type: "t_address"}]
+  | .types["t_address"] = {encoding: "inplace", label: "address", numberOfBytes: "20"}' \
+  "$repo_root/test/fixtures/storage-layout/RouterEngine.json" >"$engine_fixture"
+changed_engine_hash="$(jq -cS . "$engine_fixture" | cast keccak)"
+sed "s/$engine_hash/$changed_engine_hash/" "$gate" >"$fixture_gate"
+MOCK_ENGINE_STATE=1 expect_gate_failure "persistent Engine state with matching fixture and pinned hash" \
+  "RouterEngine must not use persistent storage" run_gate "$fixture_gate" "$test_dir/layouts/empty.json"
+cp "$gate" "$fixture_gate"
+cp "$repo_root/test/fixtures/storage-layout/RouterEngine.json" "$engine_fixture"
 
 # Editing a registry fixture without its reviewed hash must fail, whichever of the two is edited.
 registry_fixture="$fixture_root/test/fixtures/storage-layout/AdapterRegistry.json"
@@ -249,6 +270,6 @@ expect_gate_failure "a variable moved to another slot" "MantleAggregator storage
 expect_gate_failure "two struct types with the same name" "two user-defined types with the same name" \
   run_gate "$fixture_gate" "$test_dir/layouts/same-name-types.json"
 
-MOCK_ROUTER_DRIFT=1 expect_gate_failure "a moved Router namespaced field" "EngineLayoutProbe storage layout changed" \
+MOCK_ROUTER_DRIFT=1 expect_gate_failure "a moved Router namespaced field" "RouterLayoutProbe storage layout changed" \
   run_gate "$gate" "$test_dir/layouts/empty.json"
 printf 'storage-layout shell regression: OK\n'

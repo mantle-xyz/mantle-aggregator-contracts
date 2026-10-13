@@ -6,8 +6,8 @@ and Registry admission before calling a protocol; it does not discover routes on
 `JIT_SWAP` can select among the instruction's registered
 candidates for the same resolved input amount and output asset.
 
-See [Router responsibilities, funding and settlement](../router/README.md). Both components use
-independently upgradeable proxies. This document describes the implemented swap format, not a
+See [Router responsibilities, funding and settlement](../router/README.md). Router uses a UUPS proxy;
+Engine is directly deployed with immutable Router, Registry, and resource limits. This document describes the implemented swap format, not a
 production-readiness claim or a strategy-order interface.
 The [Router conformance table](../router/README.md#design-conformance-and-integration-clarifications)
 records agreed changes and wording that must also be reflected in shared integration documents.
@@ -43,7 +43,7 @@ The decoder reads directly from calldata. Only Candidate protocol data is copied
 program; there is no preliminary copy of the entire route or each instruction payload.
 `RouterEngine.FORMAT_VERSION()` and the decoder use the same constant.
 This wire-format version is distinct from the Router/Engine call `INTERFACE_VERSION()` and the
-prepare's `executionVersion()`. See the [version binding contract](../router/README.md#dual-proxy-upgrades-and-version-binding)
+prepare's `executionVersion()`. See the [version binding contract](../router/README.md#router-upgrades-engine-replacement-and-version-binding)
 for the exact execution-version hash and validation order.
 
 `MalformedRoute(offset)` reports a zero-based byte offset in the **original route**, excluding the
@@ -98,18 +98,20 @@ details when it runs. Optional JIT quote failures follow candidate-skip rules; a
 failure rolls back every earlier hop. Zero-input instructions do not perform protocol calls or a
 separate protocol-payload validation call.
 
-## Persistent configuration guard
+## Immutable configuration and Executor trust
 
-Executors run by trusted delegatecall in the Engine proxy. The before/after configuration digest
-covers the ERC1967 implementation address, OpenZeppelin initialized version and initializing flag,
-Router, Registry, governance, resource limits and execution revision. A lasting change to any of
-these fields causes `PersistentStateChanged()` and rolls back the entire swap, including funding.
-Both lifecycle fields are covered without adding persistent storage or a public ABI getter.
+Engine's constructor fixes `ROUTER`, `REGISTRY`, `MAX_INSTRUCTIONS`, `MAX_JIT_CANDIDATES`,
+`MAX_MERGE_INPUTS`, `MAX_ROUTE_BYTES`, `MAX_QUOTE_GAS`, and `QUOTE_GAS_RESERVE` in runtime code.
+`executionRevision()` returns the pure constant `1`. Engine has no initializer, upgrade function,
+governance role, persistent business storage, or before/after proxy configuration digest.
+Deploy a replacement to change code or limits, then switch Router's binding through its timelock
+while Router is paused. Deployment itself is allowed while the current Router remains active.
 
-This check detects lasting configuration writes; it is not a sandbox against a malicious Executor
-that can modify arbitrary storage or restore values before returning. Protocol admission, immutable
-code identity and review of the shared StepContext ABI remain part of the trust boundary. Tests in
-`test/router/Upgrade.t.sol` separately check version and flag changes and all affected fund balances.
+Executors still run by trusted delegatecall in Engine's context. Immutables prevent persistent slot
+writes from changing the bindings, but do not sandbox admitted code: it shares Engine's balances,
+storage address space and transient context. Protocol admission, immutable Executor code identity
+and review of the shared StepContext ABI remain part of the trust boundary. Swap funding and all
+protocol effects still roll back when execution or settlement fails.
 
 ## Failure positions
 
@@ -129,14 +131,15 @@ Success logs also roll back, so they cannot locate a failed transaction on their
 
 Error decoders must use the new two-field `QuoteFailed` and three-field `ExecutorFailed` signatures;
 the earlier one-field selectors no longer apply. Call signatures, route encoding, quote sandbox
-boundaries and persistent/transient storage layouts are unchanged.
+boundaries and the shared transient storage layout are unchanged by positional error reporting.
 
 ## JIT quote gas budgets
 
 The Registry's `quoteGasLimit` caps gas forwarded to the Quoter itself in both STATIC and
-SANDBOX_CALL modes. Sandbox framing does not consume that allowance. Engine budgets both nested
-EIP-150 boundaries (proxy delegation and the inner Quoter call), plus payload-sized memory/copy
-cost and fixed framing overhead. The outer call separately retains `QUOTE_GAS_RESERVE`.
+SANDBOX_CALL modes. Sandbox framing does not consume that allowance. Engine calls its sandbox
+directly, then the sandbox calls the Quoter. The gas formula accounts for the inner Quoter call's
+EIP-150 cap, payload-sized memory/copy cost, and fixed framing overhead. The outer self-call
+separately checks its EIP-150 cap and retains `QUOTE_GAS_RESERVE`.
 These allowances reserve gas; unused gas returns to the caller, rather than being charged as a fee.
 
 Each bounded quote call checks available gas **after** calldata encoding. Insufficient transaction
@@ -148,15 +151,15 @@ the Engine's budget error or the sandbox result. All sandbox state changes still
 This distinguishes the design's Section 8.1 candidate "over gas" case from a transaction that
 cannot provide the registered evaluation budget; the latter must not silently exclude a candidate.
 
-The framing allowance targets the current ERC1967 proxy, sandbox ABI and Prague compiler pipeline.
+The framing allowance targets the direct Engine sandbox ABI and Prague compiler pipeline.
 Changes to that path require rechecking its gas bounds. `test/engine/QuoteGas.t.sol` exercises
-proxied calls near the 2,000,000-gas configured maximum, the largest allowed route payload,
+direct Engine calls near the 2,000,000-gas configured maximum, the largest allowed route payload,
 underfunded transactions, over-budget Quoters and spoofed budget errors.
 
 ## Per-hop execution events
 
 `HopExecuted(instructionIndex, candidateIndex, adapterId, amountIn, amountOut)` is emitted by the
-Engine proxy once for each executed instruction. Both indices are zero-based. Candidate 0 means
+Engine once for each executed instruction. Both indices are zero-based. Candidate 0 means
 the fixed source for SWAP or the baseline for JIT; additional JIT candidates start at 1. Candidate
 index distinguishes sources that share an Adapter ID. Indices keep their positions in the route
 when earlier zero-input instructions are skipped.
@@ -203,7 +206,7 @@ historical balances for all three assets. Explicit zero/rounding cases complemen
 quote, selected execution, last-hop and minimum-output failures must restore the complete funds
 snapshot; an immediate successful swap then checks recovery within the same test transaction.
 
-`test/engine/HopEvents.t.sol` checks the event ABI and proxy emitter, fixed and JIT sources,
+`test/engine/HopEvents.t.sol` checks the event ABI and Engine emitter, fixed and JIT sources,
 actual split/merge amounts, zero branches, and repeated-call settlement boundaries. Late-failure
 atomicity is covered by the settlement tests; Foundry's log recorder is not used to claim mined
 receipt behavior for reverted calls.

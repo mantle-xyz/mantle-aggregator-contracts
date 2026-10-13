@@ -46,17 +46,7 @@ abstract contract AdapterTestBase is Test {
                     )
                 ))
         );
-        engine = RouterEngine(
-            address(
-                new ERC1967Proxy(
-                    address(new RouterEngine()),
-                    abi.encodeCall(
-                        RouterEngine.initialize,
-                        (address(router), registry, RouterEngine.Limits(32, 8, 4, 65_536, 2_000_000, 100_000))
-                    )
-                )
-            )
-        );
+        engine = new RouterEngine(address(router), registry, RouterEngine.Limits(32, 8, 4, 65_536, 2_000_000, 100_000));
         vm.startPrank(address(timelock));
         router.setEngine(address(engine));
         spot = router.registerFeePolicy(FeePolicy(FeeProduct.SPOT, 0, address(0x10004)));

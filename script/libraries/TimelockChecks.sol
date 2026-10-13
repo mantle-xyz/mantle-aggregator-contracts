@@ -14,7 +14,7 @@ import {TimelockController} from "@openzeppelin/contracts/governance/TimelockCon
 ///      governance deployment step created the timelock with the expected arguments, and an audit of
 ///      the timelock's events since that creation.
 library TimelockChecks {
-    /// @notice The delay of the shared timelock. The registry, Router, and Engine require at least this.
+    /// @notice The delay of the shared timelock. The registry and Router require at least this.
     uint256 internal constant GOVERNANCE_DELAY = 48 hours;
 
     error TimelockWithoutCode(address timelock);

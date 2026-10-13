@@ -169,13 +169,7 @@ abstract contract RouterTestBase is Test {
     }
 
     function deployEngine(address owner, IAdapterRegistry reg) internal returns (RouterEngine) {
-        return RouterEngine(
-            address(
-                new ERC1967Proxy(
-                    address(new RouterEngine()), abi.encodeCall(RouterEngine.initialize, (owner, reg, limits()))
-                )
-            )
-        );
+        return new RouterEngine(owner, reg, limits());
     }
 
     function pause() internal {
@@ -189,7 +183,7 @@ abstract contract RouterTestBase is Test {
         preparedVersion = router.executionVersion();
     }
 
-    /// @dev Exercise the production fee policy path without upgrading either implementation.
+    /// @dev Exercise the production fee policy path without upgrading the Router or replacing Engine.
     function setSpotFee(uint16 rate) internal {
         spotHash = registerPolicy(FeeProduct.SPOT, rate, treasury);
         vm.prank(address(timelock));

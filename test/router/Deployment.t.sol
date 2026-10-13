@@ -8,6 +8,7 @@ import {DeployRouter} from "../../script/router/DeployRouter.s.sol";
 import {TimelockChecks} from "../../script/libraries/TimelockChecks.sol";
 import {AdapterRegistry} from "../../src/adapter/AdapterRegistry.sol";
 import {AggregatorRouter} from "../../src/router/AggregatorRouter.sol";
+import {IAdapterRegistry} from "../../src/interfaces/IAdapterRegistry.sol";
 import {RouterEngine} from "../../src/engine/RouterEngine.sol";
 import {FeeProduct} from "../../src/interfaces/RouterTypes.sol";
 import {Wrapped, RoleMock} from "../helpers/Mocks.sol";
@@ -36,7 +37,7 @@ contract RouterDeploymentTest is Test {
         wrapped = new Wrapped();
     }
 
-    function testDeploysOnlyPausedProxiesUnderSharedGovernance() public {
+    function testDeploysPausedRouterProxyAndDirectImmutableEngine() public {
         _deploymentEnv();
         uint64 nonce = vm.getNonce(DEPLOYER);
         _pinSigner();
@@ -44,19 +45,18 @@ contract RouterDeploymentTest is Test {
         _clearSigner();
         string memory manifest = _takeManifest(address(router));
 
-        // Four CREATEs only: no new Timelock and no replacement Registry.
-        assertEq(vm.getNonce(DEPLOYER), nonce + 4);
+        // Three CREATEs only: Router implementation, Router proxy, and immutable Engine.
+        assertEq(vm.getNonce(DEPLOYER), nonce + 3);
         address routerImpl = vm.computeCreateAddress(DEPLOYER, nonce);
-        address engineImpl = vm.computeCreateAddress(DEPLOYER, nonce + 2);
         assertEq(address(router), vm.computeCreateAddress(DEPLOYER, nonce + 1));
-        assertEq(address(engine), vm.computeCreateAddress(DEPLOYER, nonce + 3));
+        assertEq(address(engine), vm.computeCreateAddress(DEPLOYER, nonce + 2));
         assertEq(vm.load(address(router), IMPLEMENTATION_SLOT), bytes32(uint256(uint160(routerImpl))));
-        assertEq(vm.load(address(engine), IMPLEMENTATION_SLOT), bytes32(uint256(uint160(engineImpl))));
+        assertEq(vm.load(address(engine), IMPLEMENTATION_SLOT), bytes32(0));
         assertEq(address(router).codehash, keccak256(type(ERC1967Proxy).runtimeCode));
-        assertEq(address(engine).codehash, keccak256(type(ERC1967Proxy).runtimeCode));
+        assertTrue(address(engine).code.length > 0);
+        assertNotEq(address(engine).codehash, keccak256(type(ERC1967Proxy).runtimeCode));
         assertEq(address(supplied), address(timelock));
         assertEq(router.governance(), registry.governance());
-        assertEq(engine.governance(), address(timelock));
         assertEq(router.operator(), operator);
         assertEq(router.guardian(), GUARDIAN);
         assertEq(router.wrappedNative(), address(wrapped));
@@ -86,9 +86,18 @@ contract RouterDeploymentTest is Test {
         assertEq(vm.parseJsonAddress(manifest, ".registry"), address(registry));
         assertEq(vm.parseJsonAddress(manifest, ".wrappedNative"), address(wrapped));
         assertEq(vm.parseJsonAddress(manifest, ".routerImplementation"), routerImpl);
-        assertEq(vm.parseJsonAddress(manifest, ".engineImplementation"), engineImpl);
+        assertFalse(vm.keyExistsJson(manifest, ".engineImplementation"));
+        assertFalse(vm.keyExistsJson(manifest, ".engineImplementationCodehash"));
         assertEq(vm.parseJsonBytes32(manifest, ".routerImplementationCodehash"), routerImpl.codehash);
-        assertEq(vm.parseJsonBytes32(manifest, ".engineImplementationCodehash"), engineImpl.codehash);
+        assertEq(vm.parseJsonBytes32(manifest, ".engineCodehash"), address(engine).codehash);
+        assertEq(
+            vm.parseJsonBytes(manifest, ".engineConstructorArguments"),
+            abi.encode(
+                address(router),
+                IAdapterRegistry(address(registry)),
+                RouterEngine.Limits(32, 8, 4, 65_536, 2_000_000, 50_000)
+            )
+        );
         assertEq(vm.parseJsonUint(manifest, ".routeFormatVersion"), engine.FORMAT_VERSION());
         assertEq(vm.parseJsonUint(manifest, ".engineInterfaceVersion"), engine.INTERFACE_VERSION());
         assertFalse(vm.keyExistsJson(manifest, ".scheduleCalldata"));

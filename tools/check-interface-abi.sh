@@ -53,6 +53,15 @@ check_abi() {
     'include "compatibility"; assert_compatible($baseline[0])' "$normalized" \
     >/dev/null || fail "$contract ABI changed"
 
+  # Immutable Engine has a closed callable surface. In particular, a new initializer,
+  # configuration setter, or proxy-upgrade entrypoint must never pass as an additive API.
+  if [[ "$contract" == RouterEngine ]]; then
+    jq -e --slurpfile baseline "$scratch/$contract.baseline.json" '
+      map(select(.type == "function" or .type == "receive" or .type == "fallback")) ==
+      ($baseline[0] | map(select(.type == "function" or .type == "receive" or .type == "fallback")))
+    ' "$normalized" >/dev/null || fail "RouterEngine immutable callable surface changed"
+  fi
+
   # Derive identifiers from canonical tuple signatures rather than trusting stored selectors.
   jq -L tools/abi -r 'include "compatibility"; .[] |
     select(.type == "function" or .type == "event" or .type == "error") |
@@ -84,7 +93,7 @@ check_abi() {
 # These hashes pin the reviewed ABI fixtures, not selectors alone. Updating a fixture requires
 # explicitly reviewing its hash here as well; the normal gate never refreshes a baseline.
 check_abi AggregatorRouter src/router/AggregatorRouter.sol "0x335a79abe2e3c2f19eea6c6b52efdd645f52ad1239762e6b7da170bbf18d7246"
-check_abi RouterEngine src/engine/RouterEngine.sol "0xbaf8b831926c03b38ed8a3ef16749cc8a753a61c4ffdce3ffc0b90ba4b1852b0"
+check_abi RouterEngine src/engine/RouterEngine.sol "0x85849a8fc8542e2376f2c3503cbaf4d6792045ca02ac2e6eb97d19a1cabe10ee"
 check_abi IAggregatorRouter src/interfaces/IAggregatorRouter.sol "0xf8ee0df669c769bd0a4b9f04fd48fe604472f02ac0270ef97dfc4212c69ab67d"
 check_abi IRouterEngine src/interfaces/IRouterEngine.sol "0xece4864d54159395a865f1e78ae7c4bfab7a045fe49b2e49da60952ef2e229b1"
 

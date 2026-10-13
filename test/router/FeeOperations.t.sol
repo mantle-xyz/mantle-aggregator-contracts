@@ -161,6 +161,16 @@ contract FeeOperationsTest is RouterTestBase {
         _expectPrepare("configuration");
     }
 
+    function testCheckRejectsEngineRuntimeAndImmutableLimitChanges() public cleanFiles {
+        _prepare();
+        vm.setEnv("FEE_POLICY_CHECK_FILE", planPath);
+        vm.mockCall(address(engine), abi.encodeWithSignature("MAX_QUOTE_GAS()"), abi.encode(uint32(300_000)));
+        _expectPrepare("engineIdentity");
+        vm.clearMockedCalls();
+        vm.etch(address(engine), bytes.concat(address(engine).code, hex"00"));
+        _expectPrepare("engineIdentity");
+    }
+
     function testRejectsReadableFieldsAndCalldataTampering() public cleanFiles {
         _prepare();
         vm.setEnv("FEE_POLICY_CHECK_FILE", planPath);

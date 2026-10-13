@@ -92,6 +92,14 @@ check_layout() {
   local expected observed
   expected="$(normalize_layout <"$fixture")"
   observed="$(normalize_layout <<<"$standard_layout")"
+  # RouterEngine configuration lives in immutable runtime code, never business storage.
+  # Keep this architectural invariant even if someone edits the fixture and its pinned hash.
+  if [[ "$contract" == RouterEngine ]]; then
+    jq -e '.storage == [] and .types == {}' <<<"$observed" >/dev/null || {
+      echo "storage-layout gate: RouterEngine must not use persistent storage" >&2
+      exit 1
+    }
+  fi
   if [[ "$observed" != "$expected" ]]; then
     echo "storage-layout gate: $contract storage layout changed" >&2
     diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$observed") >&2 || true
@@ -111,6 +119,7 @@ check_layout \
   "0xfcaa42836f65e969aba35b36bf2a04d722933a6f06788bd7f694dc2cdf3175ac"
 
 # Router production state and compiler-materialized ERC-7201 structs.
+# Immutable Engine must continue to have an empty ordinary storage layout.
 check_layout "AggregatorRouter" "test/fixtures/storage-layout/AggregatorRouter.json" "0x82cacf16d453ec166b29f142af5258518c8a6a6106770210c1c73893ff751830"
 check_layout "RouterEngine" "test/fixtures/storage-layout/RouterEngine.json" "0x91728c8b9109a8f12b1d6af92664b723e109d56af73f4ea777a494d5aa37a7c7"
 # Adapter registry production state. The stateless protocol Quoter/Executor contracts hold no
@@ -125,7 +134,5 @@ FOUNDRY_PROFILE=production forge build test/fixtures/router-storage/LayoutProbes
   --extra-output storageLayout --offline --no-cache --out "$probe_artifacts" >/dev/null
 check_layout "RouterLayoutProbe" "test/fixtures/storage-layout/RouterLayoutProbe.json" "0x2f1f18a9d1de94577e7d55487ab0ac9b85c6b088290ff82e3db9cdc75670785e" \
   "$probe_artifacts/LayoutProbes.sol/RouterLayoutProbe.json"
-check_layout "EngineLayoutProbe" "test/fixtures/storage-layout/EngineLayoutProbe.json" "0x1eb10c2341aecc1967e38615d0bf36b89c1f20b95e07caa8602d6f98fcf50129" \
-  "$probe_artifacts/LayoutProbes.sol/EngineLayoutProbe.json"
 check_layout "RegistryLayoutProbe" "test/fixtures/storage-layout/RegistryLayoutProbe.json" "0x81a11987a2e114f0c04d972362358551c0d4fe10fa229c1daa35d74e2d0c6cf1" \
   "$probe_artifacts/RegistryLayoutProbe.sol/RegistryLayoutProbe.json"

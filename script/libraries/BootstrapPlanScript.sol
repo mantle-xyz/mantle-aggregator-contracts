@@ -11,6 +11,7 @@ import {IAdapterRegistryManagement} from "../../src/adapter/interfaces/IAdapterR
 import {IAdapterRegistry} from "../../src/interfaces/IAdapterRegistry.sol";
 import {FeePolicy, FeeProduct} from "../../src/interfaces/RouterTypes.sol";
 import {TimelockChecks} from "./TimelockChecks.sol";
+import {EngineChecks} from "./EngineChecks.sol";
 
 interface IAdapterBinding {
     function FACTORY() external view returns (address);
@@ -147,7 +148,12 @@ abstract contract BootstrapPlanScript is Script {
         address engineAddress = _address(r, ".engine");
         address registryAddress = _address(a, ".registry");
         _proxy(r, ".router", ".routerImplementation", ".routerImplementationCodehash");
-        _proxy(r, ".engine", ".engineImplementation", ".engineImplementationCodehash");
+        if (
+            engineAddress.codehash != vm.parseJsonBytes32(r, ".engineCodehash")
+                || !EngineChecks.matchesRuntime(vm, engineAddress)
+        ) {
+            revert InvalidPlan("engineIdentity");
+        }
         _proxy(a, ".registry", ".registryImplementation", ".registryImplementationCodehash");
         AggregatorRouter router = AggregatorRouter(payable(routerAddress));
         RouterEngine engine = RouterEngine(engineAddress);
@@ -159,8 +165,7 @@ abstract contract BootstrapPlanScript is Script {
         address registryGuardian = _address(a, ".guardian");
         if (
             timelock != _address(a, ".governance") || multisig != _address(a, ".governanceMultisig")
-                || router.governance() != timelock || engine.governance() != timelock
-                || registry.governance() != timelock
+                || router.governance() != timelock || registry.governance() != timelock
         ) revert InvalidPlan("governance");
         if (!TimelockChecks.isContractAccount(multisig) || !TimelockChecks.isContractAccount(operator)) {
             revert InvalidPlan("multisig");
@@ -191,8 +196,9 @@ abstract contract BootstrapPlanScript is Script {
         if (
             engine.FORMAT_VERSION() != vm.parseJsonUint(r, ".routeFormatVersion")
                 || engine.INTERFACE_VERSION() != vm.parseJsonUint(r, ".engineInterfaceVersion")
-                || engine.INTERFACE_VERSION() != 1 || engine.executionRevision() == 0
-                || _engineState(engine) != plan.engineStateHash
+                || engine.INTERFACE_VERSION() != 1 || _engineState(engine) != plan.engineStateHash
+                || keccak256(vm.parseJsonBytes(r, ".engineConstructorArguments"))
+                    != keccak256(abi.encode(routerAddress, engine.REGISTRY(), _engineLimits(engine)))
         ) revert InvalidPlan("engineState");
         address treasury = plan.feeRecipient;
         if (
@@ -271,9 +277,19 @@ abstract contract BootstrapPlanScript is Script {
                 engine.MAX_MERGE_INPUTS(),
                 engine.MAX_ROUTE_BYTES(),
                 engine.MAX_QUOTE_GAS(),
-                engine.QUOTE_GAS_RESERVE(),
-                engine.executionRevision()
+                engine.QUOTE_GAS_RESERVE()
             )
+        );
+    }
+
+    function _engineLimits(RouterEngine engine) private view returns (RouterEngine.Limits memory) {
+        return RouterEngine.Limits(
+            engine.MAX_INSTRUCTIONS(),
+            engine.MAX_JIT_CANDIDATES(),
+            engine.MAX_MERGE_INPUTS(),
+            engine.MAX_ROUTE_BYTES(),
+            engine.MAX_QUOTE_GAS(),
+            engine.QUOTE_GAS_RESERVE()
         );
     }
 

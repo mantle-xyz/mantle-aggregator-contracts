@@ -16,6 +16,8 @@ offline = true
 # Preserve shared-transaction test semantics across top-level calls, including transient state.
 isolate = false
 fs_permissions = [
+  { access = "read", path = "./out" },
+  { access = "read", path = "./out-production" },
   { access = "read-write", path = "./deployments" },
 ]
 

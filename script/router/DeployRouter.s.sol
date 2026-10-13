@@ -10,7 +10,7 @@ import {RouterEngine} from "../../src/engine/RouterEngine.sol";
 import {IAdapterRegistry} from "../../src/interfaces/IAdapterRegistry.sol";
 import {IAdapterRegistryManagement} from "../../src/adapter/interfaces/IAdapterRegistryManagement.sol";
 
-/// @notice Deploys Router and Engine UUPS proxies bound to the existing shared governance timelock.
+/// @notice Deploys a Router UUPS proxy and its immutable Engine under the existing governance timelock.
 /// @dev Leaves swaps paused and Engine unbound. The shared bootstrap batch configures them later.
 ///      TimelockChecks verifies visible governance state, not deployment provenance or unknown role holders.
 contract DeployRouter is Script {
@@ -77,23 +77,14 @@ contract DeployRouter is Script {
                     )
                 ))
         );
-        RouterEngine engineImpl = new RouterEngine();
-        engine = RouterEngine(
-            address(
-                new ERC1967Proxy(
-                    address(engineImpl),
-                    abi.encodeCall(RouterEngine.initialize, (address(router), IAdapterRegistry(registry), limits))
-                )
-            )
-        );
+        engine = new RouterEngine(address(router), IAdapterRegistry(registry), limits);
         vm.stopBroadcast();
         console2.log("Deployer", signer.account);
         console2.log("Timelock", address(timelock));
         console2.log("Router implementation", address(impl));
         console2.log("Router proxy", address(router));
-        console2.log("Engine implementation", address(engineImpl));
-        console2.log("Engine proxy (not activated)", address(engine));
-        _writeManifest(router, engine, signer.account, multisig, address(impl), address(engineImpl));
+        console2.log("Immutable Engine (not activated)", address(engine));
+        _writeManifest(router, engine, signer.account, multisig, address(impl), limits);
     }
 
     /// @dev Written during simulation; addresses must be verified on chain after broadcast.
@@ -103,7 +94,7 @@ contract DeployRouter is Script {
         address deployer,
         address multisig,
         address routerImplementation,
-        address engineImplementation
+        RouterEngine.Limits memory limits
     ) private {
         string memory object = "router";
         vm.serializeUint(object, "chainId", block.chainid);
@@ -113,9 +104,9 @@ contract DeployRouter is Script {
         vm.serializeAddress(object, "guardian", router.guardian());
         vm.serializeAddress(object, "router", address(router));
         vm.serializeAddress(object, "routerImplementation", routerImplementation);
-        vm.serializeAddress(object, "engineImplementation", engineImplementation);
         vm.serializeBytes32(object, "routerImplementationCodehash", routerImplementation.codehash);
-        vm.serializeBytes32(object, "engineImplementationCodehash", engineImplementation.codehash);
+        vm.serializeBytes32(object, "engineCodehash", address(engine).codehash);
+        vm.serializeBytes(object, "engineConstructorArguments", abi.encode(address(router), engine.REGISTRY(), limits));
         vm.serializeAddress(object, "registry", router.registry());
         vm.serializeAddress(object, "wrappedNative", router.wrappedNative());
         vm.serializeUint(object, "routeFormatVersion", engine.FORMAT_VERSION());

@@ -9,6 +9,7 @@ import {RouterFees} from "../../src/router/RouterFees.sol";
 import {RouterEngine} from "../../src/engine/RouterEngine.sol";
 import {FeePolicy, FeeProduct} from "../../src/interfaces/RouterTypes.sol";
 import {TimelockChecks} from "./TimelockChecks.sol";
+import {EngineChecks} from "./EngineChecks.sol";
 
 /// @notice Frozen, read-only plans for changing the current SPOT fee policy.
 /// @dev Preflight checks do not add an on-chain state lock. Governance must recheck immediately
@@ -158,15 +159,17 @@ abstract contract FeePolicyPlanScript is Script {
 
     function _configuration(AggregatorRouter router) internal view returns (bytes32) {
         RouterEngine engine = RouterEngine(router.engine());
+        if (!EngineChecks.matchesRuntime(vm, address(engine))) revert InvalidFeePlan("engineIdentity");
         if (
             address(engine).code.length == 0 || router.executionVersion() == bytes32(0)
                 || engine.ROUTER() != address(router) || address(engine.REGISTRY()) != router.registry()
-                || engine.governance() != router.governance() || router.isFeeRecipient(address(engine))
+                || router.isFeeRecipient(address(engine))
         ) revert InvalidFeePlan("bindings");
         return keccak256(
             abi.encode(
                 _proxyIdentity(address(router)),
-                _proxyIdentity(address(engine)),
+                address(engine),
+                address(engine).codehash,
                 router.executionVersion(),
                 router.governance(),
                 router.operator(),

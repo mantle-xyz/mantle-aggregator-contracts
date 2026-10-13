@@ -36,7 +36,7 @@ Install the same Foundry release used by CI with `foundryup --install v1.8.5`.
 | `src/interfaces/` | Shared Router/Engine ABI and request/receipt types, plus Registry and protocol adapter integration interfaces |
 | `src/adapter/` | Adapter registry (UUPS proxy) and the Moe classic, Moe LB, and V3 protocol Quoter/Executor pairs, with their own `interfaces/`; see the [adapter README](src/adapter/README.md) |
 | `src/MantleAggregator.sol` | Empty V2 placeholder, independent of the AggregatorRouter proxy |
-| `script/` | Forge deployment and verification scripts; `script/router/DeployRouter.s.sol` deploys both proxies under the shared timelock and writes a deployment manifest, `script/adapter/` deploys the adapter registry and the protocol pairs, `script/libraries/ScriptBroadcast.sol` resolves the Taskfile signer, and `script/libraries/TimelockChecks.sol` checks the shared governance timelock; the deployment order is in the [deployment scripts guide](script/README.md) |
+| `script/` | Forge deployment and verification scripts; `script/router/DeployRouter.s.sol` deploys the Router proxy and constructor-configured immutable Engine and writes a deployment manifest, `script/adapter/` deploys the adapter registry and the protocol pairs, `script/libraries/ScriptBroadcast.sol` resolves the Taskfile signer, and `script/libraries/TimelockChecks.sol` checks the shared governance timelock; the deployment order is in the [deployment scripts guide](script/README.md) |
 | `test/` | `router/` covers Router settlement, governance, and proxy integration; `engine/` covers execution, JIT, and route validation; `adapter/` covers the adapters, their Registry and Engine integration, their deployment scripts, and the opt-in fork suite; `helpers/` holds shared fixtures and mocks; `unit/` and `integration/` cover the placeholder and the deployment scripts; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
 | `tools/` | Release gates; `tools/deploy/` is the runtime behind `Taskfile.yaml` |
 | `deploy-config/<NETWORK>/<PROFILE>.yaml` | Network, wallets, and script inputs for one deployment profile |
@@ -77,7 +77,7 @@ transaction covered and avoids adding artificial top-level transaction nonces to
 assertions. It changes the local test execution mode, not how live swaps are submitted or executed.
 
 `forge build --offline --sizes --skip test --skip script` prints the size of every production
-contract; the production size gate also explicitly covers the Router and Engine implementations.
+contract; the production size gate also explicitly covers the Router implementation and immutable Engine.
 
 ### Real-pool swap verification
 
@@ -120,14 +120,16 @@ What each gate protects:
   the three pinned libraries, so an unpinned addition fails. Each import prefix must resolve to its
   pinned library; `@openzeppelin/contracts/` may not point at the copy nested inside the
   upgradeable library.
-- `check-storage-layout.sh` compares compiled production layouts and Router ERC-7201 struct probes
-  against fixtures in `test/fixtures/storage-layout/`, with hashes pinned in the script. Router namespace
-  tests separately check actual proxy writes. Layout changes require fixture and hash review.
+- `check-storage-layout.sh` compares compiled production layouts and Router/Registry ERC-7201 struct
+  probes against fixtures in `test/fixtures/storage-layout/`, with hashes pinned in the script.
+  Engine must have no persistent business storage. Namespace tests separately check actual proxy
+  writes. Layout changes require fixture and hash review.
 - `check-interface-abi.sh` preserves the reviewed Router and Engine implementation ABIs and their
   published `IAggregatorRouter` and `IRouterEngine` interfaces. It checks existing functions,
   return tuples, events, errors, receive/fallback entries, and compiled function selectors while
-  allowing additive APIs. New entries become frozen only when deliberately added to the reviewed
-  baseline. Fixtures live in `test/fixtures/interface-abi/`, with their hashes pinned in the gate;
+  allowing additive Router APIs. Engine's callable surface must exactly match its reviewed baseline,
+  preventing unexpected initialization, configuration, or upgrade entrypoints. New entries become
+  frozen only when deliberately added to the reviewed baseline. Fixtures live in `test/fixtures/interface-abi/`, with their hashes pinned in the gate;
   there is no automatic baseline update. The current published interfaces must
   also be implemented. See the [ABI compatibility boundary](src/router/README.md#abi-compatibility-boundary)
   for the exact checks and their limits.
@@ -144,8 +146,8 @@ When a production contract is added, list it in `check-contract-sizes.sh`,
 `build-release-artifacts.sh`, and `check-storage-layout.sh`. The artifact and size gates cover
 `MantleAggregator`, `AggregatorRouter`, `RouterEngine`, `AdapterRegistry`, and the six adapter
 Executor and Quoter contracts. The storage-layout gate covers the first four, including the
-namespaced structs of the Router, the Engine, and the registry; the adapter contracts are
-deliberately left out of it. The nested submodules under
+namespaced structs of the Router and the registry and the Engine's explicitly empty storage layout;
+the adapter contracts are deliberately left out of it. The nested submodules under
 `lib/openzeppelin-contracts-upgradeable/lib` are not compiled, so `--recursive` is not needed.
 
 ## Deploy
@@ -167,7 +169,7 @@ NETWORK=mantle-sepolia PROFILE=local-review task DeployGovernance
 | `DeployAdapters` | `deployer` | Deploys the six protocol Executor/Quoter pairs and emits a manifest; registration is a separate timelock batch |
 | `DeployGovernance` | `deployer` | Deploys the shared 48-hour Timelock with no temporary admin |
 | `VerifyGovernance` | none (read-only) | Verifies creation provenance and known governance roles against canonical RPC evidence |
-| `DeployRouter` | `deployer` | Checks the shared governance timelock and registry binding, deploys the Router and Engine proxies paused, and emits a deployment manifest |
+| `DeployRouter` | `deployer` | Checks the shared governance timelock and registry binding, deploys the paused Router proxy and an immutable Engine bound to it, and emits a deployment manifest |
 | `PrepareBootstrapBatch` | none (read-only) | Validates reviewed deployments and generates one atomic bootstrap batch, or rechecks the exact saved batch before execution |
 | `VerifyRouterDeployment` | none (read-only) | Verifies the executed frozen bootstrap against its receipt and current Router/Engine configuration at a pinned chain snapshot |
 | `PrepareFeePolicyBatch` | none (read-only) | Generates or rechecks an exact governed fee-change batch |
@@ -179,8 +181,9 @@ The legacy `DeployAggregator` / `VerifyAggregator` tasks target only the empty p
 Use the governance, adapter and Router sequence for the actual swap system. `DeployRouter` uses `script/router/DeployRouter.s.sol`; its required profile inputs and
 separate timelock activation are documented in [the Router guide](src/router/README.md#deployment-and-verification).
 
-The Router, the Engine, and the adapter registry share one governance timelock, which fixes the order
-of the system deployment. The full sequence covers each step's inputs, checks, and manifest, which
+The Router and adapter registry share one governance timelock. Engine is immutable and has no
+governance or upgrade entrypoint; the timelock controls which Engine the Router uses through paused
+`setEngine`. These bindings fix the order of the system deployment. The full sequence covers each step's inputs, checks, and manifest, which
 steps are automated and which require governance review, and how to recover from a failed step. It is in the
 [deployment scripts guide](script/README.md).
 

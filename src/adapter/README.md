@@ -220,8 +220,9 @@ Production admission still requires review of deployed protocol implementations,
 asset behavior, matching off-chain IntegrationRevision, representative depth/gas
 measurements, and the configured governance roles. The router deployment script
 (`script/router/DeployRouter.s.sol`) reuses the supplied `TIMELOCK` and requires it to match
-the registry's governance address. It deploys paused, unbound Router/Engine proxies;
-adapter registration and Router configuration belong to the separate shared bootstrap batch.
+the registry's governance address. It deploys a paused, unbound Router proxy and a direct immutable
+Engine bound to that Router and Registry; adapter registration and Router configuration belong to
+the separate shared bootstrap batch.
 See the [deployment scripts guide](../../script/README.md) for the remaining steps.
 
 ## Sources

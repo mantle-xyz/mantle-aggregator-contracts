@@ -1,8 +1,8 @@
 # Router and Engine: phase-one swap execution and settlement
 
 The router subsystem is the on-chain execution boundary for the aggregator. Phase one implements exact-input
-`swap` only. `AggregatorRouter` and `RouterEngine` are independently upgradeable UUPS
-implementations behind ERC1967 proxies. The Router retains protocol-fee policy management,
+`swap` only. `AggregatorRouter` uses a UUPS implementation behind an ERC1967 proxy.
+`RouterEngine` is a directly deployed immutable contract. The Router retains protocol-fee policy management,
 fee accounting, and final net-output protection. SPOT fees are governance-configurable; the initial
 bootstrap policy uses zero fees.
 
@@ -22,11 +22,11 @@ The baseline is the server `refactor` design at
 
 Agreed changes from that baseline:
 
-1. Engine upgrades retain its proxy address rather than routinely deploying a replacement Engine.
+1. Engine configuration and code are immutable; changes deploy a replacement Engine and use governed Router rebinding.
 2. Phase one has no strategy entrypoint, admission management, order identities, signature logic,
    cancellation/progress state, or strategy fee product. Future extension is an architecture
    constraint, not dormant order functionality in this implementation.
-3. Every prepared swap binds an execution version. Upgrading either proxy invalidates old prepares.
+3. Every prepared swap binds an execution version. Router upgrades and Engine rebinding invalidate old prepares.
 4. One Router pause flag guards the phase-one swap flow; separate strategy pause controls are not
    implemented before a strategy entrypoint exists.
 5. Historical fee-recipient addresses remain permanently excluded from Engine binding, including
@@ -48,7 +48,7 @@ Section numbers refer to **Router execution and settlement**, except where noted
 
 | Area | Design reference | Implemented boundary |
 | --- | --- | --- |
-| Upgrade and phase-one scope | Sections 1.1, 11.3 | The agreed dual-UUPS, execution-version binding and swap-only scope supersede the immutable Engine and strategy-entrypoint portions of the baseline. |
+| Upgrade and phase-one scope | Sections 1.1, 11.3 | Router remains UUPS and Engine follows the immutable deployment/replacement model. Execution-version binding and swap-only scope supersede the strategy-entrypoint portions of the baseline. |
 | Request and graph acceptance | Sections 5.2-5.4, 10 | Positive input is required; `minAmountOut = 0` and multi-hop routes returning to the input asset are accepted. Every hop must exchange distinct assets. |
 | Validation order | Sections 3, 5, 6; compilation Sections 7.4, 9.2 | Funding precedes Engine structural validation; all failures roll back funding. "Before external calls" means before protocol quote/execution, not before token funding calls. Protocol-specific payload checks occur in the corresponding Quoter/Executor. |
 | Candidate gas failure | Section 8.1 | A Quoter exhausting its registered cap is a failed quote. Insufficient transaction gas to evaluate a candidate causes `InsufficientQuoteGas`, not silent candidate omission. |
@@ -72,7 +72,7 @@ remain responsible for their protocol-specific validation and the shared payment
   interfaces rather than importing each other. Protocol Executors share
   `src/engine/libraries/StepContext.sol` for the transient payment/callback ABI.
 
-`script/router/DeployRouter.s.sol` remains a coordinated deployment entrypoint for both proxies.
+`script/router/DeployRouter.s.sol` deploys the Router implementation/proxy and a directly bound Engine.
 Directory organization does not change ABI selectors, route encoding, storage namespaces, or
 transient-context/version domains.
 
@@ -86,7 +86,7 @@ transient-context/version domains.
 | RouterGovernance | 48-hour timelock authority, guardian pause, operator resume, execution guard |
 | Protocol integration | Registry and protocol-specific quoting, canonical venue validation, execution and callback interpretation |
 
-ERC20 input moves directly from `msg.sender` to the Engine proxy through Router `transferFrom`.
+ERC20 input moves directly from `msg.sender` to Engine through Router `transferFrom`.
 Native input is wrapped by Router and transferred to Engine. Each hop outputs to Engine; terminal
 outputs return to Router. Router independently verifies gross, deducts fees once, and pays the
 recipient. Any failed check reverts funding, protocol state, fees and payout together. Network gas
@@ -137,8 +137,9 @@ The event indexes route hash, payer and recipient and includes the complete rece
 fixture records the exact source, contract, and ABI; its canonical JSON hash is pinned in the gate.
 Existing entries must remain unchanged, including recursive tuple component names/types/order,
 inputs, outputs, mutability, event indexing and anonymity, and error arguments. Receive and fallback
-entries are included. Constructors are excluded because they are implementation deployment inputs;
-proxy initialization remains part of the protected callable ABI.
+entries are included. Constructors are excluded because they are deployment inputs; Router proxy
+initialization remains part of its protected callable ABI. Engine constructor arguments and deployed
+immutable values are checked by the deployment verification scripts.
 
 Function selectors are checked against the compiler's method identifiers. Event topics and error
 selectors are derived from canonical signatures, so signature changes cannot escape the existing
@@ -147,10 +148,12 @@ implementation, including newly added entries. That cross-check ignores paramete
 a `nonpayable` interface function to be implemented as `view` or `pure`, and a `view` function as
 `pure`; each contract's own baseline still preserves its reviewed names and mutability.
 
-New functions, events and errors are allowed without replacing existing entries. Additions become
-frozen only when deliberately included in the reviewed baseline. Future strategy entrypoints can
-therefore be added while preserving `swap` and its request/receipt structures, with
-any new state in its own reviewed namespace. No strategy functionality is introduced by this gate.
+Router functions, events and errors may be added without replacing existing entries. Additions
+become frozen only when deliberately included in the reviewed baseline. Engine's callable surface
+must exactly match its baseline, rejecting added initializers, setters, proxy-upgrade methods,
+receive or fallback entries until an explicit architecture and baseline review. Future Router
+strategy entrypoints can preserve `swap` and its request/receipt structures, with any new state in
+their own reviewed namespace. No strategy functionality is introduced by this gate.
 Changes to a baseline require an explicit fixture and hash review; the tool never rewrites them.
 
 This is a compatibility check, not evidence that runtime behavior is unchanged or that an interface
@@ -228,23 +231,29 @@ rebasing assets are unsupported. Zero-input steps still perform their required b
 JIT compares all candidates at the same actual input, against the original baseline threshold;
 ties are stable. Baseline quote failure reverts, optional candidate quote failure can be skipped,
 and a selected winner's execution failure reverts without executing another candidate. Static and
-reverting-sandbox quote modes bound gas and return data. Gas budgets include the Engine proxy hop.
+reverting-sandbox quote modes bound gas and return data. Engine calls its sandbox directly,
+then the sandbox calls the Quoter; no Engine proxy hop is involved.
 Insufficient transaction gas to evaluate the registered quote budget reverts the whole swap;
 exhausting that budget inside an optional Quoter skips only that candidate. See the
 [quote gas rules](../engine/README.md#jit-quote-gas-budgets),
 [failure positions](../engine/README.md#failure-positions) and
 [hop events](../engine/README.md#per-hop-execution-events) for the shared integration contract.
 
-## Dual-proxy upgrades and version binding
+## Router upgrades, Engine replacement and version binding
 
-Both implementation constructors disable initializers. Each proxy is initialized in its deployment
-transaction. Engine configuration uses `mantle.aggregator.engine` ERC-7201 storage; swap balances
-remain in memory, and step/callback state remains transient. There are no public Engine config setters.
+The Router implementation constructor disables initializers, and its proxy is initialized atomically.
+Engine is deployed with `constructor(address router, IAdapterRegistry registry, Limits memory limits)`.
+`ROUTER`, `REGISTRY`, and the six resource-limit getters expose constructor-bound immutable values.
+Engine has no proxy, initializer, UUPS implementation slot, governance role, configuration setter,
+or persistent business storage. Swap balances remain in memory; step/callback state remains transient.
 
-Only the configured timelock, with a minimum delay of 48 hours, can upgrade. Router must be paused.
-Engine also checks the Router execution lock, including funding and native payout when Engine's
-own call has not started or has ended. Guardian may pause; operator may resume; neither may upgrade.
-Routine upgrades retain both proxy addresses. Governed Engine rebinding is also paused and checked.
+Only the Router's configured timelock, with a minimum delay of 48 hours, can upgrade the Router or
+call `setEngine`. Both operations require Router to be paused and outside execution. Guardian may
+pause; operator may resume; neither may upgrade or bind an Engine. Router upgrades retain its proxy
+address. An Engine code or configuration change requires a new deployment and governed `setEngine`.
+The replacement can be deployed and checked while Router remains active; only switching the binding
+requires the paused governance operation. Engine's constructor validates its Router and Registry
+bindings without requiring Router to be paused.
 
 Initialization and governed `setRoles` share the same account checks. Operator must be an already
 deployed contract account; zero addresses, EOAs and EIP-7702 delegated EOAs are rejected. Guardian
@@ -259,8 +268,9 @@ wallet implementation, owners and threshold must still be reviewed at deployment
 `test/router/RoleRotation.t.sol` covers initialization, rotation, forbidden accounts and authority
 transfer, including rollback when either proposed role is invalid.
 
-Router and Engine maintain monotonically increasing upgrade revisions. Router `executionVersion()`
-uses the following exact encoding:
+Router maintains a monotonically increasing execution revision. Immutable Engine's
+`executionRevision()` is a pure constant `1`. The existing execution-version hash shape and domain
+are preserved; Router `executionVersion()` uses the following exact encoding:
 
 ```solidity
 keccak256(abi.encode(
@@ -268,15 +278,15 @@ keccak256(abi.encode(
     block.chainid,                   // uint256
     address(this),                   // address: Router proxy
     routerExecutionRevision,        // uint64
-    engineProxy,                    // address: Engine proxy
-    engineExecutionRevision         // uint64
+    engine,                         // address: immutable Engine
+    engineExecutionRevision         // uint64: 1 for RouterEngine
 ))
 ```
 
 The domain is an ABI-encoded dynamic `string`, including its offset and length; it is not a
 pre-hashed `bytes32`. `abi.encodePacked` produces a different value. Off-chain clients should
 prefer the `executionVersion()` getter and read it with the fee policy and Engine configuration at
-one coherent block. Any local recomputation must preserve the types, field order, domain and proxy
+one coherent block. Any local recomputation must preserve the types, field order, domain and
 addresses above. The getter returns zero when no Engine is bound.
 
 Integration test vector:
@@ -285,27 +295,29 @@ Integration test vector:
 types:  (string, uint256, address, uint64, address, uint64)
 values: ("mantle.aggregator.execution.v1", 5000,
          0x1111111111111111111111111111111111111111, 3,
-         0x2222222222222222222222222222222222222222, 7)
+         0x2222222222222222222222222222222222222222, 1)
 ABI payload length: 256 bytes
-keccak256: 0x9ac989345b7494e9b3ec2d30d2d0e773f54216055ba8cc0f297dacb4130473b6
+keccak256: 0x8fb29b6144843ca157f148d98e30c76ee18bf054b82c20eaeb100c72b9c226bf
 ```
 
-Rebinding Engine increments the Router revision. Failed upgrades roll back the revision bump.
-Upgrading and then returning to an older implementation does not revive prepared calls from before
-the upgrade.
+Router upgrades and every Engine rebinding increment the Router revision. Failed operations roll
+back the revision bump. Rebinding to a previous Engine or returning to an older Router implementation
+does not revive prepared calls from before the intervening change. A newly deployed Engine does not
+change the active execution version until governance binds it.
 
 `INTERFACE_VERSION` identifies the Router/Engine call contract. `FORMAT_VERSION` identifies route
 bytes; these are separate concepts. Router checks Engine interface compatibility both on binding
-and before swaps, so a mismatched Engine upgrade fails before funding even with a fresh prepare.
+and before swaps, so a mismatched Engine binding fails before funding even with a fresh prepare.
 `setEngine` does not impose a wire-format version. The compiler reads the target Engine's
 `FORMAT_VERSION()` and limits; Engine rejects unsupported route versions during decoding, before
 protocol calls, with all earlier funding reverted. A compatible call interface does not imply that
 arbitrary route-byte formats are supported.
 
-An upgrade affecting both components should use a scheduled batch: pause, perform upgrades and
-any versioned initialization, verify compatibility, then explicitly resume. Initializer calls and
-upgrades are atomic; a failed batch reverts all its changes. Reinitializer access must be governed.
-Version counters are compatibility mechanisms, not protection against malicious governance/code.
+A change affecting both components deploys the new Engine first, then uses a scheduled batch to
+pause, upgrade Router with any governed migration, and bind the checked Engine. Resume explicitly
+after verification. A failed batch reverts all its changes. Router reinitializer access must be
+governed; Engine has no initialization or migration call. Version counters are compatibility
+mechanisms, not protection against malicious governance/code.
 
 This is a new phase-one deployment baseline, not an in-place migration from the earlier
 swap-plus-order prototype. That prototype's ABI and storage assumptions are not preserved by this
@@ -317,15 +329,15 @@ identifiers or explicitly define a migration.
 
 ## Trusted Executor boundary
 
-Only admitted immutable Executors may execute in Engine's context. Executors are highly
-trusted: delegatecall permits access to Engine proxy storage, including the ERC1967 implementation
-slot. Namespace separation and payment-budget helpers are not a sandbox for malicious code.
-Executors must not write persistent Engine configuration or upgrade/initialization state. A
-before/after digest covers the implementation address, OpenZeppelin initialized version and
-initializing flag, and Engine configuration including its execution revision. It detects lasting
-changes to those fields during dispatch, but does not isolate malicious code
-that changes and restores state or otherwise abuses delegatecall. Upgrading Engine does not make
-protocol Executor/Quoter contracts upgradeable; replacement uses a new Registry entry.
+Only admitted immutable Executors may execute in Engine's context. Executors are highly trusted:
+delegatecall shares the Engine's balances, persistent storage address space and transient context.
+Immutable constructor bindings live in runtime code, so persistent slot writes cannot change them,
+and Engine has no implementation or initialization slot used by its execution logic. The former
+proxy configuration digest is removed; there is no persistent configuration to guard.
+Payment-budget helpers and immutable bindings do not sandbox malicious admitted delegatecall code.
+Review must still cover arbitrary storage writes, transient context manipulation, transfers and
+external calls. Protocol Executor/Quoter replacement uses a fresh immutable contract and Registry ID;
+Engine replacement uses a new immutable Engine and governed Router binding.
 
 Callback dispatch verifies active execution and the bound venue; the Executor validates the protocol selector,
 canonical venue and debt direction. Payment uses the current input token and budget, deductions
@@ -357,22 +369,21 @@ Direct Forge use follows ScriptBroadcast's EXTERNAL or LEGACY_PRIVATE_KEY mode.
 
 The script reuses the supplied 48-hour TimelockController. Before deploying, it checks its runtime
 code and governance roles through `TimelockChecks` and requires the registry's governance to match.
-It deploys both implementations and atomically initialized UUPS proxies, leaves Router paused/unbound,
-and writes a deployment-only manifest with implementation identities and dependencies. It does not
+It deploys the Router implementation and atomically initialized UUPS proxy, then a direct immutable
+Engine bound to that proxy. Router remains paused/unbound. The deployment-only manifest records
+Router implementation identity, Engine address/runtime code hash/constructor arguments, and dependencies. It does not
 generate schedule/execute calldata or require `FEE_RECIPIENT`. Engine binding and the initial zero-fee SPOT policy
 configuration belong to `PrepareBootstrapBatch`, which prepares one atomic batch and can recheck
 the exact saved operation before execution. Activation remains a separate operator action. See the [deployment scripts guide](../../script/README.md) for the inputs, checks, and remaining
 bootstrap steps.
 
-Run `forge test --offline --threads 1`, the repository release/size/dependency/storage/ABI gates, and
+Run `task Check` for isolated offline tests, the release/size/dependency/storage/ABI gates, and
 shell-tool regressions. Deployment tests cover shared governance bindings, pre-deployment rejection
-of invalid inputs, and the deployment-only manifest. Upgrade tests cover initializer locks, authorization,
-coordinated upgrades, preserved configuration/allowances, stale prepares, failed upgrades and a new
-isolated storage extension. Separate lifecycle-state guard regressions reject changes to either the
-initialized version or initializing flag and verify rollback of configuration, funding and historical
-balances.
-The storage gate checks ordinary layouts and compiler-materialized namespaced structs; namespace
-tests separately verify actual proxy writes at ERC-7201 locations.
+of invalid inputs, and the deployment-only manifest. Upgrade/replacement tests cover Router
+initializer locks, authorization, preserved configuration/allowances, stale prepares, failed operations,
+new isolated Router storage, Engine constructor bindings, and the absence of Engine proxy entrypoints.
+The storage gate requires Engine's empty persistent layout and checks ordinary Router/Registry layouts
+and compiler-materialized namespaces; namespace tests verify actual proxy writes at ERC-7201 locations.
 
 Mocks exercise push, pull, callbacks and reverting quotes but do not certify production protocol payloads
 or DEX mathematics. Stateful tests cover repeated two-branch swaps and alternating direct and
@@ -380,7 +391,7 @@ split/merge/JIT templates. They do not generate arbitrary graphs. Real protocol 
 gas/resource limits, frozen shared adapter ABI, and independent security review remain required
 before a production release.
 
-`test/router/SequenceInvariants.t.sol` reuses the same proxies, balances and venues throughout each
+`test/router/SequenceInvariants.t.sol` reuses the same Router proxy, Engine, balances and venues throughout each
 sequence. Every action must reach an explicitly identified protocol/quote/minimum-output failure,
 restore the complete funds snapshot, and immediately complete a valid swap in that same handler
 call. Failures from unrelated causes cannot count as the injected failure. The handler grants a

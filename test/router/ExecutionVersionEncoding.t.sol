@@ -12,10 +12,10 @@ contract ExecutionVersionEncodingTest is RouterTestBase {
                 address(0x1111111111111111111111111111111111111111),
                 3,
                 address(0x2222222222222222222222222222222222222222),
-                7
+                1
             )
         );
-        assertEq(version, 0x9ac989345b7494e9b3ec2d30d2d0e773f54216055ba8cc0f297dacb4130473b6);
+        assertEq(version, 0x8fb29b6144843ca157f148d98e30c76ee18bf054b82c20eaeb100c72b9c226bf);
     }
 
     function testProxyGetterMatchesPublishedEncoding() public {
@@ -29,7 +29,7 @@ contract ExecutionVersionEncodingTest is RouterTestBase {
         uint256 chainId,
         address routerProxy,
         uint64 routerRevision,
-        address engineProxy,
+        address engineAddress,
         uint64 engineRevision
     ) private pure returns (bytes memory) {
         // Six head words, then a dynamic string length and its right-padded data word.
@@ -39,7 +39,7 @@ contract ExecutionVersionEncodingTest is RouterTestBase {
             bytes32(chainId),
             bytes32(uint256(uint160(routerProxy))),
             bytes32(uint256(routerRevision)),
-            bytes32(uint256(uint160(engineProxy))),
+            bytes32(uint256(uint160(engineAddress))),
             bytes32(uint256(engineRevision)),
             bytes32(uint256(30)),
             bytes32("mantle.aggregator.execution.v1")

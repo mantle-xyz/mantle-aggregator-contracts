@@ -14,6 +14,7 @@ interface IRouterEngine {
     function REGISTRY() external view returns (IAdapterRegistry);
     function FORMAT_VERSION() external view returns (uint8);
     function INTERFACE_VERSION() external view returns (uint32);
+    /// @notice Fixed at 1 for immutable Engines; replacement is identified by its new address.
     function executionRevision() external view returns (uint64);
     function execute(address tokenIn, address tokenOut, uint256 amountIn, bytes calldata route)
         external

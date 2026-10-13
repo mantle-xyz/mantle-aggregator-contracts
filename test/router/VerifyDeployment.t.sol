@@ -399,28 +399,27 @@ contract VerifyDeploymentTest is Test {
         _expectPlan("roles");
         vm.prank(address(timelock));
         router.setRoles(operator, address(0x1001));
-        vm.mockCall(address(engine), abi.encodeCall(RouterEngine.ROUTER, ()), abi.encode(operator));
-        _expectPlan("bindings");
+        vm.mockCall(address(engine), abi.encodeWithSignature("ROUTER()"), abi.encode(operator));
+        _expectPlan("engineIdentity");
         vm.clearMockedCalls();
         vm.mockCall(address(router), abi.encodeWithSignature("wrappedNative()"), abi.encode(operator));
         _expectPlan("wrappedNative");
     }
 
     function testRejectsLimitsAndVersionDrift() public freshInputs {
-        string[8] memory selectors = [
+        string[7] memory selectors = [
             "MAX_INSTRUCTIONS()",
             "MAX_JIT_CANDIDATES()",
             "MAX_MERGE_INPUTS()",
             "MAX_ROUTE_BYTES()",
             "MAX_QUOTE_GAS()",
             "QUOTE_GAS_RESERVE()",
-            "INTERFACE_VERSION()",
-            "executionRevision()"
+            "INTERFACE_VERSION()"
         ];
-        uint256[8] memory changed = [uint256(33), 9, 3, 65537, 2000001, 50001, 2, 2];
+        uint256[7] memory changed = [uint256(33), 9, 3, 65537, 2000001, 50001, 2];
         for (uint256 i; i < selectors.length; ++i) {
             vm.mockCall(address(engine), abi.encodeWithSignature(selectors[i]), abi.encode(changed[i]));
-            _expectPlan("engineState");
+            _expectPlan(i < 6 ? bytes32("engineIdentity") : bytes32("engineState"));
             vm.clearMockedCalls();
         }
     }
@@ -440,16 +439,21 @@ contract VerifyDeploymentTest is Test {
     }
 
     function testRejectsImplementationSlotAndRuntimeIdentityDrift() public freshInputs {
-        address[3] memory proxies = [address(router), address(engine), address(registry)];
+        address[2] memory proxies = [address(router), address(registry)];
         for (uint256 i; i < proxies.length; ++i) {
             bytes32 original = vm.load(proxies[i], IMPLEMENTATION_SLOT);
             vm.store(proxies[i], IMPLEMENTATION_SLOT, bytes32(uint256(uint160(operator))));
             _expectPlan("proxyIdentity");
             vm.store(proxies[i], IMPLEMENTATION_SLOT, original);
         }
-        address implementation = address(uint160(uint256(vm.load(address(engine), IMPLEMENTATION_SLOT))));
+        address implementation = address(uint160(uint256(vm.load(address(router), IMPLEMENTATION_SLOT))));
         vm.etch(implementation, hex"00");
         _expectPlan("proxyIdentity");
+    }
+
+    function testRejectsEngineRuntimeDrift() public freshInputs {
+        vm.etch(address(engine), bytes.concat(address(engine).code, hex"00"));
+        _expectPlan("engineIdentity");
     }
 
     function testRejectsFrozenPlanAndReadableFieldTampering() public freshInputs {

@@ -4,6 +4,7 @@ pragma solidity 0.8.28;
 import {Test} from "forge-std/Test.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {BootstrapPlanScript} from "../../script/libraries/BootstrapPlanScript.sol";
+import {EngineChecks} from "../../script/libraries/EngineChecks.sol";
 import {PrepareBootstrapBatch} from "../../script/router/PrepareBootstrapBatch.s.sol";
 import {DeployRouter} from "../../script/router/DeployRouter.s.sol";
 import {DeployAdapterRegistry} from "../../script/adapter/DeployAdapterRegistry.s.sol";
@@ -227,16 +228,16 @@ contract BootstrapTest is Test {
         _cleanup(batch);
     }
 
-    function testCheckRejectsChangedEngineLimitsOrImplementation() public freshInputs {
+    function testCheckRejectsChangedEngineLimitsOrRuntime() public freshInputs {
         PrepareBootstrapBatch.Batch memory batch = script.run();
         _schedule(batch);
         vm.warp(block.timestamp + 48 hours);
         vm.setEnv("BOOTSTRAP_CHECK_FILE", _batchPath(batch));
-        vm.mockCall(address(engine), abi.encodeCall(RouterEngine.MAX_QUOTE_GAS, ()), abi.encode(uint32(300_000)));
-        _expectPlan("engineState");
+        vm.mockCall(address(engine), abi.encodeWithSignature("MAX_QUOTE_GAS()"), abi.encode(uint32(300_000)));
+        _expectPlan("engineIdentity");
         vm.clearMockedCalls();
-        vm.store(address(engine), IMPLEMENTATION_SLOT, bytes32(uint256(uint160(address(new RouterEngine())))));
-        _expectPlan("proxyIdentity");
+        vm.etch(address(engine), bytes.concat(address(engine).code, hex"00"));
+        _expectPlan("engineIdentity");
         _cleanup(batch);
     }
 
@@ -245,16 +246,114 @@ contract BootstrapTest is Test {
         vm.writeJson(vm.toString(block.chainid + 1), routerPath, ".chainId");
         _expectPlan("chainId");
         vm.writeFile(routerPath, original);
-        vm.writeJson(
-            string.concat("\"", vm.toString(bytes32(uint256(1))), "\""), routerPath, ".engineImplementationCodehash"
-        );
-        _expectPlan("proxyIdentity");
+        vm.writeJson(string.concat("\"", vm.toString(bytes32(uint256(1))), "\""), routerPath, ".engineCodehash");
+        _expectPlan("engineIdentity");
         vm.writeFile(routerPath, original);
         vm.etch(pairs[0].executor, hex"");
         vm.expectRevert(
             abi.encodeWithSelector(BootstrapPlanScript.InvalidAdapter.selector, uint256(0), bytes32("code"))
         );
         script.run();
+        _cleanupInputs();
+    }
+
+    function testRejectsChangedEngineCodeEvenWithMatchingManifestHash() public freshInputs {
+        vm.etch(address(engine), bytes.concat(address(engine).code, hex"00"));
+        vm.writeJson(string.concat('"', vm.toString(address(engine).codehash), '"'), routerPath, ".engineCodehash");
+        _expectPlan("engineIdentity");
+        _cleanupInputs();
+    }
+
+    function testRejectsSameLengthEngineCodeEvenWithMatchingManifestHash() public freshInputs {
+        bytes memory code = address(engine).code;
+        uint256 offset = code.length - 1;
+        string memory artifact = vm.readFile(vm.getArtifactPathByCode(vm.getCode("RouterEngine.sol:RouterEngine")));
+        string memory prefix = ".deployedBytecode.immutableReferences";
+        string[] memory keys = vm.parseJsonKeys(artifact, prefix);
+        for (uint256 i; i < keys.length; ++i) {
+            EngineChecks.ImmutableReference[] memory references = abi.decode(
+                vm.parseJson(artifact, string.concat(prefix, ".", keys[i])), (EngineChecks.ImmutableReference[])
+            );
+            for (uint256 j; j < references.length; ++j) {
+                assertTrue(offset < references[j].start || offset >= references[j].start + references[j].length);
+            }
+        }
+        code[offset] ^= bytes1(uint8(1));
+        vm.etch(address(engine), code);
+        assertEq(address(engine).code.length, code.length);
+        vm.writeJson(string.concat('"', vm.toString(address(engine).codehash), '"'), routerPath, ".engineCodehash");
+        _expectPlan("engineIdentity");
+        _cleanupInputs();
+    }
+
+    function testRuntimeIdentityRejectsInconsistentImmutableReferences() public freshInputs {
+        assertTrue(EngineChecks.matchesRuntime(vm, address(engine)));
+        string memory artifact = vm.readFile(vm.getArtifactPathByCode(vm.getCode("RouterEngine.sol:RouterEngine")));
+        string memory prefix = ".deployedBytecode.immutableReferences";
+        string[] memory keys = vm.parseJsonKeys(artifact, prefix);
+        bool changed;
+        for (uint256 i; i < keys.length; ++i) {
+            EngineChecks.ImmutableReference[] memory references = abi.decode(
+                vm.parseJson(artifact, string.concat(prefix, ".", keys[i])), (EngineChecks.ImmutableReference[])
+            );
+            if (references.length < 2) continue;
+            bytes memory code = address(engine).code;
+            code[references[0].start + 31] ^= bytes1(uint8(1));
+            vm.etch(address(engine), code);
+            changed = true;
+            break;
+        }
+        assertTrue(changed, "Engine must have a repeated immutable reference for this regression");
+        assertFalse(EngineChecks.matchesRuntime(vm, address(engine)));
+        _cleanupInputs();
+    }
+
+    function testRuntimeIdentityRejectsMaskedUpperBitsInImmutableWords() public freshInputs {
+        string memory artifact = vm.readFile(vm.getArtifactPathByCode(vm.getCode("RouterEngine.sol:RouterEngine")));
+        string memory prefix = ".deployedBytecode.immutableReferences";
+        string[] memory keys = vm.parseJsonKeys(artifact, prefix);
+        bytes memory code = address(engine).code;
+        bool changed;
+        for (uint256 i; i < keys.length; ++i) {
+            EngineChecks.ImmutableReference[] memory references = abi.decode(
+                vm.parseJson(artifact, string.concat(prefix, ".", keys[i])), (EngineChecks.ImmutableReference[])
+            );
+            uint256 offset = references[0].start;
+            bytes32 value;
+            assembly ("memory-safe") { value := mload(add(add(code, 32), offset)) }
+            if (value != bytes32(uint256(32))) continue;
+            for (uint256 j; j < references.length; ++j) {
+                code[references[j].start] = bytes1(uint8(1));
+            }
+            changed = true;
+            break;
+        }
+        assertTrue(changed, "Engine must expose the max-instructions immutable");
+        vm.etch(address(engine), code);
+        assertEq(engine.MAX_INSTRUCTIONS(), 32, "Getter masks the forged upper bits");
+        assertFalse(EngineChecks.matchesRuntime(vm, address(engine)));
+        vm.writeJson(string.concat('"', vm.toString(address(engine).codehash), '"'), routerPath, ".engineCodehash");
+        _expectPlan("engineIdentity");
+        _cleanupInputs();
+    }
+
+    function testRejectsChangedEngineConstructorArguments() public freshInputs {
+        bytes memory changed = abi.encode(
+            address(router), IAdapterRegistry(address(registry)), RouterEngine.Limits(32, 8, 4, 65_536, 300_000, 50_000)
+        );
+        vm.writeJson(string.concat('"', vm.toString(changed), '"'), routerPath, ".engineConstructorArguments");
+        _expectPlan("engineState");
+        _cleanupInputs();
+    }
+
+    function testRejectsRouterAndRegistryImplementationSlotChanges() public freshInputs {
+        address[2] memory proxies = [address(router), address(registry)];
+        for (uint256 i; i < proxies.length; ++i) {
+            bytes32 original = vm.load(proxies[i], IMPLEMENTATION_SLOT);
+            vm.store(proxies[i], IMPLEMENTATION_SLOT, bytes32(uint256(uint160(operator))));
+            _expectPlan("proxyIdentity");
+            vm.store(proxies[i], IMPLEMENTATION_SLOT, original);
+        }
         _cleanupInputs();
     }
 

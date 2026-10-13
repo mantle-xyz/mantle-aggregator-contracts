@@ -247,9 +247,26 @@ expect_pass 'a new interface view implemented as pure with different parameter n
 mutate AggregatorRouter '.abi |= map(if .name == "newInterfaceView" then .outputs[0].type = "address" else . end)'
 expect_failure 'a new interface method with incompatible return types' 'IAggregatorRouter is not implemented by AggregatorRouter'
 reset_case
-add_function IRouterEngine "${new_function//\"view\"/\"nonpayable\"}" 'newInterfaceView(uint256)'
-add_function RouterEngine "$new_function" 'newInterfaceView(uint256)'
+add_function IAggregatorRouter "${new_function//\"view\"/\"nonpayable\"}" 'newInterfaceView(uint256)'
+add_function AggregatorRouter "$new_function" 'newInterfaceView(uint256)'
 expect_pass 'a new interface nonpayable method implemented as view'
+
+# Engine API additions need a deliberate architecture/baseline review, even when selector-compatible.
+for signature in 'initialize()' 'upgradeToAndCall(address,bytes)' 'governance()' 'newEngineView()'; do
+  reset_case
+  case "$signature" in
+    'upgradeToAndCall(address,bytes)') entry='{type:"function",name:"upgradeToAndCall",inputs:[{name:"implementation",type:"address"},{name:"data",type:"bytes"}],outputs:[],stateMutability:"payable"}' ;;
+    'governance()') entry='{type:"function",name:"governance",inputs:[],outputs:[{name:"",type:"address"}],stateMutability:"view"}' ;;
+    *) entry="{type:\"function\",name:\"${signature%()}\",inputs:[],outputs:[],stateMutability:\"nonpayable\"}" ;;
+  esac
+  add_function RouterEngine "$entry" "$signature"
+  expect_failure "an unexpected Engine $signature entrypoint" 'RouterEngine immutable callable surface changed'
+done
+for entry_type in receive fallback; do
+  reset_case
+  mutate RouterEngine ".abi += [{type:\"$entry_type\",stateMutability:\"payable\"}]"
+  expect_failure "an unexpected Engine $entry_type entrypoint" 'RouterEngine immutable callable surface changed'
+done
 
 reset_case
 fixture="$scratch/test/fixtures/interface-abi/AggregatorRouter.json"

@@ -57,7 +57,7 @@ abstract contract RouterGovernance is Initializable, ReentrancyGuardTransient {
         return _governanceStorage().swapPaused;
     }
 
-    /// @notice Also guards Engine upgrades during Router funding and final payout.
+    /// @notice Reports the active Router execution context, including funding and final payout.
     function executionActive() public view returns (bool) {
         return _reentrancyGuardEntered();
     }

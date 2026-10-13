@@ -87,7 +87,7 @@ contract AggregatorRouter is RouterFees, UUPSUpgradeable {
         return _routerStorage().engine;
     }
 
-    /// @notice Invalidates prepared calls after either proxy upgrades or the Engine binding changes.
+    /// @notice Invalidates prepared calls after the Router proxy upgrades or the immutable Engine binding changes.
     /// Fee-policy changes are independently bound by expectedFeePolicyHash.
     function executionVersion() public view returns (bytes32) {
         RouterStorage storage s = _routerStorage();
