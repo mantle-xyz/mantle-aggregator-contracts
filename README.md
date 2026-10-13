@@ -7,7 +7,9 @@ gates. The V1 implementation lives on `develop`; this branch does not inherit it
 
 The swap subsystem separates entry and settlement in `src/router/` from route execution in
 `src/engine/`. Shared integration contracts live in `src/interfaces/`. Its scope, integration ABI,
-and design baseline are in the [Router and Engine implementation guide](src/router/README.md). The
+and design baseline are in the [Router and Engine implementation guide](src/router/README.md).
+The [swap integration contract](src/interfaces/README.md) records the accepted execution-version binding
+and the M7 prepare / M8 event-projection adaptation checklist. The
 [adapter subsystem](src/adapter/README.md) implements the Registry and production Quoter/Executor
 pairs for six external DEX sources; Router and Engine use their shared integration interfaces. `src/MantleAggregator.sol` is an empty placeholder, independent
 of the AggregatorRouter proxy.

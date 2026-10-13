@@ -175,8 +175,11 @@ settlement event; repeated routes in one transaction remain separate executions.
 instruction index nor the route hash is a unique execution ID. Later execution or settlement
 failure reverts all logs from that swap along with its funds.
 The event and positional errors are part of the published interface ABI. Off-chain decoders must
-use `IRouterEngine`/`IAggregatorRouter` and the reviewed ABI fixtures, including argument types and
-event indexing, rather than infer selectors from the design's abbreviated names.
+use the `AggregatorRouter` implementation ABI for settlement events and custom errors, and
+`IRouterEngine` for `HopExecuted`, including argument types and event indexing.
+`IAggregatorRouter` publishes callable functions but does not declare `SwapSettled` or Router errors.
+The [M7/M8 integration guide](../interfaces/README.md) specifies the artifact paths and projection rules;
+do not infer selectors from the design's abbreviated names.
 
 ## Conformance coverage
 

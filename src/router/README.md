@@ -20,13 +20,18 @@ The baseline is the server `refactor` design at
 - [Protocol integration](https://github.com/mantle-xyz/mantle-aggregator-server/blob/e35e181bc4a2aa706eb8a543966a6c394f983f52/docs/modules/protocol-integration.md)
 - [Router execution and settlement](https://github.com/mantle-xyz/mantle-aggregator-server/blob/e35e181bc4a2aa706eb8a543966a6c394f983f52/docs/modules/router-and-settlement.md)
 
-Agreed changes from that baseline:
+Engine follows the baseline: its code and configuration are immutable; changes deploy a replacement
+Engine and use governed Router rebinding.
 
-1. Engine configuration and code are immutable; changes deploy a replacement Engine and use governed Router rebinding.
+Agreed phase-one decisions and extensions to that baseline:
+
+1. Retain that immutable Engine model; only Router uses a UUPS proxy.
 2. Phase one has no strategy entrypoint, admission management, order identities, signature logic,
    cancellation/progress state, or strategy fee product. Future extension is an architecture
    constraint, not dormant order functionality in this implementation.
 3. Every prepared swap binds an execution version. Router upgrades and Engine rebinding invalidate old prepares.
+   This is an explicitly accepted extension to the baseline's off-chain Engine tracking, retained after
+   removing the Engine proxy. It is part of the phase-one integration contract, not an optional client field.
 4. One Router pause flag guards the phase-one swap flow; separate strategy pause controls are not
    implemented before a strategy entrypoint exists.
 5. Historical fee-recipient addresses remain permanently excluded from Engine binding, including
@@ -48,7 +53,7 @@ Section numbers refer to **Router execution and settlement**, except where noted
 
 | Area | Design reference | Implemented boundary |
 | --- | --- | --- |
-| Upgrade and phase-one scope | Sections 1.1, 11.3 | Router remains UUPS and Engine follows the immutable deployment/replacement model. Execution-version binding and swap-only scope supersede the strategy-entrypoint portions of the baseline. |
+| Upgrade and phase-one scope | Sections 1.1, 11.3 | Router remains UUPS and Engine follows the immutable deployment/replacement model. Execution-version binding extends the prepare rules; phase one omits strategy entrypoints. |
 | Request and graph acceptance | Sections 5.2-5.4, 10 | Positive input is required; `minAmountOut = 0` and multi-hop routes returning to the input asset are accepted. Every hop must exchange distinct assets. |
 | Validation order | Sections 3, 5, 6; compilation Sections 7.4, 9.2 | Funding precedes Engine structural validation; all failures roll back funding. "Before external calls" means before protocol quote/execution, not before token funding calls. Protocol-specific payload checks occur in the corresponding Quoter/Executor. |
 | Candidate gas failure | Section 8.1 | A Quoter exhausting its registered cap is a failed quote. Insufficient transaction gas to evaluate a candidate causes `InsufficientQuoteGas`, not silent candidate omission. |
@@ -58,8 +63,11 @@ Section numbers refer to **Router execution and settlement**, except where noted
 | Logs and error decoding | Sections 9.2, 10, 11.1 | Use the published `SwapSettled`, `HopExecuted` and positional error ABI; see the Engine guide for indexing and rollback rules. |
 
 The candidate-gas distinction, hash encoding, positional logs/errors and historical-address
-constraint are integration details to carry into the shared server specification. Protocol adapters
-remain responsible for their protocol-specific validation and the shared payment/callback ABI.
+constraint are integration details to carry into the shared server specification. The
+[swap integration contract](../interfaces/README.md) provides the version-binding design amendment,
+exact request/receipt/event boundary, M7/M8 adaptation responsibilities, and acceptance checklist.
+Recording that agreement here does not establish that the server implementation has adopted it.
+Protocol adapters remain responsible for their protocol-specific validation and the shared payment/callback ABI.
 
 ## Source boundaries
 
@@ -129,6 +137,9 @@ including the compiled route, recipient and protections.
 `ExecutionReceipt` and `SwapSettled` report execution version, route hash, payer, recipient,
 assets, amountIn, fee-policy hash, fee token, gross, fee and net. They contain no order fields.
 The event indexes route hash, payer and recipient and includes the complete receipt.
+Neither the receipt nor this settlement event contains an Engine address field; `executionVersion`
+indirectly binds the selected Engine. See the [M8 projection contract](../interfaces/README.md#m8-event-projection)
+for the event ABI source, historical identity, and reorganization handling.
 
 ## ABI compatibility boundary
 
@@ -303,7 +314,10 @@ keccak256: 0x8fb29b6144843ca157f148d98e30c76ee18bf054b82c20eaeb100c72b9c226bf
 Router upgrades and every Engine rebinding increment the Router revision. Failed operations roll
 back the revision bump. Rebinding to a previous Engine or returning to an older Router implementation
 does not revive prepared calls from before the intervening change. A newly deployed Engine does not
-change the active execution version until governance binds it.
+change the active execution version until governance binds it. Even rebinding the same Engine address
+increments the Router revision. This hash is not a digest of all mutable protocol state: fee policies
+are bound independently, while pause state, Registry admission and market state must still pass
+simulation and execution checks. See the [invalidation table](../interfaces/README.md#version-and-invalidation-rules).
 
 `INTERFACE_VERSION` identifies the Router/Engine call contract. `FORMAT_VERSION` identifies route
 bytes; these are separate concepts. Router checks Engine interface compatibility both on binding
