@@ -56,9 +56,9 @@ contract MoeAdaptersTest is Test {
         for (uint256 i; i < 2; ++i) {
             (address input, address output) = i == 0 ? (address(a), address(b)) : (address(b), address(a));
             uint256 quoted = cq.quoteExactIn(input, output, 1e18, "");
-            uint256 actual = engine.execute(address(ce), input, output, 1e18, "");
+            (uint256 actual, uint256 remaining) = engine.executeAndInspect(address(ce), input, output, 1e18, "");
             assertEq(actual, quoted);
-            assertTrue(engine.contextClosed());
+            assertEq(remaining, 0);
         }
     }
 
@@ -83,57 +83,83 @@ contract MoeAdaptersTest is Test {
         assertEq(a.balanceOf(address(engine)), beforeIn - 1e18);
     }
 
-    function testClassicRejectsPayloadAndMissingOrWrongPair() public {
-        vm.expectRevert();
+    function testClassicRejectsPayloadAndMissingPair() public {
+        vm.expectRevert(AdapterBase.InvalidPayload.selector);
         cq.quoteExactIn(address(a), address(b), 1e18, hex"00");
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidPayload.selector);
         engine.execute(address(ce), address(a), address(b), 1e18, hex"00");
         cf.setPair(address(0));
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidVenue.selector);
         cq.quoteExactIn(address(a), address(b), 1e18, "");
-        cf.setPair(address(new ClassicPairFixture(address(a), address(new Token("C")))));
-        vm.expectRevert();
+    }
+
+    /// @dev The wrong pair is funded, so only the token venue check can reject it.
+    function testClassicRejectsFundedPairWithWrongTokens() public {
+        Token c = new Token("C");
+        ClassicPairFixture wrong = new ClassicPairFixture(address(a), address(c));
+        a.mint(address(wrong), 1e24);
+        c.mint(address(wrong), 1e24);
+        wrong.sync();
+        cf.setPair(address(wrong));
+        vm.expectRevert(AdapterBase.InvalidVenue.selector);
+        cq.quoteExactIn(address(a), address(b), 1e18, "");
+        vm.expectRevert(AdapterBase.InvalidVenue.selector);
         engine.execute(address(ce), address(a), address(b), 1e18, "");
     }
 
     function testClassicRejectsZeroReservesAndInvalidAmounts() public {
         ClassicPairFixture empty = new ClassicPairFixture(address(a), address(b));
         cf.setPair(address(empty));
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidVenue.selector);
         cq.quoteExactIn(address(a), address(b), 1, "");
         cf.setPair(address(cp));
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidTokens.selector);
         cq.quoteExactIn(address(a), address(a), 1e18, "");
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidAmount.selector);
         cq.quoteExactIn(address(a), address(b), 0, "");
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidAmount.selector);
         cq.quoteExactIn(address(a), address(b), type(uint256).max, "");
     }
 
+    /// @dev A pair with no input reserve must not quote its whole output reserve.
+    function testClassicRejectsOneSidedReservePair() public {
+        ClassicPairFixture pair = new ClassicPairFixture(address(a), address(b));
+        b.mint(address(pair), 1e24);
+        pair.sync();
+        cf.setPair(address(pair));
+        vm.expectRevert(AdapterBase.InvalidVenue.selector);
+        cq.quoteExactIn(address(a), address(b), 1e18, "");
+        vm.expectRevert(AdapterBase.InvalidVenue.selector);
+        engine.execute(address(ce), address(a), address(b), 1e18, "");
+    }
+
+    /// @dev The fixture prices X and Y asymmetrically, so a quote for the wrong direction mismatches.
     function testLBQuoteAndExecutionBothDirections() public {
         for (uint256 i; i < 2; ++i) {
-            (address input, address output) = i == 0 ? (address(a), address(b)) : (address(b), address(a));
+            // Y is token a and X is token b: a -> b swaps Y for X.
+            (address input, address output, uint256 expected) =
+                i == 0 ? (address(a), address(b), 4995e14) : (address(b), address(a), 999e15);
             uint256 quoted = lq.quoteExactIn(input, output, 1e18, abi.encodePacked(uint16(20)));
-            assertEq(engine.execute(address(le), input, output, 1e18, abi.encodePacked(uint16(20))), quoted);
-            assertTrue(engine.contextClosed());
+            assertEq(quoted, expected);
+            (uint256 actual, uint256 remaining) =
+                engine.executeAndInspect(address(le), input, output, 1e18, abi.encodePacked(uint16(20)));
+            assertEq(actual, quoted);
+            assertEq(remaining, 0);
         }
     }
 
-    function testLBRejectsPartialQuoteAndSwapRollsBackFunding() public {
+    function testLBRejectsPartialQuoteAndSwap() public {
         lp.setCapacity(1e17);
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.IncompleteInput.selector);
         lq.quoteExactIn(address(a), address(b), 1e18, hex"0014");
-        uint256 beforeIn = a.balanceOf(address(engine));
-        vm.expectRevert();
-        engine.execute(address(le), address(a), address(b), 1e18, hex"0014");
-        assertEq(a.balanceOf(address(engine)), beforeIn);
-        assertTrue(engine.contextClosed());
+        bytes memory reason = engine.executeExpectingRevert(address(le), address(a), address(b), 1e18, hex"0014");
+        assertEq(reason, abi.encodeWithSignature("Error(string)", "insufficient depth"));
     }
 
     function testLBHookFailureIsExecutionFailureNotQuoteFailure() public {
         lp.setHookReverts(true);
         assertGt(lq.quoteExactIn(address(a), address(b), 1e18, hex"0014"), 0);
-        vm.expectRevert();
+        vm.expectRevert(bytes("hook rejected"));
         engine.execute(address(le), address(a), address(b), 1e18, hex"0014");
         assertEq(lp.swaps(), 0);
     }
@@ -157,47 +183,47 @@ contract MoeAdaptersTest is Test {
 
     function testLBRejectsIgnoredPairAndWrongBinStep() public {
         lf.setPair(20, address(lp), true);
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidVenue.selector);
         lq.quoteExactIn(address(a), address(b), 1e18, hex"0014");
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidVenue.selector);
         engine.execute(address(le), address(a), address(b), 1e18, hex"0014");
         lf.setPair(20, address(lp), false);
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidVenue.selector);
         lq.quoteExactIn(address(a), address(b), 1e18, hex"0015");
         lf.setPair(21, address(lp), false);
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidVenue.selector);
         engine.execute(address(le), address(a), address(b), 1e18, hex"0015");
     }
 
     function testLBRejectsWrongTokensAndMissingPair() public {
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidTokens.selector);
         lq.quoteExactIn(address(a), address(0x123), 1e18, hex"0014");
         lf.setPair(20, address(0), false);
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidVenue.selector);
         lq.quoteExactIn(address(a), address(b), 1e18, hex"0014");
     }
 
     function testLBRejectsOverflowAndPayloadLength() public {
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidAmount.selector);
         lq.quoteExactIn(address(a), address(b), uint256(type(uint128).max) + 1, hex"0014");
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidAmount.selector);
         lq.quoteExactIn(address(a), address(b), 0, hex"0014");
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidPayload.selector);
         lq.quoteExactIn(address(a), address(b), 1, hex"14");
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidPayload.selector);
         lq.quoteExactIn(address(a), address(b), 1, hex"001400");
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidPayload.selector);
         engine.execute(address(le), address(a), address(b), 1, hex"001400");
     }
 
     function testExecutorsRejectDirectCallsAndBadDeployment() public {
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidExecutionContext.selector);
         ce.swap(address(a), address(b), 1e18, "");
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidExecutionContext.selector);
         le.swap(address(a), address(b), 1e18, hex"0014");
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidConfiguration.selector);
         new MoeClassicExecutor(address(0));
-        vm.expectRevert();
+        vm.expectRevert(AdapterBase.InvalidConfiguration.selector);
         new MoeLBQuoter(address(0));
     }
 }
