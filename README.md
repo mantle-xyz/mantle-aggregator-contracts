@@ -37,7 +37,7 @@ Install the same Foundry release used by CI with `foundryup --install v1.8.5`.
 | `src/adapter/` | Adapter registry (UUPS proxy) and the Moe classic, Moe LB, and V3 protocol Quoter/Executor pairs, with their own `interfaces/`; see the [adapter README](src/adapter/README.md) |
 | `src/MantleAggregator.sol` | Empty V2 placeholder, independent of the AggregatorRouter proxy |
 | `script/` | Forge deployment and verification scripts; `script/router/DeployRouter.s.sol` deploys both proxies under the shared timelock and writes a deployment manifest, `script/adapter/` deploys the adapter registry and the protocol pairs, `script/libraries/ScriptBroadcast.sol` resolves the Taskfile signer, and `script/libraries/TimelockChecks.sol` checks the shared governance timelock; the deployment order is in the [deployment scripts guide](script/README.md) |
-| `test/` | `router/` covers Router settlement, governance, and proxy integration; `engine/` covers execution, JIT, and route validation; `adapter/` covers the adapters, their Registry and Engine integration, their deployment scripts, and the opt-in fork suite; `helpers/` holds shared fixtures and mocks; `unit/` and `integration/` cover the placeholder and the deployment scripts; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
+| `test/` | `router/` covers Router settlement, governance, and proxy integration; `engine/` covers execution, JIT, and route validation; `adapter/` covers the adapters, their Registry and Engine integration, their deployment scripts, and the opt-in fork suites (smoke tests plus comparisons with each protocol's official periphery); `helpers/` holds shared fixtures and mocks; `unit/` and `integration/` cover the placeholder and the deployment scripts; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
 | `tools/` | Release gates; `tools/deploy/` is the runtime behind `Taskfile.yaml` |
 | `deploy-config/<NETWORK>/<PROFILE>.yaml` | Network, wallets, and script inputs for one deployment profile |
 | `deployments/` | Deployment records; JSON and log files are ignored by Git |
@@ -67,7 +67,7 @@ forge test --offline --threads 1 --match-path test/router/Bootstrap.t.sol \
 Deployment-script tests call `vm.setEnv`, which changes process-wide environment variables.
 Foundry can interleave tests even with `--threads 1`, so that flag alone does not isolate their
 inputs or shared fixture files. `task Check` discovers the complete local test inventory, excludes
-the opt-in network fork suite, and runs each test in its own process. It rejects empty discovery,
+the opt-in network fork suites (`test/adapter/MantleFork*.t.sol`), and runs each test in its own process. It rejects empty discovery,
 missing results, and unexpected skips. The two external-wallet tests skip in those runs;
 `test/tools/script-broadcast.sh` runs them in dedicated processes.
 

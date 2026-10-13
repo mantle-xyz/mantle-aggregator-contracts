@@ -15,7 +15,7 @@ envs:
   GOVERNANCE_MULTISIG: REPLACE_ME
   ADAPTER_REGISTRY_GUARDIAN: REPLACE_ME
   # DeployAdapters: one factory per protocol, filled once its official source is reviewed.
-  # script/README.md lists the candidates exercised by the fork suite.
+  # script/README.md lists the candidates exercised by the fork suites.
   ADAPTER_MOE_CLASSIC_FACTORY: REPLACE_ME
   ADAPTER_MOE_LB_FACTORY: REPLACE_ME
   ADAPTER_AGNI_FACTORY: REPLACE_ME

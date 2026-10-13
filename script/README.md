@@ -59,8 +59,8 @@ Step 3 depends on nothing else and can run at any point before step 5.
 Collect and review these before any step:
 
 - **Factory addresses.** One per protocol, each with a link to its official source. The committed
-  profiles leave them as `REPLACE_ME`. The fork suite (`test/adapter/MantleFork.t.sol`, Mantle block
-  101698859) exercises these Mantle mainnet factories, which still need their source links:
+  profiles leave them as `REPLACE_ME`. The fork suites (`test/adapter/MantleFork*.t.sol`, Mantle
+  block 101698859) exercise these Mantle mainnet factories, which still need their source links:
 
   | Input | Factory |
   |---|---|
@@ -70,6 +70,11 @@ Collect and review these before any step:
   | `ADAPTER_FLUXION_FACTORY` | `0xF883162Ed9c7E8EF604214c964c678E40c9B737C` |
   | `ADAPTER_OKU_FACTORY` | `0x0d922Fb1Bc191F64970ac40376643808b4B74Df9` |
   | `ADAPTER_FUSIONX_FACTORY` | `0x530d2766D1988CC1c000C8b7d00334c14B69AD71` |
+
+  The oracle suites also check that each factory is the one its protocol's official router uses,
+  and for the four V3 forks the one its official QuoterV2 uses (`factory()`, or `getFactory()` for
+  the LB router, plus `deployer()` against the factory's pool deployer for Agni and FusionX). This
+  supports the review but does not replace an official source.
 
 - **Safe configuration.** The owners and threshold of `GOVERNANCE_MULTISIG` and `OPERATOR_MULTISIG`.
 - **Quote gas.** Each adapter's quote gas limit and `ROUTER_MAX_QUOTE_GAS`, both measured on a fork.
