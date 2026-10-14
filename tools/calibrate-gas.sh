@@ -9,7 +9,7 @@ rm -f deployments/gas-calibration.json
 source "$REPO_ROOT/tools/deploy/config.sh"
 _clear_tool_control_environment
 _clear_profile_script_environment
-_reject_dotenv_overrides "$REPO_ROOT"
+_reject_project_dotenv "$REPO_ROOT"
 unset RPC_URL DEPLOY_RPC_URL
 for tool in forge cast jq python3; do
   command -v "$tool" >/dev/null || { printf 'Missing required tool: %s\n' "$tool" >&2; exit 1; }

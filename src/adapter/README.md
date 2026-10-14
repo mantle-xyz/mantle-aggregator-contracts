@@ -182,7 +182,8 @@ task Check
 task CheckFork
 ```
 
-`MANTLE_RPC_URL` optionally selects an archive-capable RPC. `task CheckFork` explicitly enables all
+`MANTLE_RPC_URL` optionally selects an archive-capable RPC; set it in the shell or before the
+command, because `task CheckFork` refuses to start while a project `.env` exists. It explicitly enables all
 three adapter suites (smoke, Moe oracle, and V3 oracle) plus the integrated swap suite, requires each
 suite to report tests, rejects skips, and records a local JSON report. Direct runs require
 `ADAPTER_FORK=true` for `test/adapter/MantleFork*.t.sol` and `SWAP_FORK=true` for

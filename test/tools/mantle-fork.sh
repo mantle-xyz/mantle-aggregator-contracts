@@ -124,7 +124,6 @@ jq -e '.status == "success" and .stage == "complete" and .rpcVerified == true
 # A caller may select a private archive endpoint, but neither output nor report may disclose it.
 export MANTLE_RPC_URL=https://archive.invalid/private-credential
 export FORK_EXPECT_RPC="$MANTLE_RPC_URL"
-printf 'ADAPTER_FORK=0\nSWAP_FORK=0\nRUN_EXTERNAL_WALLET_TEST=1\n' >"$TEMP_ROOT/.env"
 : >"$FORK_CALL_LOG"
 run_fixture
 [[ "$(cat "$FORK_CALL_LOG")" == "$expected_calls" ]]
@@ -158,15 +157,37 @@ for failure in chain-error wrong-chain block-error missing-block wrong-hash wron
   esac
 done
 unset FORK_TEST_CASE
-# A refused early run replaces a prior successful report with a failed environment result.
-run_fixture
-jq -e '.status == "success"' "$report" >/dev/null
-: >"$FORK_CALL_LOG"
-printf 'FOUNDRY_ETH_RPC_URL=https://wrong.invalid\n' >"$TEMP_ROOT/.env"
-if run_fixture; then
-  printf 'mantle-fork regression: unsafe .env was accepted\n' >&2
-  exit 1
-fi
-[[ ! -s "$FORK_CALL_LOG" ]]
-jq -e '.status == "failed" and .stage == "environment" and .testCount == 0' "$report" >/dev/null
+# Forge would load a project .env automatically, and the project keeps no settings there, so any
+# .env stops the run before the first Forge or RPC call: one that only sets the fork opt-ins this
+# script overrides anyway, and one that sets a Foundry override. A refused early run replaces a
+# prior successful report with a failed environment result.
+dotenv_path="$(cd "$TEMP_ROOT" && pwd -P)/.env"
+for dotenv_case in harmless unsafe; do
+  rm -f "$TEMP_ROOT/.env"
+  run_fixture
+  jq -e '.status == "success"' "$report" >/dev/null
+  : >"$FORK_CALL_LOG"
+  case "$dotenv_case" in
+    harmless) printf 'ADAPTER_FORK=0\nSWAP_FORK=0\nRUN_EXTERNAL_WALLET_TEST=1\n' >"$TEMP_ROOT/.env" ;;
+    unsafe) printf 'FOUNDRY_ETH_RPC_URL=https://wrong.invalid\n' >"$TEMP_ROOT/.env" ;;
+  esac
+  if run_fixture; then
+    printf 'mantle-fork regression: %s .env was accepted\n' "$dotenv_case" >&2
+    exit 1
+  fi
+  # Explicit checks: the macOS system bash 3.2 does not apply set -e to a failing [[ ]].
+  if [[ -s "$FORK_CALL_LOG" ]]; then
+    printf 'mantle-fork regression: Forge or Cast ran despite the %s .env\n' "$dotenv_case" >&2
+    exit 1
+  fi
+  jq -e '.status == "failed" and .stage == "environment" and .testCount == 0' "$report" >/dev/null
+  if ! grep -Fq "found $dotenv_path; this project does not use a .env" "$output"; then
+    printf 'mantle-fork regression: the %s .env refusal was not reported\n' "$dotenv_case" >&2
+    exit 1
+  fi
+  if [[ "$(cat "$output" "$report")" == *private-credential* ]]; then
+    printf 'mantle-fork regression: the %s .env refusal disclosed the RPC endpoint\n' "$dotenv_case" >&2
+    exit 1
+  fi
+done
 printf 'mantle-fork: PASS\n'

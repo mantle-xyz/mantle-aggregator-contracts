@@ -333,7 +333,8 @@ than the snapshot; otherwise retry the task. User-supplied fork block overrides 
 
 The runner temporarily saves the raw RPC evidence under `deployments/.router-verify.*.json` and
 passes its path through the runner-owned `BOOTSTRAP_RPC_EVIDENCE_FILE`. That variable cannot be set
-in a profile or project `.env`, and inherited values are cleared. The temporary file is removed when
+in a profile, inherited values are cleared, and the runner refuses to start while a project `.env`
+exists. The temporary file is removed when
 the script exits, including failure. The Solidity script validates this evidence against the frozen
 plan and pinned chain state; it does not fetch independent RPC evidence when run directly. Always use
 the Task entry point. Neither a local receipt nor current generation inputs replace the reviewed plan.
