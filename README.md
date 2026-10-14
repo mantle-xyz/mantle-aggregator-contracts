@@ -98,6 +98,8 @@ Mantle mainnet block **101698859**, hash
 The runner verifies the chain and block, requires all four suites to run without skips, and saves
 `deployments/mantle-fork-report.json`. It needs no private key and has no broadcast mode.
 `task Check` remains offline; it excludes these suites and tests the fork runner with mocked RPC.
+Both tasks clear inherited `FOUNDRY_*`, `DAPP_*`, and `ETH_*` settings and refuse to start while a
+project `.env` exists, so set `MANTLE_RPC_URL` in the shell or before the command, as shown above.
 
 The existing suite covers all six source bindings in both directions. The integrated suite uses
 production Router, Engine, Registry, and Adapters with real historical pools for multi-hop,
@@ -121,9 +123,14 @@ What each gate protects:
   (49,152 bytes). Test, script, and mock artifacts are excluded.
 - `check-dependency-locks.sh` requires `.gitmodules`, gitlinks, submodule HEADs, tags, and
   `foundry.lock` to agree, and the dependency worktrees to be clean. The dependency set is fixed to
-  the three pinned libraries, so an unpinned addition fails. Each import prefix must resolve to its
-  pinned library; `@openzeppelin/contracts/` may not point at the copy nested inside the
-  upgradeable library.
+  the three pinned libraries, so an unpinned addition fails. `remappings.txt` must declare each
+  locked remapping exactly once. The remappings Forge actually applies in the default and
+  production profiles (`forge remappings`, which merges `remappings.txt`, `foundry.toml`,
+  environment variables such as `FOUNDRY_REMAPPINGS`, and remappings auto-detected under `lib/`)
+  may contain nothing else that equals, extends, or is a prefix of `forge-std/`,
+  `@openzeppelin/contracts/`, or `@openzeppelin/contracts-upgradeable/`, with or without a context.
+  In particular, `@openzeppelin/contracts/` may not point at the copy nested inside the upgradeable
+  library. Run outside `task Check`, the gate reports what a build in the calling shell would use.
 - `check-storage-layout.sh` compares compiled production layouts and Router/Registry ERC-7201 struct
   probes against fixtures in `test/fixtures/storage-layout/`, with hashes pinned in the script.
   Engine must have no persistent business storage. Namespace tests separately check actual proxy
@@ -152,7 +159,9 @@ When a production contract is added, list it in `check-contract-sizes.sh`,
 Executor and Quoter contracts. The storage-layout gate covers the first four, including the
 namespaced structs of the Router and the registry and the Engine's explicitly empty storage layout;
 the adapter contracts are deliberately left out of it. The nested submodules under
-`lib/openzeppelin-contracts-upgradeable/lib` are not compiled, so `--recursive` is not needed.
+`lib/openzeppelin-contracts-upgradeable/lib` are not compiled, so `--recursive` is not needed. A
+recursive checkout still passes `check-dependency-locks.sh`: Forge exposes the nested copies only
+under other aliases and keeps serving the protected prefixes from the pinned libraries.
 
 ## Deploy
 
@@ -215,8 +224,11 @@ never committed; an `rpcUrl` in the profile still wins.
 ### Runner safeguards
 
 - Before every run, the runner unsets `FOUNDRY_*`, `DAPP_*`, and `ETH_*` variables in any letter
-  case, AWS KMS selections, and the script inputs of any previous run. It refuses to start when the
-  project `.env` would hand any of them back to Forge.
+  case, AWS KMS selections, and the script inputs of any previous run. The project does not use a
+  `.env`, and Forge would load one from the project root automatically, so the runner refuses to
+  start while anything exists at that path, whatever its content or file type. Keep deployment
+  inputs in the profile, pass the RPC endpoint through `DEPLOY_RPC_URL`, and export any other tool
+  setting, such as an explorer API key, in the shell.
 - After `--`, only `--broadcast`, `--verify`, `--slow`, `--non-interactive`, and the verbosity
   flags are accepted, so wallet and RPC settings cannot be overridden on the command line.
   Read-only tasks also reject `--broadcast` and `--verify`.

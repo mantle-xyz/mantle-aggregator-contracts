@@ -55,20 +55,21 @@ _clear_profile_script_environment() {
   done <<<"$names"
 }
 
-# Forge loads <project root>/.env at startup and keeps every variable it finds there that is not
-# already set, so a name the runner scrubbed would come straight back from it: a FOUNDRY_* setting
-# would change the deployed bytecode, a *_PRIVATE_KEY or BROADCAST_* value the signer. Such a .env
-# fails the run. Any line that looks like an assignment counts, so the scan errs towards refusing.
-_reject_dotenv_overrides() {
-  local dotenv="$1/.env" name
-  [[ -e "$dotenv" || -L "$dotenv" ]] || return 0
-  [[ -f "$dotenv" && -r "$dotenv" ]] || deploy_config_error "project .env is not a readable file" || return 1
-  while IFS= read -r name; do
-    if _tool_control_name "$name" || _profile_script_name "$name"; then
-      deploy_config_error "project .env sets $name, which Forge would restore after the runner scrubbed it" \
-        || return 1
-    fi
-  done < <(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?([^=[:space:]#]+)[[:space:]]*=.*/\2/p' "$dotenv")
+# Forge loads <project root>/.env automatically and keeps every variable it finds there that is not
+# already set, so a .env could hand back a name the caller just scrubbed: a FOUNDRY_* setting could
+# change the compiled bytecode, a *_PRIVATE_KEY or BROADCAST_* value the signer. The project keeps
+# no settings in a .env, so any entry at that path fails the run: a file of any content, a
+# directory, or a symlink, even a dangling one. Nothing is read, so no encoding detail such as a
+# byte-order mark or CRLF line endings can change the outcome. Every caller runs this check before
+# its first Forge call.
+_reject_project_dotenv() {
+  local dotenv="$1/.env"
+  [[ ! -e "$dotenv" && ! -L "$dotenv" ]] \
+    || deploy_config_error "found $dotenv; this project does not use a .env, and Forge would load it automatically.
+  Deployment inputs belong in deploy-config/<NETWORK>/<PROFILE>.yaml, with operator-local values in a
+  git-ignored local-<name>.yaml profile, and the deployment RPC endpoint in DEPLOY_RPC_URL. Export any
+  other tool setting, such as an explorer API key, in the shell instead, then remove the .env." \
+    || return 1
 }
 
 _safe_segment() {
@@ -240,7 +241,7 @@ prepare_deploy_task() {
   shift 3
   _clear_tool_control_environment || return 1
   _clear_profile_script_environment || return 1
-  _reject_dotenv_overrides "$root_dir" || return 1
+  _reject_project_dotenv "$root_dir" || return 1
   DEPLOY_CONFIG_YAML="$(resolve_config_yaml "$root_dir" "$network" "$profile")" || return 1
   load_deploy_profile "$DEPLOY_CONFIG_YAML" || return 1
   [[ "$DEPLOY_NETWORK_NAME" == "$network" ]] \

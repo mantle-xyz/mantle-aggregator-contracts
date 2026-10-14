@@ -7,10 +7,16 @@ LOCK_FILE="$ROOT_DIR/foundry.lock"
 REMAPPINGS_FILE="$ROOT_DIR/remappings.txt"
 # The complete dependency set. A library outside this list has no pinned tag or revision below.
 DEPENDENCIES="lib/forge-std lib/openzeppelin-contracts lib/openzeppelin-contracts-upgradeable"
+# The only remapping allowed to serve each protected import prefix, written as Forge prints it.
+LOCKED_REMAPPINGS=(
+    'forge-std/=lib/forge-std/src/'
+    '@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/'
+    '@openzeppelin/contracts-upgradeable/=lib/openzeppelin-contracts-upgradeable/contracts/'
+)
 export GIT_NO_LAZY_FETCH=1
 
 fail() {
-    printf 'FAIL: %s\n' "$1" >&2
+    printf 'FAIL: %s\n' "$*" >&2
     exit 1
 }
 
@@ -109,11 +115,75 @@ check_remapping() {
         }
     ' "$REMAPPINGS_FILE")"
     [[ "$actual" == "$expected" ]] ||
-        fail "$prefix remapping must appear exactly once as: $expected"
+        fail "$prefix remapping must appear exactly once in remappings.txt as: $expected"
+}
+
+is_locked_remapping() {
+    local locked
+
+    for locked in "${LOCKED_REMAPPINGS[@]}"; do
+        [[ "$1" != "$locked" ]] || return 0
+    done
+    return 1
+}
+
+# Prints the locked remapping whose protected prefix overlaps the given prefix: the same prefix, a
+# sub-path such as @openzeppelin/contracts/governance/, or a parent or partial prefix such as
+# @openzeppelin/. Either string being a prefix of the other counts.
+overlapped_locked_remapping() {
+    local prefix="$1"
+    local locked protected
+
+    for locked in "${LOCKED_REMAPPINGS[@]}"; do
+        protected="${locked%%=*}"
+        if [[ "$prefix" == "$protected"* || "$protected" == "$prefix"* ]]; then
+            printf '%s\n' "$locked"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# remappings.txt is only one input. Forge merges it with FOUNDRY_REMAPPINGS or DAPP_REMAPPINGS,
+# foundry.toml (including profile sections and ~/.foundry/foundry.toml), and the remappings it
+# auto-detects in the library directories, and forge remappings prints the merged list. A build
+# without remapping flags hands the compiler a subset of these entries (it drops, for example, a
+# later entry nested under an earlier one) plus absolute-path copies of context-qualified entries,
+# so checking this list covers the build. Forge runs from the project root, so the project .env
+# and inherited FOUNDRY_* and DAPP_* variables apply exactly as in a build from the same shell;
+# --profile pins only the profile, even when FOUNDRY_PROFILE is set in another letter case.
+check_effective_remappings() {
+    local profile="$1"
+    local remappings remapping prefix locked count
+
+    remappings="$(cd "$ROOT_DIR" && forge remappings --root "$ROOT_DIR" --profile "$profile")" ||
+        fail "forge remappings failed for the $profile profile"
+    while IFS= read -r remapping; do
+        [[ -n "$remapping" ]] || continue
+        [[ "$remapping" == *=* ]] ||
+            fail "forge remappings printed an unexpected $profile profile line: $remapping"
+        if is_locked_remapping "$remapping"; then
+            continue
+        fi
+        # Split like solc: the target follows the first '=', and a context ends at the first ':'.
+        # A context-qualified entry counts even when its target is the locked one.
+        prefix="${remapping%%=*}"
+        prefix="${prefix#*:}"
+        if locked="$(overlapped_locked_remapping "$prefix")"; then
+            fail "Forge applies $remapping in the $profile profile; it overlaps the protected" \
+                "prefix ${locked%%=*}, which only the global remapping $locked may serve"
+        fi
+    done <<<"$remappings"
+    for locked in "${LOCKED_REMAPPINGS[@]}"; do
+        count="$(grep -Fxc -- "$locked" <<<"$remappings" || true)"
+        [[ "$count" == 1 ]] ||
+            fail "Forge must apply $locked exactly once in the $profile profile, found $count"
+    done
 }
 
 require_command git
 require_command jq
+require_command forge
 
 check_dependency_set
 
@@ -145,9 +215,14 @@ check_tagged_dependency \
 
 # Each import prefix must resolve to exactly one locked library. In particular, the nested
 # OpenZeppelin copy under lib/openzeppelin-contracts-upgradeable/lib must never serve
-# @openzeppelin/contracts/.
-check_remapping 'forge-std/=lib/forge-std/src/'
-check_remapping '@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/'
-check_remapping '@openzeppelin/contracts-upgradeable/=lib/openzeppelin-contracts-upgradeable/contracts/'
+# @openzeppelin/contracts/. remappings.txt must declare every locked remapping itself, and the
+# remappings Forge applies in the test (default) and release (production) profiles may add nothing
+# else that overlaps a protected prefix.
+for locked in "${LOCKED_REMAPPINGS[@]}"; do
+    check_remapping "$locked"
+done
+for profile in default production; do
+    check_effective_remappings "$profile"
+done
 
-printf 'Dependency locks match submodule config, clean worktrees, tags, revisions, gitlinks, HEADs, and remappings.\n'
+printf 'Dependency locks match submodule config, clean worktrees, tags, revisions, gitlinks, HEADs, and effective remappings.\n'

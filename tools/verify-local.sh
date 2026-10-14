@@ -4,18 +4,20 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$REPO_ROOT"
 # Use the same compiler/RPC/signer isolation as deployment tasks. --offline only controls
-# compiler downloads; inherited fork URLs or a local .env must not change acceptance tests.
+# compiler downloads, so inherited Foundry settings such as fork URLs are scrubbed, and a project
+# .env, which Forge would load automatically, stops acceptance before the first Forge call.
 # shellcheck source=tools/deploy/config.sh
 source "$REPO_ROOT/tools/deploy/config.sh"
 _clear_tool_control_environment
 _clear_profile_script_environment
-_reject_dotenv_overrides "$REPO_ROOT"
+_reject_project_dotenv "$REPO_ROOT"
 for tool in forge cast task yq jq git shellcheck; do
   command -v "$tool" >/dev/null || { printf 'Missing required tool: %s\n' "$tool" >&2; exit 1; }
 done
 # This acceptance entry point never enables RPC-backed fork tests or real broadcasting.
 # Wallet-mode regressions run in their own processes below.
-# Export zero so Forge cannot restore an opt-in from .env after an unset.
+# Explicit zeros keep the fork suites and the external-wallet tests disabled whatever the calling
+# shell exported.
 export ADAPTER_FORK=0 SWAP_FORK=0 RUN_EXTERNAL_WALLET_TEST=0
 unset CONTRACT_SIZE_ARTIFACT_ROOT CONTRACT_SIZE_SKIP_BUILD INTERFACE_ABI_SKIP_BUILD
 forge fmt --check
