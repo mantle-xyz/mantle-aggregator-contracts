@@ -64,7 +64,7 @@ contract RouterEngine is IRouterEngine, ReentrancyGuardTransient {
     constructor(address router, IAdapterRegistry registry, Limits memory limits) {
         if (
             router.code.length == 0 || address(registry).code.length == 0 || limits.instructions == 0
-                || limits.mergeInputs < 2 || limits.mergeInputs > 4 || limits.routeBytes < 64 || limits.quoteGas == 0
+                || limits.mergeInputs < 2 || limits.routeBytes < 64 || limits.quoteGas == 0
                 || limits.quoteGasReserve < 30_000
         ) revert InvalidConfiguration();
         if (IAggregatorRouter(router).registry() != address(registry)) revert InvalidConfiguration();

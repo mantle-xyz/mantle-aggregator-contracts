@@ -210,7 +210,7 @@ contract RouteDecoderTest is Test {
         }
     }
 
-    function testResourceCapsAndEmptyTablesRejected() public {
+    function testResourceCapsOnlyRejectActualExcess() public {
         bytes memory route = _splitMerge();
         vm.expectRevert(RouteDecoder.ResourceLimit.selector);
         harness.decode(route, 4, 8, 4);
@@ -218,20 +218,31 @@ contract RouteDecoderTest is Test {
         harness.decode(route, 32, 0, 4);
         vm.expectRevert(RouteDecoder.ResourceLimit.selector);
         harness.decode(route, 32, 8, 2);
-        uint256[3] memory positions = [uint256(1), 2, 4];
-        for (uint256 i; i < positions.length; ++i) {
-            route = _splitMerge();
-            route[positions[i]] = 0;
-            vm.expectRevert(RouteDecoder.ResourceLimit.selector);
-            harness.decode(route, 32, 8, 4);
-        }
         // Exact inclusive boundaries must still decode.
         harness.decode(_splitMerge(), 5, 1, 3);
     }
 
+    function testZeroTableAndInstructionCountsAreMalformedAtFieldStart() public {
+        for (uint256 offset = 1; offset <= 3; ++offset) {
+            bytes memory route = _splitMerge();
+            route[offset] = 0;
+            if (offset == 3) route[4] = 0; // Instruction count spans bytes 3 and 4.
+            _malformed(route, offset);
+        }
+    }
+
+    function testMergeNeedsAtLeastTwoMembersAtCountFieldOffset() public {
+        for (uint8 count; count < 2; ++count) {
+            bytes memory route = _splitMerge();
+            route[165] = bytes1(count);
+            _malformed(route, 165);
+        }
+    }
+
     function testJitWithoutAlternativesHasBaselineAndThreshold() public view {
         bytes memory route = _oneInstruction(abi.encodePacked(uint16(17), uint16(0), uint8(0), uint16(65535)), true);
-        T.Program memory p = _decode(route);
+        // Zero alternatives is valid even when the configured alternative limit is zero.
+        T.Program memory p = harness.decode(route, 1, 0, 0);
         assertEq(p.instructions[0].candidates.length, 1);
         assertEq(p.instructions[0].minImprovementBps, 65535);
         _candidate(p.instructions[0].candidates[0], 17, "");

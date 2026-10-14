@@ -211,13 +211,23 @@ contract RouterUpgradeTest is RouterTestBase {
         for (uint256 i; i < 6; ++i) {
             RouterEngine.Limits memory bad = limits();
             if (i == 0) bad.instructions = 0;
-            if (i == 1) bad.mergeInputs = 1;
-            if (i == 2) bad.mergeInputs = 5;
+            if (i == 1) bad.mergeInputs = 0;
+            if (i == 2) bad.mergeInputs = 1;
             if (i == 3) bad.routeBytes = 63;
             if (i == 4) bad.quoteGas = 0;
             if (i == 5) bad.quoteGasReserve = 29_999;
             vm.expectRevert(RouterEngine.InvalidConfiguration.selector);
             new RouterEngine(address(router), registry, bad);
+        }
+    }
+
+    function testEngineConstructorAcceptsMergeLimitsAboveFour() public {
+        uint8[2] memory mergeLimits = [uint8(5), type(uint8).max];
+        for (uint256 i; i < mergeLimits.length; ++i) {
+            RouterEngine.Limits memory configured = limits();
+            configured.mergeInputs = mergeLimits[i];
+            RouterEngine next = new RouterEngine(address(router), registry, configured);
+            assertEq(next.MAX_MERGE_INPUTS(), mergeLimits[i]);
         }
     }
 

@@ -20,9 +20,9 @@ BLOCK_HASH = "0x" + "ab" * 32
 FACTORIES = {venue: "0x" + f"{10 + i:02x}" * 20 for i, venue in enumerate(REPORT.VENUES)}
 EXECUTE_KEYS = (
     "execute_fixed_1_tokens_2", "execute_fixed_8_tokens_9", "execute_fixed_32_tokens_33",
-    "execute_fixed_32_tokens_255", "execute_fixed_1_bytes_65536", "execute_jit_1_quotes_9_static",
+    "execute_fixed_1_bytes_65536", "execute_jit_1_quotes_9_static",
     "execute_jit_1_quotes_9_sandbox", "execute_jit_32_quotes_288_sandbox",
-    "execute_jit_32_tokens_255_bytes_65536", "execute_jit_1_quotes_9_burn_1980000",
+    "execute_jit_32_tokens_33_bytes_65536", "execute_jit_1_quotes_9_burn_1980000",
     "execute_split_4_merge_4", "execute_split_merge_32_slots_48",
 )
 
@@ -30,11 +30,12 @@ EXECUTE_KEYS = (
 def resource_fixture():
     tests = {f"test_{key}()": {"status": "Success", "decoded_logs": [f"{key}: 123456"]}
              for key in EXECUTE_KEYS}
-    for tokens, slots in ((2, 2), (33, 33), (255, 33)):
+    for tokens, slots in ((2, 2), (33, 33), (2, 48)):
         prefix = f"check_balances_tokens_{tokens}_slots_{slots}"
         tests[f"test_{prefix}()"] = {"status": "Success", "decoded_logs": [
             f"{prefix}_cold_storage_estimate: 100000", f"{prefix}_warm_estimate: 50000"]}
     tests["testEncodingMaximumSlotsCannotContainUnusedSlots()"] = {"status": "Success", "decoded_logs": []}
+    tests["testUnusedTokensAtEncodingLimitRejected()"] = {"status": "Success", "decoded_logs": []}
     return {"test/engine/ResourceGas.t.sol:EngineResourceGasTest": {"test_results": tests}}
 
 
@@ -208,10 +209,10 @@ class GasReportTest(unittest.TestCase):
         fixture = resource_fixture()
         values = REPORT.resource_measurements(fixture)
         self.assertEqual(len(next(iter(fixture.values()))["test_results"]), 16)
-        self.assertEqual(len(values), 18)
+        self.assertEqual(len(values), 17)
         self.assertEqual(set(values), REPORT.RESOURCE_KEYS)
         self.assertEqual(values["execute_fixed_1_tokens_2"], 123456)
-        self.assertEqual(values["check_balances_tokens_255_slots_33_cold_storage_estimate"], 100000)
+        self.assertEqual(values["check_balances_tokens_2_slots_48_cold_storage_estimate"], 100000)
 
     def test_missing_failed_skipped_or_duplicate_resource_rejected(self):
         def tests(data):

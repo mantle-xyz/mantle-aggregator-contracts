@@ -25,9 +25,12 @@ library RouteDecoder {
         uint8 version = u8(route, r);
         if (version != T.FORMAT_VERSION) revert UnsupportedFormat(version);
         uint256 nt = u8(route, r);
+        if (nt == 0) revert MalformedRoute(r.cursor - 1);
         uint256 ns = u8(route, r);
+        if (ns == 0) revert MalformedRoute(r.cursor - 1);
         uint256 ni = u16(route, r);
-        if (nt == 0 || ns == 0 || ni == 0 || ni > maxInstructions) revert ResourceLimit();
+        if (ni == 0) revert MalformedRoute(r.cursor - 2);
+        if (ni > maxInstructions) revert ResourceLimit();
         p.tokens = new address[](nt);
         for (uint256 i; i < nt; ++i) {
             p.tokens[i] = address(uint160(number(route, r, 20)));
@@ -62,7 +65,8 @@ library RouteDecoder {
             }
             if (ins.input.mode == T.MERGE_INTO) {
                 uint256 count = u8(route, r);
-                if (count < 2 || count > maxMerge) revert ResourceLimit();
+                if (count < 2) revert MalformedRoute(r.cursor - 1);
+                if (count > maxMerge) revert ResourceLimit();
                 ins.input.members = new uint8[](count);
                 for (uint256 k; k < count; ++k) {
                     ins.input.members[k] = u8(route, r);

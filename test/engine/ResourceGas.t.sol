@@ -69,8 +69,17 @@ contract EngineResourceGasTest is RouterTestBase {
         _measureChain("execute_fixed_32_tokens_33", 32, 33, false, 0, false);
     }
 
-    function testGasExecuteThirtyTwoHopsMaxTokenTable() public {
-        _measureChain("execute_fixed_32_tokens_255", 32, 255, false, 0, false);
+    function testUnusedTokensAtEncodingLimitRejected() public {
+        // The encoding permits 255 tokens, but a 32-hop chain uses only 33 of them.
+        // Unused entries are rejected rather than presented as a successful gas measurement.
+        address[] memory tokens = _tokens(255);
+        bytes memory route = _chainRoute(tokens, 32, false, 0, false);
+        Token(tokens[0]).mint(address(engine), AMOUNT);
+        vm.prank(address(router));
+        vm.expectRevert(ProgramValidator.InvalidTokenTable.selector);
+        engine.execute(tokens[0], tokens[32], AMOUNT, route);
+        assertEq(Token(tokens[0]).balanceOf(address(engine)), AMOUNT);
+        assertEq(v.calls(), 0);
     }
 
     function testGasExecuteSingleMaximumRouteBytes() public {
@@ -90,7 +99,7 @@ contract EngineResourceGasTest is RouterTestBase {
     }
 
     function testGasExecuteCombinedResourceBoundaries() public {
-        _measureChain("execute_jit_32_tokens_255_bytes_65536", 32, 255, true, 65_536, true);
+        _measureChain("execute_jit_32_tokens_33_bytes_65536", 32, 33, true, 65_536, true);
     }
 
     function testGasExecuteNineQuotesNearTwoMillionEach() public {
@@ -118,11 +127,16 @@ contract EngineResourceGasTest is RouterTestBase {
     }
 
     function testGasExecuteFortyEightSlotsAtInstructionLimit() public {
+        address[] memory tokens = _tokens(2);
+        (bytes memory slotTokens, bytes[] memory ins) = _splitMergeInstructions();
+        _measureExecute("execute_split_merge_32_slots_48", tokens, 1, B.route(tokens, slotTokens, ins), 32);
+    }
+
+    function _splitMergeInstructions() private view returns (bytes memory slotTokens, bytes[] memory ins) {
         // Seventeen split outputs and fifteen binary merges create 1 + 32 + 15 = 48 slots.
         // Sixteen leaves form a balanced tree; the seventeenth is another terminal output.
-        address[] memory tokens = _tokens(2);
-        bytes memory slotTokens = new bytes(48);
-        bytes[] memory ins = new bytes[](32);
+        slotTokens = new bytes(48);
+        ins = new bytes[](32);
         bytes memory payload = B.candidate(1, address(v), 0);
         uint8[] memory layer = new uint8[](16);
         for (uint8 i; i < 17; ++i) {
@@ -150,7 +164,6 @@ contract EngineResourceGasTest is RouterTestBase {
         assertEq(nextSlot, 48);
         assertEq(nextInstruction, 32);
         assertEq(tokenIndex, 1);
-        _measureExecute("execute_split_merge_32_slots_48", tokens, 1, B.route(tokens, slotTokens, ins), 32);
     }
 
     function testGasCheckBalancesTwoTokens() public {
@@ -161,8 +174,22 @@ contract EngineResourceGasTest is RouterTestBase {
         _measureCheckBalances(33, 33, "check_balances_tokens_33_slots_33");
     }
 
-    function testGasCheckBalancesMaximumTokenTable() public {
-        _measureCheckBalances(255, 33, "check_balances_tokens_255_slots_33");
+    function testGasCheckBalancesFortyEightSlots() public {
+        T.Program memory p;
+        p.tokens = _tokens(2);
+        (bytes memory slotTokens,) = _splitMergeInstructions();
+        p.slotTokens = new uint8[](slotTokens.length);
+        for (uint256 i; i < slotTokens.length; ++i) {
+            p.slotTokens[i] = uint8(slotTokens[i]);
+        }
+        T.BalanceSlot[] memory slots = new T.BalanceSlot[](48);
+        // A real intermediate state of the measured split/merge tree: seventeen swaps have
+        // consumed the input; all seventeen outputs are live and merge slots are not ready yet.
+        slots[0] = T.BalanceSlot(AMOUNT, AMOUNT, true, true);
+        for (uint256 i = 1; i <= 17; ++i) {
+            slots[i] = T.BalanceSlot(AMOUNT * (i < 17 ? 500 : 2000) / 10_000, 0, true, false);
+        }
+        _measureBalanceSnapshot(p, slots, 1, "check_balances_tokens_2_slots_48");
     }
 
     function testEncodingMaximumSlotsCannotContainUnusedSlots() public {
@@ -188,6 +215,14 @@ contract EngineResourceGasTest is RouterTestBase {
         bool sandbox
     ) private {
         address[] memory tokens = _tokens(tokenCount);
+        _measureExecute(name, tokens, hops, _chainRoute(tokens, hops, jit_, routeBytes, sandbox), hops);
+    }
+
+    function _chainRoute(address[] memory tokens, uint8 hops, bool jit_, uint256 routeBytes, bool sandbox)
+        private
+        view
+        returns (bytes memory route)
+    {
         bytes memory slotTokens = new bytes(uint256(hops) + 1);
         bytes[] memory ins = new bytes[](hops);
         uint16 id = sandbox ? 2 : 1;
@@ -197,14 +232,13 @@ contract EngineResourceGasTest is RouterTestBase {
         for (uint8 i; i < hops; ++i) {
             ins[i] = _instruction(i, id, jit_, 0);
         }
-        bytes memory route = B.route(tokens, slotTokens, ins);
+        route = B.route(tokens, slotTokens, ins);
         if (routeBytes != 0) {
             assertLe(route.length, routeBytes);
             ins[0] = _instruction(0, id, jit_, routeBytes - route.length);
             route = B.route(tokens, slotTokens, ins);
             assertEq(route.length, routeBytes);
         }
-        _measureExecute(name, tokens, hops, route, hops);
     }
 
     function _instruction(uint8 index, uint16 id, bool jit_, uint256 padding) private view returns (bytes memory) {
@@ -254,26 +288,35 @@ contract EngineResourceGasTest is RouterTestBase {
 
     function _measureCheckBalances(uint16 tokenCount, uint16 slotCount, string memory name) private {
         address[] memory tokens = _tokens(tokenCount);
-        CheckBalancesGasHarness harness = new CheckBalancesGasHarness();
         T.Program memory p;
         p.tokens = tokens;
         p.slotTokens = new uint8[](slotCount);
         T.BalanceSlot[] memory slots = new T.BalanceSlot[](slotCount);
-        uint256[] memory baselines = new uint256[](tokenCount);
         for (uint16 i; i < slotCount; ++i) {
             p.slotTokens[i] = uint8(i);
             slots[i] = T.BalanceSlot(AMOUNT, AMOUNT, true, true);
         }
         slots[slotCount - 1] = T.BalanceSlot(AMOUNT, 0, true, false);
-        Token(tokens[slotCount - 1]).mint(address(harness), AMOUNT);
-        for (uint256 i; i < tokens.length; ++i) {
-            vm.cool(tokens[i]);
+        _measureBalanceSnapshot(p, slots, slotCount - 1, name);
+    }
+
+    function _measureBalanceSnapshot(
+        T.Program memory p,
+        T.BalanceSlot[] memory slots,
+        uint256 liveToken,
+        string memory name
+    ) private {
+        CheckBalancesGasHarness harness = new CheckBalancesGasHarness();
+        uint256[] memory baselines = new uint256[](p.tokens.length);
+        Token(p.tokens[liveToken]).mint(address(harness), AMOUNT);
+        for (uint256 i; i < p.tokens.length; ++i) {
+            vm.cool(p.tokens[i]);
         }
         uint256 cold = harness.measure(p, slots, baselines);
         uint256 warm = harness.measure(p, slots, baselines);
         // With this fixture each initially cold balance mapping slot adds 2,000 gas. Token
         // accounts remain warm, so do not present this number as a fully cold account bound.
-        assertEq(cold - warm, uint256(tokenCount) * 2000);
+        assertEq(cold - warm, p.tokens.length * 2000);
         emit log_named_uint(string.concat(name, "_cold_storage_estimate"), cold);
         emit log_named_uint(string.concat(name, "_warm_estimate"), warm);
     }

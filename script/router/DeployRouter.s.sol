@@ -46,7 +46,7 @@ contract DeployRouter is Script {
         RouterEngine.Limits memory limits = RouterEngine.Limits(
             uint16(_resourceLimit("ROUTER_MAX_INSTRUCTIONS", 1, type(uint16).max)),
             uint8(_resourceLimit("ROUTER_MAX_JIT_CANDIDATES", 0, type(uint8).max)),
-            uint8(_resourceLimit("ROUTER_MAX_MERGE_INPUTS", 2, 4)),
+            uint8(_resourceLimit("ROUTER_MAX_MERGE_INPUTS", 2, type(uint8).max)),
             uint32(_resourceLimit("ROUTER_MAX_ROUTE_BYTES", 64, type(uint32).max)),
             uint32(_resourceLimit("ROUTER_MAX_QUOTE_GAS", 1, type(uint32).max)),
             uint32(_resourceLimit("ROUTER_QUOTE_GAS_RESERVE", 30_000, type(uint32).max))

@@ -49,13 +49,26 @@ for the exact execution-version hash and validation order.
 `MalformedRoute(offset)` reports a zero-based byte offset in the **original route**, excluding the
 outer ABI wrapper. Invalid values report their field's start; failed reads report the attempted read
 start; unconsumed bytes report the first leftover byte. Unsupported versions and resource limits
-have separate errors. An offset does not indicate that any earlier instruction executed.
+have separate errors. Zero token, slot, or instruction counts report `MalformedRoute` at header
+field offsets 1, 2, and 3 respectively. Merge counts below two report `MalformedRoute` at the count
+field; counts above the configured limit report `ResourceLimit`. Zero additional JIT candidates
+remain valid. An offset does not indicate that any earlier instruction executed.
 
 Token and slot tables each contain 1 to 255 entries. The wire's instruction count is 16 bits, but the
 compiler must also respect the configured `MAX_INSTRUCTIONS`, `MAX_JIT_CANDIDATES`,
 `MAX_MERGE_INPUTS` and `MAX_ROUTE_BYTES` getters on the target Engine. The Engine enforces the total
 route-byte limit before decoding. The candidate limit excludes the baseline; a merge requires at
-least two members. Wire representability alone does not make a route executable.
+least two members. Every token-table entry must be referenced by at least one slot; unused entries
+are rejected with `InvalidTokenTable` before adapter validation or Engine balance queries. Multiple
+slots may reference the same token-table entry.
+
+The Engine constructor accepts merge limits from 2 through 255, the range of its `uint8` field.
+Deployment profiles retain the measured default of 4; a higher cap requires its own resource
+qualification. The cap is fixed for an Engine deployment, so changing it requires deploying a new
+Engine and governed rebinding, but not changing the route format or constructor source. Slot,
+instruction and fund-graph constraints still apply: a configured ceiling of 255 does not promise
+that a 255-member merge can be encoded in a valid program. Wire representability alone does not
+make a route executable.
 
 ## Fund graph and runtime amounts
 

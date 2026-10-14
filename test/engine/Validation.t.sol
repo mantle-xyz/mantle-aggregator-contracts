@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
-import {RouterTestBase, B} from "../helpers/RouterTestBase.sol";
+import {RouterTestBase, B, ExecutionReceipt} from "../helpers/RouterTestBase.sol";
 import {RouteDecoder} from "../../src/engine/libraries/RouteDecoder.sol";
 import {ProgramValidator} from "../../src/engine/libraries/ProgramValidator.sol";
 import {RouteTypes as T} from "../../src/engine/libraries/RouteTypes.sol";
@@ -9,6 +9,14 @@ contract DecoderHarness {
     function check(bytes calldata data, address input, address output) external pure {
         T.Program memory p = RouteDecoder.decode(data, 32, 8, 4);
         ProgramValidator.validate(p, input, output);
+    }
+
+    function checkWithInstructionLimit(bytes calldata data, address input, address output, uint256 maxInstructions)
+        external
+        pure
+        returns (bool[] memory)
+    {
+        return ProgramValidator.validate(RouteDecoder.decode(data, maxInstructions, 8, 4), input, output);
     }
 }
 
@@ -60,6 +68,93 @@ contract EngineValidationTest is RouterTestBase {
         ins[0] = B.single(0, 0, 0, 0, 1, B.candidate(1, address(v), 0));
         reject(B.route(tokens2(address(a), address(a)), hex"0001", ins));
         reject(B.route(tokens2(router.NATIVE(), address(b)), hex"0001", ins));
+    }
+
+    function testUnusedTokenRejectedAtEveryTablePosition() public {
+        bytes[] memory ins = new bytes[](1);
+        ins[0] = B.single(0, 0, 0, 0, 1, B.candidate(1, address(v), 0));
+        for (uint256 unused; unused < 3; ++unused) {
+            address[] memory ts = new address[](3);
+            ts[unused] = address(c);
+            uint8 input = unused == 0 ? 1 : 0;
+            uint8 output = unused == 2 ? 1 : 2;
+            ts[input] = address(a);
+            ts[output] = address(b);
+            bytes memory route = B.route(ts, abi.encodePacked(input, output), ins);
+            vm.expectRevert(ProgramValidator.InvalidTokenTable.selector);
+            harness.check(route, address(a), address(b));
+        }
+    }
+
+    function testFullUint8TokenTableRequiresHighestReferenceBit() public {
+        address[] memory ts = new address[](255);
+        bytes memory slotTokens = new bytes(255);
+        bytes[] memory ins = new bytes[](254);
+        for (uint256 i; i < 255; ++i) {
+            ts[i] = address(uint160(i + 1));
+            slotTokens[i] = bytes1(uint8(i));
+            if (i < 254) {
+                ins[i] = B.single(0, uint8(i), 0, 0, uint8(i + 1), B.candidate(1, address(v), 0));
+            }
+        }
+        bool[] memory terminals = harness.checkWithInstructionLimit(B.route(ts, slotTokens, ins), ts[0], ts[254], 254);
+        assertEq(terminals.length, 255);
+        for (uint256 i; i < 255; ++i) {
+            assertEq(terminals[i], i == 254);
+        }
+
+        // Keep the slot graph intact and use a valid distinct-token final hop back to token 0.
+        // Only token-table entry 254 is now unused; no same-token hop or terminal mismatch masks it.
+        slotTokens[254] = 0;
+        bytes memory missingHighestReference = B.route(ts, slotTokens, ins);
+        vm.expectRevert(ProgramValidator.InvalidTokenTable.selector);
+        harness.checkWithInstructionLimit(missingHighestReference, ts[0], ts[0], 254);
+    }
+
+    function testUnusedTokenRejectedBeforeExternalChecksAndFundingRolledBack() public {
+        address[] memory ts = new address[](3);
+        ts[0] = address(a);
+        ts[1] = address(b);
+        ts[2] = address(c);
+        bytes[] memory ins = new bytes[](1);
+        ins[0] = B.single(0, 0, 0, 0, 1, B.candidate(1, address(v), 0));
+        bytes memory route = B.route(ts, hex"0001", ins);
+        uint256 amount = 101;
+        a.mint(address(engine), 13);
+        a.mint(address(router), 11);
+        b.mint(recipient, 17);
+        uint256 payerBefore = a.balanceOf(user);
+        vm.prank(user);
+        a.approve(address(router), amount);
+        vm.expectCall(address(a), abi.encodeCall(a.transferFrom, (user, address(engine), amount)), uint64(1));
+        vm.expectCall(address(c), bytes(""), uint64(0));
+        vm.expectCall(address(registry), bytes(""), uint64(0));
+        vm.expectCall(address(executor), bytes(""), uint64(0));
+        vm.expectCall(address(quoter), bytes(""), uint64(0));
+        vm.expectRevert(ProgramValidator.InvalidTokenTable.selector);
+        run(route, amount, 0);
+        assertEq(a.balanceOf(user), payerBefore);
+        assertEq(a.allowance(user, address(router)), amount, "input allowance must roll back with funding");
+        assertEq(a.balanceOf(address(engine)), 13);
+        assertEq(a.balanceOf(address(router)), 11);
+        assertEq(b.balanceOf(recipient), 17);
+        assertEq(v.calls(), 0);
+    }
+
+    function testOneTokenTableEntryCanBackMultipleValidSlots() public {
+        bytes[] memory ins = new bytes[](2);
+        ins[0] = B.single(0, 0, 1, 5000, 1, B.candidate(1, address(v), 0));
+        ins[1] = B.single(0, 0, 2, 0, 2, B.candidate(1, address(v), 0));
+        bytes memory route = B.route(tokens2(address(a), address(b)), hex"000101", ins);
+        harness.check(route, address(a), address(b));
+        uint256 payerBefore = a.balanceOf(user);
+        uint256 recipientBefore = b.balanceOf(recipient);
+        ExecutionReceipt memory receipt = run(route, 101, 101);
+        assertEq(receipt.grossAmountOut, 101);
+        assertEq(a.balanceOf(user), payerBefore - 101);
+        assertEq(b.balanceOf(recipient), recipientBefore + 101);
+        assertEq(v.calls(), 2);
+        assertEq(v.lastInput(), 51, "remainder includes BPS rounding dust");
     }
 
     function testFutureInputSourceOverwriteAndSelfReferenceRejected() public {

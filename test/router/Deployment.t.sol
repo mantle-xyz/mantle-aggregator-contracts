@@ -109,7 +109,7 @@ contract RouterDeploymentTest is Test {
         _deploymentEnv();
         vm.setEnv("ROUTER_MAX_INSTRUCTIONS", "48");
         vm.setEnv("ROUTER_MAX_JIT_CANDIDATES", "0");
-        vm.setEnv("ROUTER_MAX_MERGE_INPUTS", "3");
+        vm.setEnv("ROUTER_MAX_MERGE_INPUTS", "5");
         vm.setEnv("ROUTER_MAX_ROUTE_BYTES", "8192");
         vm.setEnv("ROUTER_MAX_QUOTE_GAS", "10000000");
         vm.setEnv("ROUTER_QUOTE_GAS_RESERVE", "90000");
@@ -119,7 +119,7 @@ contract RouterDeploymentTest is Test {
         string memory manifest = _takeManifest(address(router));
         assertEq(engine.MAX_INSTRUCTIONS(), 48);
         assertEq(engine.MAX_JIT_CANDIDATES(), 0);
-        assertEq(engine.MAX_MERGE_INPUTS(), 3);
+        assertEq(engine.MAX_MERGE_INPUTS(), 5);
         assertEq(engine.MAX_ROUTE_BYTES(), 8192);
         assertEq(engine.MAX_QUOTE_GAS(), 10_000_000);
         assertEq(engine.QUOTE_GAS_RESERVE(), 90_000);
@@ -128,7 +128,25 @@ contract RouterDeploymentTest is Test {
             abi.encode(
                 address(router),
                 IAdapterRegistry(address(registry)),
-                RouterEngine.Limits(48, 0, 3, 8192, 10_000_000, 90_000)
+                RouterEngine.Limits(48, 0, 5, 8192, 10_000_000, 90_000)
+            )
+        );
+    }
+
+    function testMaximumMergeLimitMatchesEngineAndManifest() public {
+        _deploymentEnv();
+        vm.setEnv("ROUTER_MAX_MERGE_INPUTS", "255");
+        _pinSigner();
+        (AggregatorRouter router, RouterEngine engine,) = script.run();
+        _clearSigner();
+        string memory manifest = _takeManifest(address(router));
+        assertEq(engine.MAX_MERGE_INPUTS(), type(uint8).max);
+        assertEq(
+            vm.parseJsonBytes(manifest, ".engineConstructorArguments"),
+            abi.encode(
+                address(router),
+                IAdapterRegistry(address(registry)),
+                RouterEngine.Limits(32, 8, type(uint8).max, 65_536, 2_000_000, 50_000)
             )
         );
     }
@@ -169,7 +187,7 @@ contract RouterDeploymentTest is Test {
         uint256[6] memory maximums = [
             uint256(type(uint16).max),
             uint256(type(uint8).max),
-            uint256(4),
+            uint256(type(uint8).max),
             uint256(type(uint32).max),
             uint256(type(uint32).max),
             uint256(type(uint32).max)

@@ -21,14 +21,22 @@ library ProgramValidator {
         pure
         returns (bool[] memory terminals)
     {
+        uint256 n = p.slotTokens.length;
+        uint256 referencedTokens;
+        // The decoder bounds all indices to the uint8-sized token table.
+        for (uint256 s; s < n; ++s) {
+            referencedTokens |= uint256(1) << p.slotTokens[s];
+        }
         for (uint256 i; i < p.tokens.length; ++i) {
             address t = p.tokens[i];
-            if (t == address(0) || t == 0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE) revert InvalidTokenTable();
+            if (
+                (referencedTokens & (uint256(1) << i)) == 0 || t == address(0)
+                    || t == 0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE
+            ) revert InvalidTokenTable();
             for (uint256 j; j < i; ++j) {
                 if (p.tokens[j] == t) revert InvalidTokenTable();
             }
         }
-        uint256 n = p.slotTokens.length;
         if (p.tokens[p.slotTokens[0]] != tokenIn) revert InvalidSlot(0);
         Graph memory g = Graph(new uint8[](n), new uint16[](n), new uint16[](n), new bool[](n));
         g.producer[0] = 3;

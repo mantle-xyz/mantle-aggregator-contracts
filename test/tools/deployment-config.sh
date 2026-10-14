@@ -710,7 +710,7 @@ test_router_resource_limits_fail_before_rpc() {
   local -a limits=(ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS
     ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE)
   local -a lower_invalid=(0 -1 1 63 0 29999)
-  local -a upper_invalid=(65536 256 5 4294967296 4294967296 4294967296)
+  local -a upper_invalid=(65536 256 256 4294967296 4294967296 4294967296)
   for index in "${!limits[@]}"; do
     key="${limits[$index]}"
     for value in "${lower_invalid[$index]}" "${upper_invalid[$index]}" -1 1.5 true '1+1' 999999999999999999999999; do
@@ -726,16 +726,21 @@ test_router_resource_limits_fail_before_rpc() {
   prepare_task_profile
   fill_task_profile_envs "${dependencies[@]}" "${limits[@]}"
   yq -i '.envs.ROUTER_MAX_INSTRUCTIONS = "48" |
-    .envs.ROUTER_MAX_JIT_CANDIDATES = "0" | .envs.ROUTER_MAX_MERGE_INPUTS = "3" |
+    .envs.ROUTER_MAX_JIT_CANDIDATES = "0" | .envs.ROUTER_MAX_MERGE_INPUTS = "5" |
     .envs.ROUTER_MAX_ROUTE_BYTES = "8192" | .envs.ROUTER_MAX_QUOTE_GAS = "10000000" |
     .envs.ROUTER_QUOTE_GAS_RESERVE = "90000"' "$task_profile"
   task_env task DeployRouter >/dev/null
   assert_log_line 'ENV_ROUTER_MAX_INSTRUCTIONS=48'
   assert_log_line 'ENV_ROUTER_MAX_JIT_CANDIDATES=0'
-  assert_log_line 'ENV_ROUTER_MAX_MERGE_INPUTS=3'
+  assert_log_line 'ENV_ROUTER_MAX_MERGE_INPUTS=5'
   assert_log_line 'ENV_ROUTER_MAX_ROUTE_BYTES=8192'
   assert_log_line 'ENV_ROUTER_MAX_QUOTE_GAS=10000000'
   assert_log_line 'ENV_ROUTER_QUOTE_GAS_RESERVE=90000'
+
+  # The full uint8 merge limit is configurable, independently of other route limits.
+  yq -i '.envs.ROUTER_MAX_MERGE_INPUTS = "255"' "$task_profile"
+  task_env task DeployRouter >/dev/null
+  assert_log_line 'ENV_ROUTER_MAX_MERGE_INPUTS=255'
 }
 
 # Uses explicit resource limits for Router inputs and a fixture address for other task inputs.

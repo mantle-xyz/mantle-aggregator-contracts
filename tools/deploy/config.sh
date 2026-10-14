@@ -227,7 +227,7 @@ require_task_profile_envs() {
   if [[ "$script_target" == script/router/DeployRouter.s.sol:DeployRouter ]]; then
     _require_resource_limit ROUTER_MAX_INSTRUCTIONS 1 65535 || return 1
     _require_resource_limit ROUTER_MAX_JIT_CANDIDATES 0 255 || return 1
-    _require_resource_limit ROUTER_MAX_MERGE_INPUTS 2 4 || return 1
+    _require_resource_limit ROUTER_MAX_MERGE_INPUTS 2 255 || return 1
     _require_resource_limit ROUTER_MAX_ROUTE_BYTES 64 4294967295 || return 1
     _require_resource_limit ROUTER_MAX_QUOTE_GAS 1 4294967295 || return 1
     _require_resource_limit ROUTER_QUOTE_GAS_RESERVE 30000 4294967295 || return 1

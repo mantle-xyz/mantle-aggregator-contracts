@@ -340,7 +340,7 @@ contract RouterSwapBoundaryTest is RouterTestBase {
         bytes memory route = B.route(tokens, hex"00", instructions);
         SwapRequest memory request = swapReq(router.NATIVE(), address(wrapped), 101, 0);
         bytes32 beforeState = _snapshot();
-        vm.expectRevert(RouteDecoder.ResourceLimit.selector);
+        vm.expectRevert(abi.encodeWithSelector(RouteDecoder.MalformedRoute.selector, uint256(3)));
         vm.prank(user);
         router.swap{value: 101}(request, route);
         assertEq(_snapshot(), beforeState, "invalid zero-hop route must undo native wrapping");

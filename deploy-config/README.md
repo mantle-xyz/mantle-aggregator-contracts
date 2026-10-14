@@ -78,12 +78,18 @@ The retained structural limits are 32 instructions, 8 *additional* candidates pe
 or up to 288 quote attempts structurally. These limits do not promise that their most expensive
 combination fits a transaction. M7 must still simulate/estimate the complete compiled route.
 
-Offline tests invoke the production Engine with synthetic tokens and venues. They include a
-255-token table (unused tokens are permitted), 32-hop paths, a 48-slot split/merge tree, maximum
+The constructor and deployment input support merge caps from 2 through 255; the profiles and
+measurements here retain 4. A larger value is a separate configuration requiring gas qualification,
+not a reason to modify the Engine source. All slot/instruction and graph constraints still apply.
+
+Offline tests invoke the production Engine with synthetic tokens and venues. They include
+32-hop paths using 33 referenced tokens, a 48-slot split/merge tree, maximum
 route bytes, STATIC/SANDBOX quotes and expensive quote fixtures. Their gas excludes Router funding
 and settlement, transaction intrinsic/calldata charges and real DEX tick/bin traversal. Mock
 accounts modified by cheatcodes remain warm; these are reproducible fixture costs, not cold
-transaction upper bounds.
+transaction upper bounds. Token-table entries without any slot reference are now rejected before
+Engine balance queries; the former 255-token/33-slot successful execution is no longer accepted
+and is retained only as a rejection regression.
 
 `_checkBalances` runs after every instruction and once after settlement. A separate harness uses
 its identical function body, with an automated source-drift check. It measures cold **storage**
@@ -94,12 +100,16 @@ ERC20 implementations can change the production function cost.
 |---|---:|---:|
 | 2 / 2 | 8,399 | 4,399 |
 | 33 / 33 | 123,150 | 57,150 |
-| 255 / 33 | 883,593 | 373,593 |
+| 2 / 48 | 26,921 | 22,921 |
 
-Representative Engine calls: 32 fixed hops / 33 tokens used 4,572,371 gas; 32 fixed hops / 255 tokens
-used 21,942,100; the combined 32 JIT / 255 tokens / 65,536-byte fixture used 29,298,353, with cheap
-mock quotes. Nine quotes burning about 1.98M each used 18,110,822. See the report for all cases.
-These figures explain why a per-quote budget cannot substitute for a whole-route gas estimate.
+The 2-token / 48-slot case is the split/merge tree immediately after all seventeen split outputs
+are produced, with merge slots not yet ready. These are valid referenced token tables.
+
+Representative Engine calls: 32 fixed hops / 33 tokens used 4,579,195 gas;
+the combined 32 JIT / 33 tokens / 65,536-byte fixture used 10,573,221,
+with cheap mock quotes. Nine quotes burning about 1.98M each used
+18,111,198. See the report for all cases. A per-quote budget cannot
+substitute for a whole-route gas estimate.
 
 ## Reproduce and review
 

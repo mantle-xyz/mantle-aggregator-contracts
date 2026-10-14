@@ -24,6 +24,7 @@ envs:
   # Quote caps are operating budgets, not total transaction gas or support for every amount. See ../README.md.
   ROUTER_MAX_INSTRUCTIONS: 32
   ROUTER_MAX_JIT_CANDIDATES: 8
+  # Measured default; constructor supports 2..255, subject to route structure and gas qualification.
   ROUTER_MAX_MERGE_INPUTS: 4
   ROUTER_MAX_ROUTE_BYTES: 65536
   # Mainnet evidence does not qualify testnet protocol deployments. Calibrate those separately.

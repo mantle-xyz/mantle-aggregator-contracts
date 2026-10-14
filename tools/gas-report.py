@@ -12,12 +12,12 @@ VENUES = ("MOE_CLASSIC", "MOE_LB", "AGNI", "FLUXION", "OKU", "FUSIONX")
 QUOTE_GAS_CEILING = 20_000_000
 RESOURCE_KEYS = {
     "execute_fixed_1_tokens_2", "execute_fixed_8_tokens_9", "execute_fixed_32_tokens_33",
-    "execute_fixed_32_tokens_255", "execute_fixed_1_bytes_65536", "execute_jit_1_quotes_9_static",
+    "execute_fixed_1_bytes_65536", "execute_jit_1_quotes_9_static",
     "execute_jit_1_quotes_9_sandbox", "execute_jit_32_quotes_288_sandbox",
-    "execute_jit_32_tokens_255_bytes_65536", "execute_jit_1_quotes_9_burn_1980000",
+    "execute_jit_32_tokens_33_bytes_65536", "execute_jit_1_quotes_9_burn_1980000",
     "execute_split_4_merge_4", "execute_split_merge_32_slots_48",
 } | {f"check_balances_tokens_{tokens}_slots_{slots}_{kind}_estimate"
-     for tokens, slots in ((2, 2), (33, 33), (255, 33)) for kind in ("cold_storage", "warm")}
+     for tokens, slots in ((2, 2), (33, 33), (2, 48)) for kind in ("cold_storage", "warm")}
 LIMITS = {"ROUTER_MAX_INSTRUCTIONS": 32, "ROUTER_MAX_JIT_CANDIDATES": 8,
           "ROUTER_MAX_MERGE_INPUTS": 4, "ROUTER_MAX_ROUTE_BYTES": 65536,
           "ROUTER_QUOTE_GAS_RESERVE": 50000}
