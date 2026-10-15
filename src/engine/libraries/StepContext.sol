@@ -19,8 +19,26 @@ library StepContext {
     error PaymentBudgetExceeded();
     error ResidualApproval();
 
-    function key(uint256 field) private pure returns (bytes32) {
-        return keccak256(abi.encode(ROOT, field));
+    // keccak256(abi.encode(ROOT, field)) for fields 0..7, precomputed: solc does not fold abi.encode,
+    // so computing the key at runtime cost a memory allocation plus a hash on every transient access.
+    bytes32 private constant KEY0 = 0x0c61028d90ddce09af892fa401139920804fd6924395ec1e69f71dd7c417ff5c;
+    bytes32 private constant KEY1 = 0x6bb86b4970a943e94020c00d285eff171ad1d7bd98dcc249e3296e405883d27e;
+    bytes32 private constant KEY2 = 0x4218a09820486c2cef7be331c0e10289deb3b49105baed54f7cfe6099cbec4f9;
+    bytes32 private constant KEY3 = 0x661ca146f14978c8af63b7e2cb86f255ce2a101e791c8ef8355d991aba817f5e;
+    bytes32 private constant KEY4 = 0xfab309de04fee0543442da60afc454ec8e0538007c3ee305203d0f2184be582f;
+    bytes32 private constant KEY5 = 0xf840cbb238dab05de681ec38f7c495b317b58c19255cab1aef02debb1b4a2b94;
+    bytes32 private constant KEY6 = 0x9c5d298fdfc719747c5c4d5c5b0f43c98e6f09118766dfdefb8d6c0e3f8bcec5;
+    bytes32 private constant KEY7 = 0x9cfa7b8788236ca557641a796d68c5535fa0a98215ed298be9bd104691a7b63e;
+
+    function key(uint256 field) internal pure returns (bytes32) {
+        if (field == 0) return KEY0;
+        if (field == 1) return KEY1;
+        if (field == 2) return KEY2;
+        if (field == 3) return KEY3;
+        if (field == 4) return KEY4;
+        if (field == 5) return KEY5;
+        if (field == 6) return KEY6;
+        return KEY7;
     }
 
     function load(uint256 field) internal view returns (uint256 value) {
@@ -125,9 +143,11 @@ library StepContext {
         if (phase() != SWAP) revert BadStepContext();
         store(0, CLEANUP);
         address target = venue();
-        if (load(6) != 0) IERC20(tokenIn()).forceApprove(target, 0);
-        if (target != address(0) && IERC20(tokenIn()).allowance(address(this), target) != 0) {
-            revert ResidualApproval();
+        // approveExact is the only path that creates an allowance in a step and it requires a zero
+        // allowance first, so without its flag there is nothing to clear or to check.
+        if (load(6) != 0) {
+            IERC20(tokenIn()).forceApprove(target, 0);
+            if (IERC20(tokenIn()).allowance(address(this), target) != 0) revert ResidualApproval();
         }
         for (uint256 i; i < 8; ++i) {
             store(i, 0);

@@ -132,16 +132,21 @@ contract RouterEngine is IRouterEngine, ReentrancyGuardTransient {
     function _validateAdapters(T.Program memory p) private view {
         for (uint256 i; i < p.instructions.length; ++i) {
             T.Candidate[] memory cs = p.instructions[i].candidates;
+            // Only JIT instructions call the quoter; a fixed hop never reaches it, so its code is not
+            // checked there. The quote mode and gas limit are still required to be well formed.
+            bool quotes = p.instructions[i].opcode == T.JIT_SWAP;
             for (uint256 j; j < cs.length; ++j) {
                 uint16 id = cs[j].adapterId;
                 if (id == 0) revert InvalidAdapter(id);
                 IAdapterRegistry.AdapterEntry memory e = REGISTRY.getAdapter(id);
                 if (
-                    !e.enabled || e.executor.code.length == 0 || e.quoter.code.length == 0
-                        || e.executor.codehash != e.executorCodehash || e.quoter.codehash != e.quoterCodehash
+                    !e.enabled || e.executor.code.length == 0 || e.executor.codehash != e.executorCodehash
                         || e.quoteMode == IAdapterRegistry.QuoteMode.NONE || e.quoteGasLimit == 0
                         || e.quoteGasLimit > MAX_QUOTE_GAS || e.executor == address(this) || e.executor == ROUTER
                 ) {
+                    revert InvalidAdapter(id);
+                }
+                if (quotes && (e.quoter.code.length == 0 || e.quoter.codehash != e.quoterCodehash)) {
                     revert InvalidAdapter(id);
                 }
                 cs[j].entry = e;
