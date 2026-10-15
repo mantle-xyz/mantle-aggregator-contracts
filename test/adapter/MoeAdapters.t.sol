@@ -148,6 +148,18 @@ contract MoeAdaptersTest is Test {
         }
     }
 
+    function testLBRejectsZeroOutputButAcceptsSmallestPositiveOutput() public {
+        // Y -> X rounds one input unit down to zero despite consuming the full input.
+        (uint128 left, uint128 out,) = lp.getSwapOut(1, false);
+        assertEq(left, 0);
+        assertEq(out, 0);
+        vm.expectRevert(AdapterBase.InvalidAmount.selector);
+        lq.quoteExactIn(address(a), address(b), 1, hex"0014");
+
+        assertEq(lq.quoteExactIn(address(a), address(b), 2, hex"0014"), 1);
+        assertEq(lq.quoteExactIn(address(b), address(a), 1, hex"0014"), 1);
+    }
+
     function testLBRejectsPartialQuoteAndSwap() public {
         lp.setCapacity(1e17);
         vm.expectRevert(AdapterBase.IncompleteInput.selector);

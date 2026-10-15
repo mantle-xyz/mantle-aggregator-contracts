@@ -48,6 +48,8 @@ contract MoeLBQuoter is MoeLBBinding, IProtocolQuoter {
         (IMoeLBPair pair, bool swapForY) = _resolve(input, output, amount, data);
         (uint128 left, uint128 out,) = pair.getSwapOut(uint128(amount), swapForY);
         if (left != 0) revert IncompleteInput();
+        // Fees can consume the whole input, but the pool rejects a swap with no output.
+        if (out == 0) revert InvalidAmount();
         return out;
     }
 }

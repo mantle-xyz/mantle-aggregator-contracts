@@ -7,6 +7,7 @@ import {MoeClassicExecutor, MoeClassicQuoter} from "../../src/adapter/MoeClassic
 import {MoeLBExecutor, MoeLBQuoter} from "../../src/adapter/MoeLBAdapter.sol";
 import {AdapterBase} from "../../src/adapter/AdapterBase.sol";
 import {RouterEngine} from "../../src/engine/RouterEngine.sol";
+import {SwapRequest} from "../../src/interfaces/RouterTypes.sol";
 import {AdapterHarness} from "./AdapterFixtures.sol";
 
 /// @dev Official Merchant Moe classic router, used as an independent reference.
@@ -253,6 +254,53 @@ contract AdapterMantleForkMoeOracleTest is MantleForkOracleBase {
     }
 
     // ------------------------------------------------------------------ LB
+
+    /// @dev One raw WMNT unit is entirely consumed as fees. The pool quotes zero but rejects swap.
+    function testForkLBRejectsZeroOutputQuoteAndRollsBackRouterFunding() public {
+        _setup();
+        address pair = _lbPair(WMNT, USDT, 15);
+        (uint128 left, uint128 out, uint128 fee) = ILBPairRef(pair).getSwapOut(1, ILBPairRef(pair).getTokenX() == WMNT);
+        assertEq(left, 0);
+        assertEq(out, 0);
+        assertEq(fee, 1);
+        vm.expectRevert(AdapterBase.InvalidAmount.selector);
+        lq.quoteExactIn(WMNT, USDT, 1, hex"000f");
+
+        AdapterHarness harness = new AdapterHarness();
+        deal(WMNT, address(harness), 1);
+        assertEq(
+            harness.executeExpectingRevert(address(lx), WMNT, USDT, 1, hex"000f"),
+            abi.encodeWithSignature("LBPair__InsufficientAmountOut()")
+        );
+
+        deal(WMNT, USER, 1);
+        vm.prank(USER);
+        IERC20(WMNT).approve(address(router), 1);
+        SwapRequest memory request =
+            SwapRequest(WMNT, USDT, 1, 0, RECIPIENT, block.timestamp + 60, spot, router.executionVersion());
+        uint256 poolInput = IERC20(WMNT).balanceOf(pair);
+        uint256 poolOutput = IERC20(USDT).balanceOf(pair);
+        uint256 recipientOutput = IERC20(USDT).balanceOf(RECIPIENT);
+        uint256 engineInput = IERC20(WMNT).balanceOf(address(engine));
+        uint256 routerInput = IERC20(WMNT).balanceOf(address(router));
+        for (uint256 i; i < 2; ++i) {
+            bool jit = i == 0;
+            bytes memory route = _route(WMNT, USDT, lid, hex"000f", jit);
+            bytes memory expected = jit
+                ? abi.encodeWithSelector(RouterEngine.QuoteFailed.selector, uint16(0), lid)
+                : abi.encodeWithSelector(RouterEngine.ExecutorFailed.selector, uint16(0), uint8(0), lid);
+            vm.prank(USER);
+            vm.expectRevert(expected);
+            router.swap(request, route);
+            assertEq(IERC20(WMNT).balanceOf(USER), 1);
+            assertEq(IERC20(WMNT).allowance(USER, address(router)), 1);
+            assertEq(IERC20(WMNT).balanceOf(pair), poolInput);
+            assertEq(IERC20(USDT).balanceOf(pair), poolOutput);
+            assertEq(IERC20(USDT).balanceOf(RECIPIENT), recipientOutput);
+            assertEq(IERC20(WMNT).balanceOf(address(engine)), engineInput);
+            assertEq(IERC20(WMNT).balanceOf(address(router)), routerInput);
+        }
+    }
 
     function testForkLBWmntUsdtBs15() public {
         _setup();

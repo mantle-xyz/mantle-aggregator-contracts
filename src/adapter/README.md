@@ -147,8 +147,11 @@ spending Engine dust. Amounts that cannot fit the pair's uint112 reserves are
 rejected, as are zero reserves and zero-output classic swaps.
 
 Moe LB uses native `getSwapOut(uint128,bool)` for quotes and rejects nonzero leftover
-input. It pushes the input and calls `swap(bool,address)`, letting the protocol
-execute bin/fee math. Token X/Y order is checked explicitly rather than inferred
+input and zero output. Tiny inputs can be entirely consumed as fees even though the
+pool rejects the corresponding zero-output swap. Fixed routes bypass quoting and
+still rely on the pool's rejection and atomic rollback. The executor pushes the input
+and calls `swap(bool,address)`, letting the protocol execute bin/fee math.
+Token X/Y order is checked explicitly rather than inferred
 from sorted addresses. Hooks are allowed; a quote does not run them, so a hook may
 still make execution fail. Full Router simulation remains necessary.
 
