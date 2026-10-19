@@ -87,6 +87,23 @@ tasks:
     cmds:
       - bash "{{ .ROOT_DIR }}/tools/verify-mantle-fork.sh"
 
+  CheckE2E:
+    desc: Deploy, bootstrap and transact against real pools on an owned local Anvil fork
+    cmds:
+      - >-
+        python3 {{ .ROOT_DIR | shellQuote }}/tools/e2e/runner.py
+        {{ range .CLI_ARGS_LIST }}{{ . | shellQuote }} {{ end }}
+
+  Coverage:
+    desc: Measure all owned production sources and publish explicit coverage gaps
+    cmds:
+      - python3 "{{ .ROOT_DIR }}/tools/coverage/run.py"
+
+  CheckCoverage:
+    desc: Require 100 percent of measured lines, statements, functions and branches
+    cmds:
+      - python3 "{{ .ROOT_DIR }}/tools/coverage/run.py" --require-full
+
   CalibrateGas:
     desc: Measure quote and Engine resource gas on local EVMs and pinned Mantle forks without broadcasting
     cmds:

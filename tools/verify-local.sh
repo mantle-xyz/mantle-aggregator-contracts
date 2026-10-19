@@ -76,6 +76,8 @@ INTERFACE_ABI_SKIP_BUILD=1 bash tools/check-interface-abi.sh
 bash tools/check-dependency-locks.sh
 python3 tools/gas-report.py check
 python3 test/tools/gas-report.py
+python3 test/tools/e2e.py
+python3 test/tools/coverage.py
 bash tools/check-storage-layout.sh
 for suite in release-artifacts contract-sizes dependency-locks storage-layout interface-abi deployment-config local-acceptance mantle-fork; do
   bash "test/tools/$suite.sh"

@@ -238,4 +238,51 @@ contract MoeAdaptersTest is Test {
         vm.expectRevert(AdapterBase.InvalidConfiguration.selector);
         new MoeLBQuoter(address(0));
     }
+
+    function testLBRejectsMissingFactoryCode() public {
+        vm.expectRevert(AdapterBase.InvalidConfiguration.selector);
+        new MoeLBQuoter(address(0));
+        vm.expectRevert(AdapterBase.InvalidConfiguration.selector);
+        new MoeLBExecutor(address(0xBEEF));
+    }
+
+    function testLBRejectsMalformedBinStepBeforeSpendingFunds() public {
+        bytes[4] memory payloads = [bytes(""), hex"14", hex"000014", hex"0000"];
+        uint256 beforeInput = a.balanceOf(address(engine));
+        uint256 beforePool = a.balanceOf(address(lp));
+        for (uint256 i; i < payloads.length; ++i) {
+            vm.expectRevert(AdapterBase.InvalidPayload.selector);
+            lq.quoteExactIn(address(a), address(b), 1e18, payloads[i]);
+            vm.expectRevert(AdapterBase.InvalidPayload.selector);
+            engine.execute(address(le), address(a), address(b), 1e18, payloads[i]);
+            assertEq(a.balanceOf(address(engine)), beforeInput);
+            assertEq(a.balanceOf(address(lp)), beforePool);
+        }
+        assertGt(engine.execute(address(le), address(a), address(b), 1e18, hex"0014"), 0);
+    }
+
+    function testClassicRejectsRoundedZeroOutputAndRecovers() public {
+        uint256 beforeInput = b.balanceOf(address(engine));
+        uint256 beforePool = b.balanceOf(address(cp));
+        vm.expectRevert(AdapterBase.InvalidAmount.selector);
+        cq.quoteExactIn(address(b), address(a), 1, "");
+        vm.expectRevert(AdapterBase.InvalidAmount.selector);
+        engine.execute(address(ce), address(b), address(a), 1, "");
+        assertEq(b.balanceOf(address(engine)), beforeInput);
+        assertEq(b.balanceOf(address(cp)), beforePool);
+        assertGt(engine.execute(address(ce), address(b), address(a), 3, ""), 0);
+    }
+
+    function testClassicDonationCannotOverflowPostSwapReserve() public {
+        a.mint(address(cp), type(uint112).max - a.balanceOf(address(cp)));
+        uint256 beforeInput = a.balanceOf(address(engine));
+        uint256 beforeOutput = b.balanceOf(address(engine));
+        // Nominal input fits the saved reserve, but input plus the donation does not.
+        assertGt(cq.quoteExactIn(address(a), address(b), 1e18, ""), 0);
+        vm.expectRevert(AdapterBase.InvalidAmount.selector);
+        engine.execute(address(ce), address(a), address(b), 1e18, "");
+        assertEq(a.balanceOf(address(cp)), type(uint112).max);
+        assertEq(a.balanceOf(address(engine)), beforeInput);
+        assertEq(b.balanceOf(address(engine)), beforeOutput);
+    }
 }

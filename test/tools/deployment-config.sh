@@ -670,7 +670,11 @@ test_taskfile_public_surface_and_mappings() {
   [[ -f "$ROOT_DIR/Taskfile.yaml" ]] || fail "Taskfile.yaml missing"
   local actual_tasks expected_args
   actual_tasks="$(task --list --json | jq -r '.tasks[].name' | sort | tr '\n' ' ' | sed 's/ $//')"
-  assert_eq "$actual_tasks" 'CalibrateGas Check CheckFork DeployAdapterRegistry DeployAdapters DeployAggregator DeployGovernance DeployRouter PrepareBootstrapBatch PrepareFeePolicyBatch SwapSmoke VerifyAggregator VerifyFeePolicy VerifyGovernance VerifyRouterDeployment'
+  assert_eq "$actual_tasks" 'CalibrateGas Check CheckCoverage CheckE2E CheckFork Coverage DeployAdapterRegistry DeployAdapters DeployAggregator DeployGovernance DeployRouter PrepareBootstrapBatch PrepareFeePolicyBatch SwapSmoke VerifyAggregator VerifyFeePolicy VerifyGovernance VerifyRouterDeployment'
+
+  task_env task CheckE2E -- --list >"$temp_dir/e2e-scenarios.txt"
+  assert_no_tool_calls 'E2E scenario listing'
+  grep -Fx 'split-merge' "$temp_dir/e2e-scenarios.txt" >/dev/null || fail 'E2E scenario catalog missing'
 
   prepare_task_profile
   task_env task DeployAggregator -- --broadcast -vvvv >/dev/null

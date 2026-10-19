@@ -7,8 +7,16 @@ snapshots/
 .worktrees/
 deployments/**/*.json
 deployments/**/*.log
+deployments/e2e/
+deployments/coverage/
+tools/e2e/__pycache__/
+tools/coverage/__pycache__/
+test/e2e/__pycache__/
 !deployments/.gitkeep
 # Operator-local deployment profiles carry per-operator signer material and endpoints.
 deploy-config/*/local-*.yaml
 # Local design notes and implementation plans stay out of the repository.
 docs/
+
+# Local audit scratch files are never published.
+.audit/

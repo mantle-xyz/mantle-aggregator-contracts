@@ -1,0 +1,62 @@
+name: E2E deployment and swaps
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: Optional single scenario for debugging; leave empty for full acceptance
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fork-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.8.5
+          cache: false
+      - name: Install pinned task tools
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e-tools"
+          cd "$RUNNER_TEMP/e2e-tools"
+          curl -fsSLO https://github.com/go-task/task/releases/download/v3.45.5/task_linux_amd64.tar.gz
+          curl -fsSLO https://github.com/go-task/task/releases/download/v3.45.5/task_checksums.txt
+          grep ' task_linux_amd64.tar.gz$' task_checksums.txt | sha256sum --check --strict
+          tar -xzf task_linux_amd64.tar.gz task
+          curl -fsSLo yq https://github.com/mikefarah/yq/releases/download/v4.49.1/yq_linux_amd64
+          chmod +x task yq
+          echo "$RUNNER_TEMP/e2e-tools" >> "$GITHUB_PATH"
+      - name: Install compiler
+        run: FOUNDRY_OFFLINE=false forge build --skip test --skip script
+      - name: Run deployment-to-settlement acceptance
+        env:
+          E2E_SCENARIO: ${{ inputs.scenario }}
+          MANTLE_RPC_URL: https://rpc.mantle.xyz
+        run: |
+          if [[ -n "$E2E_SCENARIO" ]]; then
+            task CheckE2E -- --scenario "$E2E_SCENARIO"
+          else
+            task CheckE2E
+          fi
+      - name: Upload E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          path: deployments/e2e/
+          if-no-files-found: warn

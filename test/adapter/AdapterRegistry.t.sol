@@ -198,6 +198,20 @@ contract AdapterRegistryTest is Test {
         assertFalse(registry.getAdapter(id).enabled);
     }
 
+    function testValidGovernanceDisableUsesGovernanceBranchAndKeepsEntry() public {
+        uint16 id = _register();
+        vm.prank(address(timelock));
+        registry.disableAdapter(id);
+        IAdapterRegistry.AdapterEntry memory entry = registry.getAdapter(id);
+        assertFalse(entry.enabled);
+        assertEq(entry.executor, executor);
+        assertEq(entry.quoter, quoter);
+        assertEq(registry.adapterCount(), 1);
+        vm.prank(address(timelock));
+        registry.enableAdapter(id);
+        assertTrue(registry.getAdapter(id).enabled);
+    }
+
     function testMissingEntriesRevertOnReadAndAvailabilityChanges() public {
         vm.expectRevert(abi.encodeWithSelector(IAdapterRegistryManagement.AdapterNotFound.selector, uint16(0)));
         registry.getAdapter(0);

@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "sourceRoot": "src",
+  "forkTestPattern": "test/**/Mantle*Fork*.t.sol",
+  "omittedTestFiles": {
+    "test/router/Bootstrap.t.sol": "Deployment-script acceptance runs under normal compilation; full coverage compilation fails in PrepareFeePolicyBatch with a minimum-IR Yul stack error.",
+    "test/router/FeeOperations.t.sol": "Deployment-script acceptance runs under normal compilation; full coverage compilation fails in PrepareFeePolicyBatch with a minimum-IR Yul stack error.",
+    "test/router/SwapSmoke.t.sol": "Deployment-script acceptance runs under normal compilation; full coverage compilation fails in PrepareFeePolicyBatch with a minimum-IR Yul stack error.",
+    "test/router/Deployment.t.sol": "Deployment-script acceptance runs under normal compilation; full coverage compilation fails in PrepareFeePolicyBatch with a minimum-IR Yul stack error.",
+    "test/router/VerifyDeployment.t.sol": "Deployment-script acceptance runs under normal compilation; full coverage compilation fails in PrepareFeePolicyBatch with a minimum-IR Yul stack error.",
+    "test/governance/Verification.t.sol": "Deployment-script acceptance runs under normal compilation; full coverage compilation fails in PrepareFeePolicyBatch with a minimum-IR Yul stack error.",
+    "test/governance/Deployment.t.sol": "Deployment-script acceptance runs under normal compilation; full coverage compilation fails in PrepareFeePolicyBatch with a minimum-IR Yul stack error.",
+    "test/integration/DeploymentScripts.t.sol": "Deployment-script acceptance runs under normal compilation; full coverage compilation fails in PrepareFeePolicyBatch with a minimum-IR Yul stack error.",
+    "test/unit/ScriptBroadcast.t.sol": "Deployment-script acceptance runs under normal compilation; full coverage compilation fails in PrepareFeePolicyBatch with a minimum-IR Yul stack error.",
+    "test/adapter/Deployment.t.sol": "Deployment-script acceptance runs under normal compilation; full coverage compilation fails in PrepareFeePolicyBatch with a minimum-IR Yul stack error.",
+    "test/gas/RouterGasProfile.t.sol": "Release gas ceilings require normal optimized bytecode; minimum-IR coverage changes execution cost. Keep these tests in task Check."
+  },
+  "nonExecutableSources": {
+    "src/MantleAggregator.sol": {
+      "sha256": "44a518cc1f2c60c932c307b9fb4c16ecaef587fc4dd393e1e4d3d9b73727c603",
+      "reason": "Interface/type declarations or empty placeholder; no executable function bodies."
+    },
+    "src/adapter/interfaces/IAdapterRegistryManagement.sol": {
+      "sha256": "7d4acfa988228ebe0cf0c7fcfe2f8277dab8c8afe74ac285c18f3531838b4151",
+      "reason": "Interface/type declarations or empty placeholder; no executable function bodies."
+    },
+    "src/adapter/interfaces/IMoe.sol": {
+      "sha256": "b4b795a7134b76569ea9ebc1e1e1bdb7e9c2ed533de47887ef08e25e17cb51ff",
+      "reason": "Interface/type declarations or empty placeholder; no executable function bodies."
+    },
+    "src/adapter/interfaces/IV3.sol": {
+      "sha256": "3b48b829bea3c9ffb08164580ac64e1a73e1301a09e73346b9994df2d26121e4",
+      "reason": "Interface/type declarations or empty placeholder; no executable function bodies."
+    },
+    "src/engine/libraries/RouteTypes.sol": {
+      "sha256": "c74104e5116ebdb122f94a656eef22cdef26e2af7225d8a4692f97c2c651f107",
+      "reason": "Interface/type declarations or empty placeholder; no executable function bodies."
+    },
+    "src/interfaces/IAdapterRegistry.sol": {
+      "sha256": "bbb8a302227583c96a579d11ff94f28d39cededfd553f474d514e0ac5c234fee",
+      "reason": "Interface/type declarations or empty placeholder; no executable function bodies."
+    },
+    "src/interfaces/IAggregatorRouter.sol": {
+      "sha256": "f0225862827a2b243a0066cc44c97d525b8f210c7e46ea5236967eb87c349c40",
+      "reason": "Interface/type declarations or empty placeholder; no executable function bodies."
+    },
+    "src/interfaces/IProtocolAdapter.sol": {
+      "sha256": "ea0e1796d53b9ec483834181cc93821df3135746fbb4cca332e1c1df45c12b94",
+      "reason": "Interface/type declarations or empty placeholder; no executable function bodies."
+    },
+    "src/interfaces/IRouterEngine.sol": {
+      "sha256": "f78dfd5f8adbdb29e267062b507ca9fa0c914c47e4976d2b29ff76dc6e5ddd80",
+      "reason": "Interface/type declarations or empty placeholder; no executable function bodies."
+    },
+    "src/interfaces/RouterTypes.sol": {
+      "sha256": "56b42c2e8717cf15df6c18c0639c6c3fb3580380383b46defdfdc5c144b0f801",
+      "reason": "Interface/type declarations or empty placeholder; no executable function bodies."
+    }
+  }
+}
