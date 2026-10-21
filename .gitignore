@@ -20,3 +20,10 @@ docs/
 
 # Local audit scratch files are never published.
 .audit/
+
+# Isolated chain-5003 deployment build and private local profile.
+deployments/sepolia-60s/
+deployments/sepolia-handoff/
+
+# macOS Finder metadata.
+.DS_Store

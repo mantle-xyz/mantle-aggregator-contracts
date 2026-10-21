@@ -92,7 +92,7 @@ transient-context/version domains.
 | AggregatorRouter | Caller funding, request protection, native MNT wrapping, fee policy, actual gross verification, fee payment, minimum net output, recipient payment, swap receipt/event |
 | RouterEngine | Independent decoder/whole-program validator, call-local slots, JIT, quote sandbox, trusted Executor dispatch, bounded callbacks/payments, actual token accounting |
 | RouterFees | Immutable policy terms and hash, current SPOT binding, governed enable/disable, fee-rate admission rule |
-| RouterGovernance | 48-hour timelock authority, guardian pause, operator resume, execution guard |
+| RouterGovernance | YAML-configured timelock authority, guardian pause, operator resume, execution guard |
 | Protocol integration | Registry and protocol-specific quoting, canonical venue validation, execution and callback interpretation |
 
 ERC20 input moves directly from `msg.sender` to Engine through Router `transferFrom`.
@@ -204,7 +204,7 @@ Router/Engine balances are never used to satisfy the minimum, including same-ass
 SPOT rates are configurable from 0 through 9,999 integer bps (`feeBps < 10_000`). Bootstrap registers
 and selects a zero-fee policy; zero is the initial setting, not a permanent contract restriction.
 To change the rate or treasury, governance registers a new immutable policy and selects its hash
-through the existing 48-hour Timelock. Both calls can execute in one atomic batch. Registration alone
+through the existing configured Timelock. Both calls can execute in one atomic batch. Registration alone
 does not select the policy. No implementation upgrade or pause is required for a policy change.
 Governance can also select a previously registered, enabled zero-fee policy to return to free swaps.
 
@@ -259,7 +259,7 @@ Engine is deployed with `constructor(address router, IAdapterRegistry registry, 
 Engine has no proxy, initializer, UUPS implementation slot, governance role, configuration setter,
 or persistent business storage. Swap balances remain in memory; step/callback state remains transient.
 
-Only the Router's configured timelock, with a minimum delay of 48 hours, can upgrade the Router or
+Only the Router's configured timelock, with a minimum delay at least its stored deployment-time floor, can upgrade the Router or
 call `setEngine`. Both operations require Router to be paused and outside execution. Guardian may
 pause; operator may resume; neither may upgrade or bind an Engine. Router upgrades retain its proxy
 address. An Engine code or configuration change requires a new deployment and governed `setEngine`.
@@ -382,7 +382,7 @@ The profile must supply `TIMELOCK`, `GOVERNANCE_MULTISIG`, `OPERATOR_MULTISIG`, 
 `ROUTER_MAX_QUOTE_GAS` and `ROUTER_QUOTE_GAS_RESERVE`. Missing limits fail before broadcasting; there is no implicit 2M quote budget. See the [gas calibration profile](../../deploy-config/README.md). No production addresses are guessed.
 Direct Forge use follows ScriptBroadcast's EXTERNAL or LEGACY_PRIVATE_KEY mode.
 
-The script reuses the supplied 48-hour TimelockController. Before deploying, it checks its runtime
+The script reuses the supplied TimelockController with the profile delay. Before deploying, it checks its runtime
 code and governance roles through `TimelockChecks` and requires the registry's governance to match.
 It deploys the Router implementation and atomically initialized UUPS proxy, then a direct immutable
 Engine bound to that proxy. Router remains paused/unbound. The deployment-only manifest records
@@ -416,3 +416,5 @@ recipient receipts. Each asset's total balance across participants must also rem
 The ordinary 256-run, 64-depth invariant profile exercises these bounded templates; a deterministic
 direct/merged/direct sequence covers all three payment modes and both quote modes. Zero-input
 boundaries and exact candidate call arguments are covered separately by the Engine merge/JIT tests.
+
+The floor is captured from the YAML-configured Timelock during initialization. It is stored independently of later Timelock changes and has no setter or migration entry point; see deploy-config/README.md.

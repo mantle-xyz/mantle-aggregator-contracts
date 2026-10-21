@@ -43,7 +43,7 @@ sources implemented here.
 | `adapterCount()` | Anyone | Number of allocated IDs |
 
 Governance is a TimelockController address stored during proxy initialization,
-with no management setter. Its minimum delay of 48 hours is checked at initialization
+with no management setter. Its stored deployment-time minimum delay is checked at initialization
 and on each governance action, including implementation upgrades. As in the router, the caller and
 timelock configuration are trusted deployment inputs; checking `getMinDelay()`
 cannot prove arbitrary supplied bytecode is an authentic timelock. Use the standard
@@ -58,11 +58,15 @@ at both addresses, a non-NONE quote mode, positive gas limit, and nonzero revisi
 Runtime code hashes are recorded directly from the deployed implementations.
 Availability changes emit events even if the requested state already holds.
 
-Revision is the opaque identifier of the off-chain IntegrationRevision. Governance
-must review that it binds compatible model, encoder, protocol deployment, and
-adapter semantics. The contract cannot infer this compatibility, detect every proxy,
+Revision is the opaque identifier of the off-chain AdapterRevision. Governance
+must review its chain, protocol deployment, factory, executor/quoter addresses,
+payload schema, payment kind and callback semantics. Backend model and tracker
+versions are excluded; code hashes and gas caps are independent registry fields.
+The contract cannot infer this compatibility, detect every proxy,
 or prove that an implementation has the declared quote mode. New implementations
-or configuration require fresh contracts and a new ID. An enabled registration
+require fresh contracts and a new ID. Revision corrections and gas-cap changes
+append a new ID for the existing pair; a gas-only change retains AdapterRevision.
+An enabled registration
 whose code hash no longer matches is still rejected by the Engine. These admission rules
 apply to protocol Quoter/Executor contracts, which remain non-upgradeable even
 though the Registry itself uses UUPS.
@@ -94,7 +98,7 @@ plan. No live migration is part of this implementation change.
 
 `script/adapter/DeployAdapterRegistry.s.sol` (task `DeployAdapterRegistry`) performs this
 deployment after `script/libraries/TimelockChecks.sol` confirms that the timelock runs the
-reviewed TimelockController code with exactly 48 hours, that the multisig holds the proposer,
+reviewed TimelockController code with the configured YAML delay, that the multisig holds the proposer,
 executor, and canceller roles, and that neither the deployer nor the guardian holds any role.
 These checks only see the accounts they are given; they cannot rule out another role holder or an
 operation already scheduled. `script/adapter/DeployAdapters.s.sol` (task `DeployAdapters`)
@@ -106,7 +110,7 @@ To upgrade, deploy a compatible new implementation, then have the governance
 multisig schedule a TimelockController call to the Registry proxy containing
 `upgradeToAndCall(newImplementation, migrationData)`. Execute only after the
 timelock delay; use empty migrationData when no migration is needed. Registry also
-rejects governance calls if the timelock's configured delay drops below 48 hours.
+rejects governance calls if the timelock's configured delay drops below the stored floor.
 The proxy address remains unchanged, so existing Engine bindings continue working.
 A failed migration atomically rolls back the implementation switch and state.
 
@@ -269,7 +273,7 @@ per-test gas limit.
 
 No deployment, governance scheduling, or broadcast is performed by this change.
 Production admission still requires review of deployed protocol implementations,
-asset behavior, matching off-chain IntegrationRevision, representative depth/gas
+asset behavior, matching off-chain AdapterRevision, representative depth/gas
 measurements, and the configured governance roles. The router deployment script
 (`script/router/DeployRouter.s.sol`) reuses the supplied `TIMELOCK` and requires it to match
 the registry's governance address. It deploys a paused, unbound Router proxy and a direct immutable

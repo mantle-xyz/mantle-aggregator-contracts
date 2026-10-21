@@ -31,6 +31,7 @@ interface IAdapterRegistryManagement is IAdapterRegistry {
     event GuardianChanged(address indexed previousGuardian, address indexed newGuardian);
 
     function governance() external view returns (address);
+    function MIN_GOVERNANCE_DELAY() external view returns (uint256);
     function guardian() external view returns (address);
     function adapterCount() external view returns (uint256);
 

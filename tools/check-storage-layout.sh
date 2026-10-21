@@ -132,7 +132,7 @@ trap 'rm -rf "$probe_artifacts"' EXIT
 FOUNDRY_PROFILE=production forge build test/fixtures/router-storage/LayoutProbes.sol \
   test/fixtures/adapter-storage/RegistryLayoutProbe.sol \
   --extra-output storageLayout --offline --no-cache --out "$probe_artifacts" >/dev/null
-check_layout "RouterLayoutProbe" "test/fixtures/storage-layout/RouterLayoutProbe.json" "0x2f1f18a9d1de94577e7d55487ab0ac9b85c6b088290ff82e3db9cdc75670785e" \
+check_layout "RouterLayoutProbe" "test/fixtures/storage-layout/RouterLayoutProbe.json" "0xff68eb7f5c8e3660f16ad7c5ceb00fba18764ad3651341b92a34be267194eb4f" \
   "$probe_artifacts/LayoutProbes.sol/RouterLayoutProbe.json"
-check_layout "RegistryLayoutProbe" "test/fixtures/storage-layout/RegistryLayoutProbe.json" "0x81a11987a2e114f0c04d972362358551c0d4fe10fa229c1daa35d74e2d0c6cf1" \
+check_layout "RegistryLayoutProbe" "test/fixtures/storage-layout/RegistryLayoutProbe.json" "0x29f97365830a7b0ee05e7209be15a9f9f7f49d0800964326681573c3ea434bb7" \
   "$probe_artifacts/RegistryLayoutProbe.sol/RegistryLayoutProbe.json"

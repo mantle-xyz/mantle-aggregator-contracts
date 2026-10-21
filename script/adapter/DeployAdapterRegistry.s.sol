@@ -93,6 +93,7 @@ contract DeployAdapterRegistry is Script {
     ) private {
         string memory object = "adapterRegistry";
         vm.serializeUint(object, "chainId", block.chainid);
+        vm.serializeUint(object, "governanceDelaySeconds", TimelockChecks.configuredDelay());
         vm.serializeAddress(object, "deployer", deployer);
         vm.serializeAddress(object, "registry", address(registry));
         vm.serializeAddress(object, "registryImplementation", address(implementation));

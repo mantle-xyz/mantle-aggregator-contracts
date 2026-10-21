@@ -17,7 +17,7 @@
     {
       "label": "feeLayout",
       "offset": 0,
-      "slot": "6",
+      "slot": "7",
       "type": "t_struct(FeeStorage)_storage"
     }
   ],
@@ -165,9 +165,15 @@
           "offset": 20,
           "slot": "2",
           "type": "t_bool"
+        },
+        {
+          "label": "minimumGovernanceDelay",
+          "offset": 0,
+          "slot": "3",
+          "type": "t_uint256"
         }
       ],
-      "numberOfBytes": "96"
+      "numberOfBytes": "128"
     },
     "t_struct(RouterStorage)_storage": {
       "encoding": "inplace",
@@ -209,6 +215,11 @@
       "encoding": "inplace",
       "label": "uint64",
       "numberOfBytes": "8"
+    },
+    "t_uint256": {
+      "encoding": "inplace",
+      "label": "uint256",
+      "numberOfBytes": "32"
     }
   }
 }

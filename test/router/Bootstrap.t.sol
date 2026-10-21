@@ -37,11 +37,16 @@ contract BootstrapTest is Test {
     string private adaptersJson;
 
     function setUp() public {
+        _setupWithDelay(172800);
+    }
+
+    function _setupWithDelay(uint256 delay) private {
+        vm.setEnv("GOVERNANCE_DELAY_SECONDS", vm.toString(delay));
         multisig = address(new RoleMock());
         operator = address(new RoleMock());
         address[] memory roles = new address[](1);
         roles[0] = multisig;
-        timelock = new TimelockController(48 hours, roles, roles, address(0));
+        timelock = new TimelockController(delay, roles, roles, address(0));
         vm.setEnv("BROADCAST_MODE", "EXTERNAL");
         vm.setEnv("BROADCAST_SENDER", vm.toString(DEPLOYER));
         vm.setEnv("TIMELOCK", vm.toString(address(timelock)));
@@ -84,6 +89,49 @@ contract BootstrapTest is Test {
         adaptersJson = vm.readFile(adaptersPath);
         // Load script artifacts rather than embedding every deployment script into this test bytecode.
         script = PrepareBootstrapBatch(deployCode("PrepareBootstrapBatch.s.sol:PrepareBootstrapBatch"));
+    }
+
+    function testConfiguredSixtySecondDeploymentAndAtomicBootstrap() public {
+        _cleanupInputs();
+        delete pairs;
+        _setupWithDelay(60);
+        assertEq(router.MIN_GOVERNANCE_DELAY(), 60);
+        assertEq(registry.MIN_GOVERNANCE_DELAY(), 60);
+        assertEq(vm.parseJsonUint(routerJson, ".governanceDelaySeconds"), 60);
+        assertEq(vm.parseJsonUint(registryJson, ".governanceDelaySeconds"), 60);
+        PrepareBootstrapBatch.Batch memory batch = script.run();
+        uint256 start = block.timestamp;
+        _schedule(batch);
+        vm.warp(start + 59);
+        vm.expectRevert();
+        vm.prank(multisig);
+        timelock.executeBatch(batch.targets, batch.values, batch.calls, bytes32(0), batch.salt);
+        assertEq(registry.adapterCount(), 0);
+        vm.warp(start + 60);
+        _execute(batch);
+        assertEq(registry.adapterCount(), 6);
+        assertEq(router.engine(), address(engine));
+        assertTrue(router.paused());
+        _cleanup(batch);
+    }
+
+    function testProfileDelayMismatchRejectsBootstrapBeforeScheduling() public freshInputs {
+        vm.setEnv("GOVERNANCE_DELAY_SECONDS", "60");
+        vm.expectRevert();
+        script.run();
+        assertEq(registry.adapterCount(), 0);
+        assertEq(router.engine(), address(0));
+        _cleanupInputs();
+    }
+
+    function testManifestDelayMismatchRejectsBootstrapBeforeScheduling() public freshInputs {
+        vm.writeJson("60", routerPath, ".governanceDelaySeconds");
+        _expectPlan("governanceDelay");
+        vm.writeFile(routerPath, routerJson);
+        vm.writeJson("60", registryPath, ".governanceDelaySeconds");
+        _expectPlan("governanceDelay");
+        assertEq(registry.adapterCount(), 0);
+        _cleanupInputs();
     }
 
     function testNineCallBatchExecutesAtomicallyAfterDelayAndStaysPaused() public freshInputs {
@@ -460,6 +508,7 @@ contract BootstrapTest is Test {
     }
 
     modifier freshInputs() {
+        vm.setEnv("GOVERNANCE_DELAY_SECONDS", "172800");
         vm.writeFile(routerPath, routerJson);
         vm.writeFile(registryPath, registryJson);
         vm.writeFile(adaptersPath, adaptersJson);

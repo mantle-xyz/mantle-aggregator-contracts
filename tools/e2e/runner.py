@@ -26,6 +26,8 @@ import quote_gas
 import malformed
 import authorization
 import upgrades
+import delay
+import safe
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
@@ -136,7 +138,7 @@ def validate_scenarios(config, selection):
     require(all(re.fullmatch(r'[a-z][a-z0-9-]*', i) for i in ids), 'invalid scenario ID')
     for c in cases:
         require(c['recipe'] in config['recipes'] and 0 < int(c['amountIn']) < 2**256, 'invalid recipe or amount')
-        require(c['mutation'] in set(ERRORS) | {None, 'fee', 'sequence', 'minimum_exact', 'deadline_equal', 'child_oog_optional', 'route_corruption', 'authorization', 'upgrade'}, 'unknown mutation')
+        require(c['mutation'] in set(ERRORS) | {None, 'fee', 'sequence', 'minimum_exact', 'deadline_equal', 'child_oog_optional', 'route_corruption', 'authorization', 'upgrade', 'delay', 'safe'}, 'unknown mutation')
         require(type(c['nativeIn']) is bool and type(c['nativeOut']) is bool, 'invalid native flags')
         if 'feeBps' in c:
             require(type(c['feeBps']) is int and 1 <= c['feeBps'] <= 9999
@@ -165,6 +167,12 @@ def validate_scenarios(config, selection):
         require((c['mutation'] == 'route_corruption') == ('corruption' in c), 'missing or unexpected route corruption')
         if c['mutation'] == 'route_corruption':
             require(c['corruption'] in malformed.KINDS, 'unknown route corruption')
+        require((c['mutation'] == 'safe') == ('safe' in c), 'missing or unexpected Safe kind')
+        if c['mutation'] == 'safe':
+            require(c['safe'] in safe.KINDS and not c['nativeIn'] and not c['nativeOut'], 'invalid Safe scenario')
+        require((c['mutation'] == 'delay') == ('delay' in c), 'missing or unexpected delay kind')
+        if c['mutation'] == 'delay':
+            require(c['delay'] in delay.KINDS and not c['nativeIn'] and not c['nativeOut'], 'invalid delay scenario')
         require((c['mutation'] == 'upgrade') == ('upgrade' in c), 'missing or unexpected upgrade kind')
         if c['mutation'] == 'upgrade':
             require(c['upgrade'] in upgrades.KINDS and not c['nativeIn'] and not c['nativeOut'], 'invalid upgrade scenario')
@@ -212,7 +220,9 @@ def validate_scenarios(config, selection):
 
 
 class Runner:
-    def __init__(self, selection=None):
+    def __init__(self, selection=None, governance_profile="mantle-mainnet"):
+        require(governance_profile in ("mantle-mainnet", "mantle-sepolia"), "invalid governance profile")
+        self.governance_profile = governance_profile
         self.selection = selection
         self.upstream = os.environ.get('MANTLE_RPC_URL', 'https://rpc.mantle.xyz')
         self.env = clean_env()
@@ -223,7 +233,7 @@ class Runner:
         self.report = {'schemaVersion': 1, 'runId': run_id, 'status': 'running',
                        'selection': selection or 'all', 'completeSuite': selection is None,
                        'fork': {},
-                       'scope': 'Local deployment-to-settlement; test role wallets, no Safe or off-chain compiler validation.',
+                       'scope': 'Local deployment-to-settlement; baseline test role wallets plus explicit official Safe scenarios; no off-chain compiler validation.',
                        'stages': [], 'scenarios': [], 'transactions': []}
         self.node = None
         self.temp = None
@@ -345,9 +355,9 @@ class Runner:
     def governance(self, target, data, label):
         salt = self.hash('0x' + label.encode().hex())
         args = (target, 0, data, ZERO, salt)
-        schedule = self.abi('schedule(address,uint256,bytes,bytes32,bytes32,uint256)', *args, 172800)
+        schedule = self.abi('schedule(address,uint256,bytes,bytes32,bytes32,uint256)', *args, int(self.base_envs['GOVERNANCE_DELAY_SECONDS']))
         self.wallet(self.gov, self.gov_owners, self.timelock, schedule, label + '-schedule')
-        self.rpc('evm_increaseTime', [172801])
+        self.rpc('evm_increaseTime', [int(self.base_envs['GOVERNANCE_DELAY_SECONDS']) + 1])
         self.rpc('evm_mine')
         return self.wallet(self.gov, self.gov_owners, self.timelock,
                            self.abi('execute(address,uint256,bytes,bytes32,bytes32)', *args), label + '-execute')
@@ -407,6 +417,11 @@ class Runner:
             encode(recipe, self.network['tokens'], dict(self.network['adapters'], **self.network.get('testAdapters', {})))
         self.command('gas-profile', ['python3', 'tools/gas-report.py', 'check'], ROOT)
         profile = json.loads(self.command('profile', ['yq', '-o=json', '.', 'deploy-config/mantle-mainnet/default.yaml'], ROOT))
+        delay_path = 'deploy-config/' + self.governance_profile + '/default.yaml'
+        delay_profile = json.loads(self.command('delay-profile', ['yq', '-o=json', '.', delay_path], ROOT))
+        profile['envs']['GOVERNANCE_DELAY_SECONDS'] = delay_profile['envs']['GOVERNANCE_DELAY_SECONDS']
+        self.report['governanceProfile'] = {'path': delay_path, 'delaySeconds': int(profile['envs']['GOVERNANCE_DELAY_SECONDS']),
+            'scope': 'Only governance delay is selected; all pools, chain ID and other budgets remain the Mantle mainnet fork profile.'}
         self.report['source'] = {'commit': self.command('commit', ['git', 'rev-parse', 'HEAD'], ROOT),
                                  'status': self.command('status', ['git', 'status', '--short'], ROOT)}
         self.source_hashes = {}
@@ -428,6 +443,7 @@ class Runner:
         self.report['source']['fileHashes'] = self.source_hashes
         self.base_envs = {k: str(v) for k, v in profile['envs'].items() if k.startswith('ROUTER_') and 'MANIFEST' not in k}
         self.base_envs.update({k: str(v) for k, v in profile['envs'].items() if k.endswith('_QUOTE_GAS')})
+        self.base_envs['GOVERNANCE_DELAY_SECONDS'] = str(profile['envs']['GOVERNANCE_DELAY_SECONDS'])
         self.report['releaseParameters'] = self.base_envs.copy()
         self.command('build', ['forge', 'build', '--offline'])
         for tool in ['forge', 'anvil', 'cast']:
@@ -491,6 +507,16 @@ class Runner:
         self.task('DeployRouter', True)
         router_path, router = self.manifest('router-*.json')
         self.router, self.engine = address(router['router']), address(router['engine'])
+        self.report['governanceBinding'] = {
+            'configuredDelay': int(self.base_envs['GOVERNANCE_DELAY_SECONDS']),
+            'timelockDelay': self.number(self.timelock, 'getMinDelay()'),
+            'routerFloor': self.number(self.router, 'MIN_GOVERNANCE_DELAY()'),
+            'registryFloor': self.number(self.registry, 'MIN_GOVERNANCE_DELAY()'),
+            'governanceManifestDelay': gov['minDelay'],
+            'routerManifestDelay': router['governanceDelaySeconds'],
+            'registryManifestDelay': registry['governanceDelaySeconds']}
+        require(set(self.report['governanceBinding'].values()) == {int(self.base_envs['GOVERNANCE_DELAY_SECONDS'])},
+                'YAML, manifests and deployed governance delays differ')
         envs.update(ROUTER_MANIFEST=str(router_path.relative_to(self.work)), REGISTRY_MANIFEST=str(registry_path.relative_to(self.work)), ADAPTERS_MANIFEST=str(adapters_path.relative_to(self.work)))
         self.task('PrepareBootstrapBatch')
         batch_path, batch = self.manifest('bootstrap-*.json')
@@ -502,7 +528,7 @@ class Runner:
         selector = self.command('timelock-error', ['cast', 'sig', 'TimelockUnexpectedOperationState(bytes32,bytes32)'])
         require(trace.get('output', '').startswith(selector), 'early bootstrap failed for a reason other than the delay')
         require(self.number(self.registry, 'adapterCount()') == 0, 'early bootstrap changed registry')
-        self.rpc('evm_increaseTime', [172801]); self.rpc('evm_mine')
+        self.rpc('evm_increaseTime', [int(self.base_envs['GOVERNANCE_DELAY_SECONDS']) + 1]); self.rpc('evm_mine')
         envs['BOOTSTRAP_CHECK_FILE'] = str(batch_path.relative_to(self.work))
         self.task('PrepareBootstrapBatch')
         receipt, _ = self.send(self.gov_owners[0], self.gov, self.abi('execute(address,bytes)', self.timelock, batch['executeCalldata']), label='bootstrap-execute')
@@ -865,7 +891,7 @@ class Runner:
         self.task('PrepareFeePolicyBatch')
         path, batch = self.manifest('fee-policy-*.json')
         self.wallet(self.gov, self.gov_owners, self.timelock, batch['scheduleCalldata'], 'fee-schedule')
-        self.rpc('evm_increaseTime', [172801]); self.rpc('evm_mine')
+        self.rpc('evm_increaseTime', [int(self.base_envs['GOVERNANCE_DELAY_SECONDS']) + 1]); self.rpc('evm_mine')
         envs['FEE_POLICY_CHECK_FILE'] = str(path.relative_to(self.work))
         self.task('PrepareFeePolicyBatch')
         receipt = self.wallet(self.gov, self.gov_owners, self.timelock, batch['executeCalldata'], 'fee-execute')
@@ -903,6 +929,12 @@ class Runner:
 
     def scenario(self, case):
         mutation = case['mutation']
+        if mutation == 'safe':
+            safe.execute(self, case)
+            return
+        if mutation == 'delay':
+            delay.execute(self, case)
+            return
         if mutation == 'upgrade':
             upgrades.execute(self, case)
             return
@@ -1135,6 +1167,8 @@ class Runner:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--scenario', help='Run exactly one named scenario after a fresh deployment')
+    parser.add_argument('--governance-profile', choices=['mantle-mainnet', 'mantle-sepolia'], default='mantle-mainnet',
+                        help='Select only the YAML governance delay; fork chain/pools remain Mantle mainnet')
     parser.add_argument('--list', action='store_true', help='List scenarios without RPC or deployment')
     args = parser.parse_args()
     if args.list:
@@ -1147,7 +1181,7 @@ def main():
         raise RunInterrupted('interrupted by signal ' + str(signum))
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
-    return Runner(args.scenario).run()
+    return Runner(args.scenario, args.governance_profile).run()
 
 
 if __name__ == '__main__':

@@ -19,6 +19,8 @@ from jit import flatten
 import resources
 import authorization
 import upgrades
+import delay
+import safe
 
 HOP = 'HopExecuted(uint16,uint8,uint16,uint256,uint256)'
 POLICY = 'FeePolicyRegistered(bytes32,uint8,uint16,address)'
@@ -54,6 +56,18 @@ def state(value):
             value['poolState'].copy())
 
 
+def engine_at(report, scenario, receipt):
+    """Bind replay to the Engine created before this swap within its snapshot branch."""
+    engine=report['deployment']['engine']
+    cutoff=(int(receipt['blockNumber'],16),int(receipt['transactionIndex'],16))
+    for t in report['transactions']:
+        if t['scenario']!=scenario or t.get('label')!='deploy-RouterEngine':continue
+        rc=t['receipt']
+        if (int(rc['blockNumber'],16),int(rc['transactionIndex'],16)) < cutoff:
+            engine=rc['contractAddress'].lower()
+    return engine
+
+
 class Archive:
     def __init__(self, path):
         self.path = Path(path)
@@ -66,7 +80,9 @@ class Archive:
         require(len(observed) == len(set(observed)) and set(observed) == set(self.case)
                 and all(c['status'] == 'passed' for c in self.report['scenarios']), 'scenario inventory mismatch')
         self.oracle_hashes = {}
-        for name in ('tools/e2e/runner.py', 'tools/e2e/routes.py', 'tools/e2e/jit.py', 'tools/e2e/resources.py', 'tools/e2e/quote_gas.py', 'tools/e2e/malformed.py', 'tools/e2e/authorization.py', 'tools/e2e/upgrades.py',
+        for name in ('tools/e2e/runner.py', 'tools/e2e/routes.py', 'tools/e2e/jit.py', 'tools/e2e/resources.py', 'tools/e2e/quote_gas.py', 'tools/e2e/malformed.py', 'tools/e2e/authorization.py', 'tools/e2e/upgrades.py', 'tools/e2e/delay.py', 'tools/e2e/safe.py',
+                     'test/e2e/vendor/safe-1.5.0/manifest.json', 'test/e2e/vendor/safe-1.5.0/safe-smart-account-1.5.0.tgz',
+                     'deploy-config/mantle-mainnet/default.yaml', 'deploy-config/mantle-sepolia/default.yaml',
                      'test/e2e/scenarios.json', 'test/e2e/mantle.json', 'test/e2e/FailureExecutor.sol', 'test/e2e/GasQuoter.sol', 'test/e2e/UpgradeTargets.sol'):
             digest = hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
             require(self.report['source']['fileHashes'][name] == digest, 'report does not match current oracle/config: ' + name)
@@ -94,10 +110,7 @@ class Archive:
                      'transactions': ['0x' + '00' * 32] * index + [swap['transactionHash']]}
         case = self.case.get(swap['scenario'])
         recipe = swap['referenceRecipe'] if branch else self.config['recipes'][case['recipe']] if case else self.by_route[swap['route']]
-        engine = self.report['deployment']['engine']
-        for previous in self.report['transactions']:
-            if previous['scenario'] == swap['scenario'] and previous.get('label') == 'deploy-RouterEngine':
-                engine = previous['receipt']['contractAddress'].lower()
+        engine = engine_at(self.report, swap['scenario'], tx['receipt'])
         expected_args = None
         if swap.get('expectedRevertData') is not None:
             types = swap['expectedError'].split('(', 1)[1][:-1]
@@ -536,10 +549,50 @@ def _assess(path, output):
             item.update(status='detected' if reason in str(error) else 'unexpected-rejection',error=str(error))
         except Exception as error: item.update(status='harness-error',error=str(error))
         result['mutations'].append(item)
+    delay_path = archive.report['governanceProfile']['path']
+    require(delay_path in ('deploy-config/mantle-mainnet/default.yaml', 'deploy-config/mantle-sepolia/default.yaml'),
+            'invalid delay profile path')
+    configured = int(subprocess.check_output(['yq', '.envs.GOVERNANCE_DELAY_SECONDS', str(ROOT / delay_path)], text=True))
+    delay.verify_inventory(archive.report, archive.config['scenarios'], configured)
+    result['delayControls'] = []
+    def delay_tx(a, key):
+        matches = [t for t in archive.report['transactions'] if t['scenario'] == a['scenario']
+                   and t['receipt']['transactionHash'] == a[key]]
+        require(len(matches) == 1, 'delay receipt missing or ambiguous')
+        return matches[0]
+    abi = lambda signature,*args: cast('calldata',signature,*map(str,args))
+    keccak = lambda data: cast('keccak', data)
+    for a in archive.report['delayChecks']:
+        delay.verify(a, delay_tx(a, 'transactionHash'), delay_tx(a, 'scheduleHash'), abi, keccak)
+        result['delayControls'].append({'scenario':a['scenario'], 'label':a['label'], 'status':'passed'})
+    for name, scenario, label, mutate, reason in delay.faults():
+        a = copy.deepcopy(next(a for a in archive.report['delayChecks'] if a['scenario']==scenario and a['label']==label))
+        t, st = copy.deepcopy(delay_tx(a, 'transactionHash')), copy.deepcopy(delay_tx(a, 'scheduleHash'))
+        mutate(a,t,st)
+        item = {'name':name, 'scenario':scenario, 'status':'survived'}
+        try: delay.verify(a,t,st,abi,keccak)
+        except (RuntimeError,AssertionError) as error:
+            item.update(status='detected' if reason in str(error) else 'unexpected-rejection',error=str(error))
+        except Exception as error: item.update(status='harness-error',error=str(error))
+        result['mutations'].append(item)
+    safe.verify_inventory(archive.report,archive.config['scenarios'],safe.fixtures(ROOT,keccak),abi,keccak)
+    result['safeControls']=[]
+    for a in archive.report.get('safeChecks',[]):
+        safe.verify(a,delay_tx(a,'transactionHash'),abi,keccak)
+        result['safeControls'].append({'scenario':a['scenario'],'label':a['label'],'outcome':a['outcome'],'status':'passed'})
+    for name,scenario,label,mutate,reason in safe.faults():
+        a=copy.deepcopy(next(a for a in archive.report['safeChecks'] if a['scenario']==scenario and a['label']==label))
+        t=copy.deepcopy(delay_tx(a,'transactionHash'));mutate(a,t)
+        item={'name':name,'scenario':scenario,'status':'survived'}
+        try:safe.verify(a,t,abi,keccak)
+        except (RuntimeError,AssertionError) as error:
+            item.update(status='detected' if reason in str(error) else 'unexpected-rejection',error=str(error))
+        except Exception as error:item.update(status='harness-error',error=str(error))
+        result['mutations'].append(item)
     result['passed'] = all(m['status'] == 'detected' for m in result['mutations'])
     result['status'] = 'success' if result['passed'] else 'failed'
     result['summary'] = {'controlsPassed': len(result['controls']), 'faultsInjected': len(result['mutations']),
-                         'upgradeControlsPassed': len(result['upgradeControls']), 'referenceControlsPassed': len(result['referenceControls']), 'authorizationControlsPassed': len(result['authorizationControls']),
+                         'safeControlsPassed': len(result['safeControls']), 'delayControlsPassed': len(result['delayControls']), 'upgradeControlsPassed': len(result['upgradeControls']), 'referenceControlsPassed': len(result['referenceControls']), 'authorizationControlsPassed': len(result['authorizationControls']),
                          'faultsDetected': sum(m['status']=='detected' for m in result['mutations'])}
     output = Path(output); output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result, indent=2)+'\n')

@@ -50,6 +50,7 @@ contract ScriptBroadcastTest is Test {
     BroadcastCallerRecorder private recorder;
 
     function setUp() public {
+        vm.setEnv("GOVERNANCE_DELAY_SECONDS", "172800");
         harness = new ScriptBroadcastHarness();
         recorder = new BroadcastCallerRecorder();
     }

@@ -179,6 +179,12 @@ abstract contract BootstrapPlanScript is Script {
         outsiders[5] = registryGuardian;
         TimelockChecks.requireGovernanceTimelock(timelock, multisig, outsiders);
         if (
+            router.MIN_GOVERNANCE_DELAY() != TimelockChecks.configuredDelay()
+                || registry.MIN_GOVERNANCE_DELAY() != TimelockChecks.configuredDelay()
+                || vm.parseJsonUint(r, ".governanceDelaySeconds") != TimelockChecks.configuredDelay()
+                || vm.parseJsonUint(a, ".governanceDelaySeconds") != TimelockChecks.configuredDelay()
+        ) revert InvalidPlan("governanceDelay");
+        if (
             router.operator() != operator || router.guardian() != guardian || registry.guardian() != registryGuardian
                 || guardian == address(0) || registryGuardian == address(0)
         ) revert InvalidPlan("roles");

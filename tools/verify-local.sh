@@ -22,11 +22,12 @@ export ADAPTER_FORK=0 SWAP_FORK=0 RUN_EXTERNAL_WALLET_TEST=0
 unset CONTRACT_SIZE_ARTIFACT_ROOT CONTRACT_SIZE_SKIP_BUILD INTERFACE_ABI_SKIP_BUILD
 forge fmt --check
 shellcheck tools/*.sh tools/deploy/*.sh test/tools/*.sh
+# Disable dynamic linking so per-test processes reuse the same compiled artifacts.
 # vm.setEnv and fixture files are process-wide. Run each discovered test in a separate
 # process; --threads 1 alone does not prevent nested work from interleaving these fixtures.
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-forge test --offline --threads 1 --no-match-path 'test/**/Mantle*Fork*.t.sol' --list --json >"$scratch/inventory.json"
+forge test --offline --no-dynamic-test-linking --threads 1 --no-match-path 'test/**/Mantle*Fork*.t.sol' --list --json >"$scratch/inventory.json"
 jq -er '
   def valid_name: type == "string" and length > 0 and (test("[\\t\\r\\n]") | not);
   if type != "object" then error("invalid test inventory") else to_entries[] end
@@ -50,7 +51,7 @@ while IFS=$'\t' read -r test_path test_contract test_name; do
     *'('*) test_pattern="^$(escape_regex "$test_name")$" ;;
     *) test_pattern="^$(escape_regex "$test_name")\\(" ;;
   esac
-  if ! forge test --offline --threads 1 --json --match-path "$test_path" \
+  if ! forge test --offline --no-dynamic-test-linking --threads 1 --json --match-path "$test_path" \
     --match-contract "$contract_pattern" --match-test "$test_pattern" >"$scratch/result.json"; then
     cat "$scratch/result.json"
     exit 1
@@ -77,6 +78,7 @@ bash tools/check-dependency-locks.sh
 python3 tools/gas-report.py check
 python3 test/tools/gas-report.py
 python3 test/tools/e2e.py
+python3 test/tools/adapter-revision.py
 python3 test/tools/coverage.py
 bash tools/check-storage-layout.sh
 for suite in release-artifacts contract-sizes dependency-locks storage-layout interface-abi deployment-config local-acceptance mantle-fork; do

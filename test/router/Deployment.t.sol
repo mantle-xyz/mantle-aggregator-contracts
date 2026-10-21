@@ -27,6 +27,7 @@ contract RouterDeploymentTest is Test {
     address private operator;
 
     function setUp() public {
+        vm.setEnv("GOVERNANCE_DELAY_SECONDS", "172800");
         script = new DeployRouter();
         multisig = address(new RoleMock());
         operator = address(new RoleMock());

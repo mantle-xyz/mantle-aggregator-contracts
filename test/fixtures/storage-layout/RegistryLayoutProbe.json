@@ -119,9 +119,15 @@
           "offset": 0,
           "slot": "3",
           "type": "t_mapping(t_uint16,t_struct(AdapterEntry)_storage)"
+        },
+        {
+          "label": "minimumGovernanceDelay",
+          "offset": 0,
+          "slot": "4",
+          "type": "t_uint256"
         }
       ],
-      "numberOfBytes": "128"
+      "numberOfBytes": "160"
     },
     "t_uint16": {
       "encoding": "inplace",

@@ -1,0 +1,33 @@
+{
+  "package": "@safe-global/safe-smart-account",
+  "version": "1.5.0",
+  "gitCommit": "dc437e8fba8b4805d76bcbd1c668c9fd3d1e83be",
+  "license": "LGPL-3.0",
+  "tarball": "https://registry.npmjs.org/@safe-global/safe-smart-account/-/safe-smart-account-1.5.0.tgz",
+  "integrity": "sha512-VIMWxoeY/kNuZVsQVvAeOFKcQS3eojCXg0ecGnesBSLn5ypYshmBhVEEU5XiurJJGTs/MrcoLTbTxhs9W9GvdQ==",
+  "archiveSha256": "6ffc8ccbd8c5de2a9909bd072a4bb677b4d84b25f126757bdec9f26ef732fc29",
+  "deploymentMetadataPackage": "@safe-global/safe-deployments@1.37.64",
+  "contracts": {
+    "SafeL2": {
+      "artifact": "package/build/artifacts/contracts/SafeL2.sol/SafeL2.json",
+      "artifactSha256": "3286096d8c4c205304c184951ff72d4fb8901c56258c614340968989fe41bd52",
+      "canonicalDeployment": {
+        "address": "0xEdd160fEBBD92E350D4D398fb636302fccd67C7e",
+        "codeHash": "0x180193227186ccb85316c94db1f0d156ed932b14712cfaac78901899178572dc"
+      }
+    },
+    "SafeProxyFactory": {
+      "artifact": "package/build/artifacts/contracts/proxies/SafeProxyFactory.sol/SafeProxyFactory.json",
+      "artifactSha256": "a5c1601937a826160bf8c8174850e01c365bc15d7e43b23654cff6d327f237e9",
+      "canonicalDeployment": {
+        "address": "0x14F2982D601c9458F93bd70B218933A6f8165e7b",
+        "codeHash": "0x967dae4cda22b0c9ef7f31b010bdc1ceb0af9904b0c3dc060b5302e4c18a4529"
+      }
+    },
+    "SafeProxy": {
+      "artifact": "package/build/artifacts/contracts/proxies/SafeProxy.sol/SafeProxy.json",
+      "artifactSha256": "43a43cf56d550a0596ef461dadffc2721bd998f8cd74df0ef1ca5685b8f93851"
+    }
+  },
+  "scope": "Official precompiled test-only fixtures with corresponding source in the archive. No package scripts are installed or executed."
+}

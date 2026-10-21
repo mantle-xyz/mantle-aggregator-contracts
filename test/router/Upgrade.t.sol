@@ -162,10 +162,10 @@ contract RouterUpgradeTest is RouterTestBase {
         assertEq(vm.load(address(next), IMPLEMENTATION_SLOT), bytes32(0));
     }
 
-    function testRouterInitializationRejectsShortTimelock() public {
+    function testRouterInitializationRejectsZeroDelayTimelock() public {
         address[] memory roles = new address[](1);
         roles[0] = address(this);
-        TimelockController shortDelay = new TimelockController(1, roles, roles, address(0));
+        TimelockController shortDelay = new TimelockController(0, roles, roles, address(0));
         AggregatorRouter impl = new AggregatorRouter();
         vm.expectRevert(RouterGovernance.InvalidGovernance.selector);
         new ERC1967Proxy(

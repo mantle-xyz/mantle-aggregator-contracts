@@ -16,6 +16,7 @@ contract GovernanceDeploymentTest is Test {
     address private multisig;
 
     function setUp() public {
+        vm.setEnv("GOVERNANCE_DELAY_SECONDS", "172800");
         script = new DeployGovernance();
         multisig = address(new RoleMock());
     }

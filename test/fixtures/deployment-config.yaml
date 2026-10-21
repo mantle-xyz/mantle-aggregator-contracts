@@ -45,6 +45,7 @@ wallets:
     sender: "0x1000000000000000000000000000000000000003"
 
 envs:
+  GOVERNANCE_DELAY_SECONDS: 60
   MANTLE_AGGREGATOR: "0x1000000000000000000000000000000000000101"
   SAFE_TEXT: "value with spaces; not shell syntax"
   # Unquoted scalars must reach the script exactly as written, never re-rendered by a JSON round trip.

@@ -12,6 +12,7 @@ contract SwapSmokeTest is RouterTestBase {
     SwapSmoke private smoke;
 
     function setUp() public override {
+        vm.setEnv("GOVERNANCE_DELAY_SECONDS", "172800");
         super.setUp();
         smoke = new SwapSmoke();
     }

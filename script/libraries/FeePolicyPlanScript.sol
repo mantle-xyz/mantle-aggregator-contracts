@@ -54,6 +54,9 @@ abstract contract FeePolicyPlanScript is Script {
         outsiders[0] = router.operator();
         outsiders[1] = router.guardian();
         TimelockChecks.requireGovernanceTimelock(plan.timelock, plan.governanceMultisig, outsiders);
+        if (router.MIN_GOVERNANCE_DELAY() != TimelockChecks.configuredDelay()) {
+            revert InvalidFeePlan("governanceDelay");
+        }
         if (_configuration(router) != plan.configurationHash) revert InvalidFeePlan("configuration");
         address recipient = plan.terms.feeRecipient;
         if (

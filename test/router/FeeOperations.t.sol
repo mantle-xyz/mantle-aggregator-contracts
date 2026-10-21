@@ -21,6 +21,7 @@ contract FeeOperationsTest is RouterTestBase {
     string private canonical;
 
     function setUp() public override {
+        vm.setEnv("GOVERNANCE_DELAY_SECONDS", "172800");
         super.setUp();
         preparer = PrepareFeePolicyBatch(deployCode("PrepareFeePolicyBatch.s.sol:PrepareFeePolicyBatch"));
         verifier = VerifyFeePolicy(deployCode("VerifyFeePolicy.s.sol:VerifyFeePolicy"));

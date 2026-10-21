@@ -26,6 +26,7 @@ contract DeploymentScriptsIntegrationTest is Test {
     bytes32 private reviewedRuntimeHash;
 
     function setUp() public {
+        vm.setEnv("GOVERNANCE_DELAY_SECONDS", "172800");
         deployAggregator = new DeployAggregator();
         verifyAggregator = new VerifyAggregator();
         deployer = vm.addr(DEPLOYER_KEY);

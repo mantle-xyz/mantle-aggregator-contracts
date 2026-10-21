@@ -27,6 +27,7 @@ contract GovernanceVerificationTest is Test {
     string private canonical;
 
     function setUp() public {
+        vm.setEnv("GOVERNANCE_DELAY_SECONDS", "172800");
         multisig = address(new RoleMock());
         vm.setEnv("BROADCAST_MODE", "EXTERNAL");
         vm.setEnv("BROADCAST_SENDER", vm.toString(DEPLOYER));

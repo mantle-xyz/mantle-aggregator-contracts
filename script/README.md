@@ -24,7 +24,7 @@ safeguards are described in the [root README](../README.md#deploy).
 
 One OpenZeppelin TimelockController governs the Router and the AdapterRegistry, including the Router's selection of an immutable Engine. It has:
 
-- A delay of 48 hours.
+- A delay from the required YAML `GOVERNANCE_DELAY_SECONDS` (mainnet default 172800; Sepolia 60).
 - The governance multisig as its only proposer, executor, and canceller.
 - No admin other than itself.
 
@@ -88,12 +88,12 @@ Collect and review these before any step:
     limits. `task CalibrateGas` records exact snapshots, pools, amounts,
     failures and bounded Engine JIT verification. All six Engine limits are required explicitly;
     the deployment script no longer silently defaults to 2M.
-- **Revision IDs.** One per adapter, from the off-chain IntegrationRevision records.
+- **Revision IDs.** One per adapter, from the off-chain AdapterRevision records.
 
 ### 1. Governance timelock
 
 `DeployGovernance` deploys
-`TimelockController(48 hours, [GOVERNANCE_MULTISIG], [GOVERNANCE_MULTISIG], address(0))`.
+`TimelockController(GOVERNANCE_DELAY_SECONDS, [GOVERNANCE_MULTISIG], [GOVERNANCE_MULTISIG], address(0))`.
 The governance account must be a contract, not an EOA or EIP-7702 delegated account. The deployer
 receives no roles; the timelock is its own sole initial admin. Contract code alone does not prove
 that the governance account is the intended Safe or has the reviewed owners and threshold.
@@ -136,7 +136,7 @@ Before deploying, `TimelockChecks.requireGovernanceTimelock` requires that:
 - The timelock's runtime code equals the compiled `TimelockController`. The contract has no
   immutables and is compiled without metadata, so a contract that only answers the getters correctly
   is rejected.
-- `getMinDelay()` is exactly 48 hours.
+- `getMinDelay()` matches the explicit `GOVERNANCE_DELAY_SECONDS` profile input.
 - The multisig holds `PROPOSER_ROLE`, `EXECUTOR_ROLE`, and `CANCELLER_ROLE`, but not
   `DEFAULT_ADMIN_ROLE`.
 - `address(0)` holds none of the proposer, executor, and canceller roles. `EXECUTOR_ROLE` on
@@ -199,7 +199,7 @@ in step 5.
 Before deploying, the script:
 
 - Requires the governance multisig to pass `TimelockChecks.isContractAccount`.
-- Reuses the timelock code, 48-hour delay, multisig role, closed-role, and self-admin checks described
+- Reuses the timelock code, configured delay, multisig role, closed-role, and self-admin checks described
   in step 2, with the deployer, operator, and guardian required to hold no timelock role.
 - Requires `ADAPTER_REGISTRY`'s `governance()` to equal `TIMELOCK`.
 - Validates the configured Engine limits before narrowing their integer widths.
@@ -253,11 +253,42 @@ Generation inputs come from the selected profile:
 | `ADAPTERS_MANIFEST` | Reviewed output of `DeployAdapters`, under `deployments/` |
 | `FEE_RECIPIENT` | Dedicated nonzero treasury; required even for the initial zero-fee policy |
 | `ADAPTER_<SOURCE>_QUOTE_GAS` | Positive measured quote gas limit, at most the Engine's configured cap |
-| `ADAPTER_<SOURCE>_REVISION` | Nonzero bytes32 identifier matching the off-chain IntegrationRevision |
+| `ADAPTER_<SOURCE>_REVISION` | Nonzero bytes32 identifier matching the off-chain AdapterRevision |
 
 `<SOURCE>` is `MOE_CLASSIC`, `MOE_LB`, `AGNI`, `FLUXION`, `OKU`, or `FUSIONX`. No gas limit or
 revision is invented or defaulted. All these inputs are scrubbed between task runs. The committed
 profiles leave them as `REPLACE_ME`, which fails before the first RPC request.
+
+AdapterRevision v1 is `keccak256(abi.encode(tagHash, chainId, deploymentKeyHash,
+factory, executor, quoter, quoteMode, payloadSchemaHash, paymentKind, callbackSelector))`.
+The tag is `mantle-aggregator.adapter-revision.v1`; string fields are hashed as UTF-8
+bytes; integer types are uint256 / uint8 / uint8; the selector is bytes4 (right-padded
+in its ABI word). Adapter IDs, quote gas caps, code hashes and backend model/tracker
+versions are not part of this revision. Code hashes and caps remain independently
+validated registry fields.
+
+After deploying adapters, compute the six revision values from the public manifest:
+
+```bash
+python3 tools/adapter-revision.py \
+  --manifest deployments/adapters-<chainId>-<firstExecutor>.json \
+  --output deployments/adapter-revisions-<chainId>.json
+```
+
+The output includes exact ABI bytes, formula inputs and the six `envs` values to
+copy into the deployment YAML. Cross-check with the backend's
+`protocol inspect revision` using the actual chain/factory/executor/quoter before
+`PrepareBootstrapBatch`. Do not reuse Sepolia values on mainnet. The calculator
+is offline and does not attest live bytecode; the existing bootstrap checks still
+validate code, immutable factory/callback bindings and nonzero revision inputs.
+Use `--check-env <public-json>` to reject mismatched exported `envs` values before
+preparing a batch. Never provide a private signer profile to this calculator.
+
+Existing registry entries are immutable. A revision correction appends a new entry;
+a gas-cap change appends an entry with the same AdapterRevision. Update backend
+IDs after verifying mined AdapterRegistered events and getAdapter results. Disable
+old entries only after consumers confirm their switch. Backend quote-model/tracker
+updates alone require no registration.
 
 Before generating, the script checks chain IDs, the Router and registry proxy implementation slots
 and code hashes, and the direct Engine runtime against the reviewed manifests. `EngineChecks` also
@@ -371,7 +402,7 @@ The following governance checks remain separate and are not implemented by this 
 
 The planned full off-chain audit will inspect the Timelock history. For a fresh bootstrap with no
 other governance activity, the expected events are its four constructor `RoleGranted` events,
-`MinDelayChange(0, 172800)`, and this operation's `CallScheduled`, `CallSalt`, and `CallExecuted` events.
+`MinDelayChange(0, GOVERNANCE_DELAY_SECONDS)`, and this operation's `CallScheduled`, `CallSalt`, and `CallExecuted` events.
 Unexpected events require review. A creation transaction can emit any events it likes, so this
 history check proves only what happened after a creation whose provenance has been confirmed.
 
@@ -398,7 +429,7 @@ until the Router is paused again.
 
 - **Delay floor.** Governance can lower the timelock's delay through a 48-hour operation. The
   proposed default is to accept this and monitor for any scheduled call that targets the timelock
-  itself. The alternative is a timelock subclass that cannot go below 48 hours.
+  itself. The alternative is a timelock subclass that cannot go below its configured floor.
 - **Guardians.** Whether the Router and the registry share one guardian. The proposed default is
   yes, with both rotated in one batch.
 - **Sepolia.** Whether to deploy adapters there. The proposed default is no, because the adapters
@@ -479,6 +510,12 @@ never broadcasts as part of `task Check` or CI.
 
 ## Local acceptance coverage
 
+`task CheckE2E` also exercises these deployment and verification tasks against an
+owned local Anvil fork, followed by real-pool wallet transactions. Governance uses
+a test-only 2-of-2 role wallet with actual schedule/delay/execute transactions; it
+does not impersonate the Timelock. See [the E2E guide](../test/e2e/README.md). This
+test wallet does not validate the production Safe implementation or owners.
+
 Run `task Check` with the pinned compiler and documented tools installed. It runs serial unit,
 fuzz/invariant and script tests, the isolated wallet-mode regressions, release gates and shell
 runner regressions. It does not enable network fork tests or broadcast transactions. The unit tests
@@ -490,3 +527,13 @@ The GitHub workflow runs this same entry point after installing its toolchain. A
 local pass does not mean a GitHub run has already completed. Actual Safe owner/threshold review,
 complete governance-history audit and network deployment acceptance are separate from this local
 contract/script validation.
+
+## Governance delay migration
+
+The required YAML key is `envs.GOVERNANCE_DELAY_SECONDS`; new deployments use the
+same source on every chain. Router and Registry preserve the observed configured
+delay in appended namespaced slots, and the scripts compare those stored values
+with the YAML. Their initialization and `MIN_GOVERNANCE_DELAY()` ABIs are unchanged.
+The floor has no setter or migration entry point: a proxy without a stored floor
+fails closed for governance and is redeployed, not upgraded. See
+deploy-config/README.md for validation semantics.

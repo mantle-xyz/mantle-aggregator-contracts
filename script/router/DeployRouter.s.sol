@@ -39,6 +39,9 @@ contract DeployRouter is Script {
         TimelockChecks.requireGovernanceTimelock(address(timelock), multisig, outsiders);
         if (registry.code.length == 0) revert InvalidInput("ADAPTER_REGISTRY");
         address registryGovernance = IAdapterRegistryManagement(registry).governance();
+        if (IAdapterRegistryManagement(registry).MIN_GOVERNANCE_DELAY() != TimelockChecks.configuredDelay()) {
+            revert InvalidInput("GOVERNANCE_DELAY_SECONDS");
+        }
         if (registryGovernance != address(timelock)) {
             revert RegistryGovernanceMismatch(registry, address(timelock), registryGovernance);
         }
@@ -94,6 +97,7 @@ contract DeployRouter is Script {
     ) private {
         string memory object = "router";
         vm.serializeUint(object, "chainId", block.chainid);
+        vm.serializeUint(object, "governanceDelaySeconds", TimelockChecks.configuredDelay());
         vm.serializeAddress(object, "deployer", deployer);
         vm.serializeAddress(object, "governanceMultisig", multisig);
         vm.serializeAddress(object, "operator", router.operator());

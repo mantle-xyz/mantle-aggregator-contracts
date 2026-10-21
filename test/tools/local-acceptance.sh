@@ -19,7 +19,7 @@ for file in script-broadcast release-artifacts contract-sizes dependency-locks s
 printf 'suite %s\n' "${0##*/}" >>"${ACCEPTANCE_GATE_LOG:?}"
 SUITE
 done
-for file in tools/gas-report.py test/tools/gas-report.py test/tools/e2e.py test/tools/coverage.py; do
+for file in tools/gas-report.py test/tools/gas-report.py test/tools/e2e.py test/tools/adapter-revision.py test/tools/coverage.py; do
   cat >"$TEMP_ROOT/$file" <<'PYGATE'
 import os
 with open(os.environ["ACCEPTANCE_GATE_LOG"], "a") as out:
@@ -74,11 +74,11 @@ for tool in cast task yq git shellcheck; do
 done
 export ACCEPTANCE_TEST_LOG="$TEMP_ROOT/calls.log" ACCEPTANCE_GATE_LOG="$TEMP_ROOT/gates.log"
 export ACCEPTANCE_INVENTORY="$TEMP_ROOT/inventory.json"
-discovery='test --offline --threads 1 --no-match-path test/**/Mantle*Fork*.t.sol --list --json'
-first_test='test --offline --threads 1 --json --match-path test/adapter/Alpha.t.sol --match-contract ^AlphaTest$ --match-test ^testFirst\('
+discovery='test --offline --no-dynamic-test-linking --threads 1 --no-match-path test/**/Mantle*Fork*.t.sol --list --json'
+first_test='test --offline --no-dynamic-test-linking --threads 1 --json --match-path test/adapter/Alpha.t.sol --match-contract ^AlphaTest$ --match-test ^testFirst\('
 expected_calls="$(printf '%s\n' 'fmt --check' "$discovery" "$first_test" \
-  'test --offline --threads 1 --json --match-path test/adapter/Alpha.t.sol --match-contract ^AlphaTest$ --match-test ^testSecond\(' \
-  'test --offline --threads 1 --json --match-path test/router/Zulu.t.sol --match-contract ^ZuluTest$ --match-test ^testLast\(')"
+  'test --offline --no-dynamic-test-linking --threads 1 --json --match-path test/adapter/Alpha.t.sol --match-contract ^AlphaTest$ --match-test ^testSecond\(' \
+  'test --offline --no-dynamic-test-linking --threads 1 --json --match-path test/router/Zulu.t.sol --match-contract ^ZuluTest$ --match-test ^testLast\(')"
 env PATH="$TEMP_ROOT/bin:$PATH" FOUNDRY_ETH_RPC_URL=https://rpc.invalid FOUNDRY_PROFILE=wrong \
   FOUNDRY_MATCH_TEST=NoTests FOUNDRY_FFI=true ETH_RPC_URL=https://rpc.invalid foundry_optimizer_runs=1 \
   CONTRACT_SIZE_ARTIFACT_ROOT=/wrong CONTRACT_SIZE_SKIP_BUILD=1 INTERFACE_ABI_SKIP_BUILD=1 \
@@ -92,6 +92,9 @@ if ! grep -q '^gas gate e2e.py$' "$ACCEPTANCE_GATE_LOG"; then
 fi
 if ! grep -q '^gas gate coverage.py$' "$ACCEPTANCE_GATE_LOG"; then
   printf 'local-acceptance: coverage reporter unit tests were not executed\n' >&2; exit 1
+fi
+if ! grep -q '^gas gate adapter-revision.py$' "$ACCEPTANCE_GATE_LOG"; then
+  printf 'local-acceptance: adapter revision tests were not executed\n' >&2; exit 1
 fi
 # A failed test stops before later tests, wallet scripts, or release gates.
 : >"$ACCEPTANCE_TEST_LOG"

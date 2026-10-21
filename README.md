@@ -82,7 +82,27 @@ assertions. It changes the local test execution mode, not how live swaps are sub
 `forge build --offline --sizes --skip test --skip script` prints the size of every production
 contract; the production size gate also explicitly covers the Router implementation and immutable Engine.
 
+### Production-source coverage
+
+`task Coverage` measures all owned `src/**/*.sol` files in an isolated local test
+workspace and records uncovered lines, functions and branch paths under
+`deployments/coverage/`. `task CheckCoverage` additionally requires all four
+coverage metrics to reach 100%; it is separate from ordinary local acceptance
+while gaps remain. Reports explicitly inventory interfaces, test omissions and
+minimum-IR source-map limitations. See the [acceptance worklist](test/acceptance/README.md)
+for scope, commands and the staged release-acceptance criteria.
+
 ### Real-pool swap verification
+
+For deployment-to-settlement acceptance, run `task CheckE2E`. It starts an owned local
+Anvil fork, executes the official deployment scripts and delayed governance bootstrap,
+then submits separate wallet transactions against real historical pools. Release limits
+and quote budgets come from the mainnet profile. The scenario catalog covers multi-hop,
+split/merge, JIT, fees, stale preparations, adverse price movement and mined rollback.
+Use `task CheckE2E -- --list` or `task CheckE2E -- --scenario split-merge` to inspect or
+reproduce a case. Reports are written under `deployments/e2e/`; no transaction is sent
+to the archive RPC. See the [E2E framework guide](test/e2e/README.md) for assertions,
+the manual CI workflow, and the test-wallet/off-chain integration boundaries.
 
 ```bash
 # Read-only archive RPC; deployments and swaps execute only in the local fork EVM.
@@ -262,3 +282,12 @@ English.
 - `monitor/` (the Go monitor and rebalancer), the vendored DODO code, and its Apache-2.0 license
   files.
 - The qa6 and qa7 network profiles.
+
+### Governance delay per deployment profile
+
+`envs.GOVERNANCE_DELAY_SECONDS` is required: the committed mainnet profile uses
+172800 seconds and Sepolia uses 60 seconds. Both networks compile the same source.
+Timelock receives the configured value; Router and Registry capture it at
+initialization and enforce it as a stored floor. Changing YAML does not alter an
+existing deployment, and the floor has no setter or migration entry point.
+See [deployment configuration](deploy-config/README.md) for validation.

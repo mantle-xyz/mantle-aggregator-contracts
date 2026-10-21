@@ -10,6 +10,8 @@ gasCalibration:
 wallets:
   deployer: {type: PRIVATE_KEY, privateKey: REPLACE_ME, sender: REPLACE_ME}
 envs:
+  # Deployment-time governance delay, in seconds. Changing YAML does not change live contracts.
+  GOVERNANCE_DELAY_SECONDS: 172800
   # Filled from the DeployAggregator output, then confirmed with VerifyAggregator.
   MANTLE_AGGREGATOR: REPLACE_ME
   # DeployAdapterRegistry: the shared governance timelock, the multisig that holds its proposer,
@@ -35,7 +37,7 @@ envs:
   ADAPTER_OKU_FACTORY: REPLACE_ME
   ADAPTER_FUSIONX_FACTORY: REPLACE_ME
   # PrepareBootstrapBatch: reviewed deployment manifests, treasury, and per-adapter admission terms.
-  # Quote gas is derived from the reviewed calibration report; revision comes from IntegrationRevision.
+  # Quote gas is derived from the reviewed calibration report; revision comes from AdapterRevision.
   ROUTER_MANIFEST: REPLACE_ME
   REGISTRY_MANIFEST: REPLACE_ME
   ADAPTERS_MANIFEST: REPLACE_ME

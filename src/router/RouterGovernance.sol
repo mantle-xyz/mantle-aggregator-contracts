@@ -5,14 +5,14 @@ import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/Reentrancy
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 
 abstract contract RouterGovernance is Initializable, ReentrancyGuardTransient {
-    uint256 public constant MIN_GOVERNANCE_DELAY = 48 hours;
-
     /// @custom:storage-location erc7201:mantle.aggregator.governance
     struct GovernanceStorage {
         address governance;
         address operator;
         address guardian;
         bool swapPaused;
+        // Appended to preserve existing namespaced storage offsets.
+        uint256 minimumGovernanceDelay;
     }
     bytes32 private constant GOVERNANCE_SLOT = 0x085207670290df59a4c6fc587afcd78e0c400ebee70d958f9479b3122ccfb800;
     error Unauthorized();
@@ -28,17 +28,23 @@ abstract contract RouterGovernance is Initializable, ReentrancyGuardTransient {
     }
 
     function _initializeGovernance(address timelock, address operator_, address guardian_) internal onlyInitializing {
-        if (timelock.code.length == 0 || TimelockController(payable(timelock)).getMinDelay() < MIN_GOVERNANCE_DELAY) {
-            revert InvalidGovernance();
-        }
+        if (timelock.code.length == 0) revert InvalidGovernance();
+        uint256 delay = TimelockController(payable(timelock)).getMinDelay();
+        if (delay == 0 || delay > type(uint32).max) revert InvalidGovernance();
         _validateRoles(timelock, operator_, guardian_);
         GovernanceStorage storage s = _governanceStorage();
         s.governance = timelock;
+        s.minimumGovernanceDelay = delay;
         s.operator = operator_;
         s.guardian = guardian_;
         // Initial Engine and fee configuration are scheduled through the same timelock.
         s.swapPaused = true;
         emit RolesSet(operator_, guardian_);
+    }
+
+    /// @notice Deployment-time delay floor, captured from the configured Timelock.
+    function MIN_GOVERNANCE_DELAY() public view returns (uint256) {
+        return _governanceStorage().minimumGovernanceDelay;
     }
 
     function governance() public view returns (address) {
@@ -64,7 +70,10 @@ abstract contract RouterGovernance is Initializable, ReentrancyGuardTransient {
 
     function _requireGovernance() internal view {
         if (msg.sender != governance()) revert Unauthorized();
-        if (TimelockController(payable(msg.sender)).getMinDelay() < MIN_GOVERNANCE_DELAY) revert InvalidGovernance();
+        if (
+            MIN_GOVERNANCE_DELAY() == 0
+                || TimelockController(payable(msg.sender)).getMinDelay() < MIN_GOVERNANCE_DELAY()
+        ) revert InvalidGovernance();
     }
 
     function _requireEmergency() internal view {

@@ -75,7 +75,7 @@ contract VerifyGovernance is Script {
         if (rawNonce > type(uint64).max) revert InvalidManifest("creationNonce");
         plan.nonce = uint64(rawNonce);
         if (plan.timelock != vm.computeCreateAddress(plan.deployer, plan.nonce)) revert InvalidManifest("timelock");
-        if (vm.parseJsonUint(manifest, ".minDelay") != TimelockChecks.GOVERNANCE_DELAY) {
+        if (vm.parseJsonUint(manifest, ".minDelay") != TimelockChecks.configuredDelay()) {
             revert InvalidManifest("minDelay");
         }
         if (vm.parseJsonAddress(manifest, ".bootstrapAdmin") != address(0)) revert InvalidManifest("bootstrapAdmin");
@@ -86,7 +86,7 @@ contract VerifyGovernance is Script {
             keccak256(abi.encode(vm.parseJsonAddressArray(manifest, ".proposers"))) != roleHash
                 || keccak256(abi.encode(vm.parseJsonAddressArray(manifest, ".executors"))) != roleHash
         ) revert InvalidManifest("roles");
-        bytes memory arguments = abi.encode(TimelockChecks.GOVERNANCE_DELAY, roles, roles, address(0));
+        bytes memory arguments = abi.encode(TimelockChecks.configuredDelay(), roles, roles, address(0));
         if (keccak256(vm.parseJsonBytes(manifest, ".constructorArguments")) != keccak256(arguments)) {
             revert InvalidManifest("constructorArguments");
         }

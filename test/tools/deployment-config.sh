@@ -794,6 +794,7 @@ fill_task_profile_envs() {
   local key value
   for key in "$@"; do
     case "$key" in
+      GOVERNANCE_DELAY_SECONDS) value=60 ;;
       ROUTER_MAX_INSTRUCTIONS) value=32 ;;
       ROUTER_MAX_JIT_CANDIDATES) value=8 ;;
       ROUTER_MAX_MERGE_INPUTS) value=4 ;;
@@ -905,7 +906,7 @@ test_bootstrap_task_profiles_and_arguments() {
 
   # Check mode reads the frozen batch; it needs no generation inputs or wallet.
   prepare_task_profile
-  yq -i '.envs = {"BOOTSTRAP_CHECK_FILE": "deployments/reviewed-batch.json"} | del(.wallets)' "$task_profile"
+  yq -i '.envs = {"GOVERNANCE_DELAY_SECONDS": 60, "BOOTSTRAP_CHECK_FILE": "deployments/reviewed-batch.json"} | del(.wallets)' "$task_profile"
   task_env BOOTSTRAP_CHECK_FILE=stale ROUTER_MANIFEST=stale ADAPTER_AGNI_REVISION=stale \
     task PrepareBootstrapBatch >/dev/null
   assert_eq "$(forge_args)" "$expected_args"
@@ -927,6 +928,7 @@ test_router_verification_task_profiles_and_arguments() {
   local -a keys=(BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX)
   prepare_task_profile
   EXECUTION_TX="$execution_tx" yq -i '.envs = {
+    "GOVERNANCE_DELAY_SECONDS": 60,
       "BOOTSTRAP_VERIFY_FILE": "deployments/reviewed-bootstrap.json",
       "BOOTSTRAP_EXECUTION_TX": strenv(EXECUTION_TX)
     } | del(.wallets)' "$task_profile"
@@ -1285,7 +1287,7 @@ test_operational_task_mappings() {
       ROUTER_ADDRESS GOVERNANCE_MULTISIG FEE_BPS FEE_RECIPIENT FEE_POLICY_SALT
   done
   prepare_task_profile
-  yq -i '.envs = {"FEE_POLICY_CHECK_FILE": "deployments/reviewed-fee.json"} | del(.wallets)' "$task_profile"
+  yq -i '.envs = {"GOVERNANCE_DELAY_SECONDS": 60, "FEE_POLICY_CHECK_FILE": "deployments/reviewed-fee.json"} | del(.wallets)' "$task_profile"
   task_env task PrepareFeePolicyBatch >/dev/null
   assert_log_line 'ENV_FEE_POLICY_CHECK_FILE=deployments/reviewed-fee.json'
   expect_fail task_env task PrepareFeePolicyBatch -- --broadcast
@@ -1301,7 +1303,7 @@ test_operational_task_mappings() {
     fi
     prepare_task_profile
     PLAN="$plan_key" TX_KEY="$tx_key" TX="$tx" yq -i \
-      '.envs = {} | .envs[strenv(PLAN)] = "deployments/reviewed.json" | .envs[strenv(TX_KEY)] = strenv(TX) | del(.wallets)' "$task_profile"
+      '.envs = {"GOVERNANCE_DELAY_SECONDS": 60} | .envs[strenv(PLAN)] = "deployments/reviewed.json" | .envs[strenv(TX_KEY)] = strenv(TX) | del(.wallets)' "$task_profile"
     task_env "$evidence_key=stale" task "$task_name" >/dev/null
     assert_log_line 'EVIDENCE_BLOCK=32'
     assert_log_line "EVIDENCE_TX=$tx"
@@ -1329,6 +1331,37 @@ test_operational_task_mappings() {
   for task_name in DeployGovernance SwapSmoke PrepareFeePolicyBatch VerifyFeePolicy VerifyGovernance; do
     expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task "$task_name"
     assert_no_tool_calls "unconfigured mainnet $task_name"
+  done
+}
+
+# Every governance entry point requires an explicit, bounded delay before RPC/signing.
+test_governance_delay_profile_validation() {
+  local value task_name output
+  for task_name in DeployGovernance DeployAdapterRegistry DeployRouter PrepareBootstrapBatch VerifyRouterDeployment PrepareFeePolicyBatch VerifyFeePolicy VerifyGovernance; do
+    prepare_task_profile
+    fill_task_profile_envs GOVERNANCE_MULTISIG TIMELOCK OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE \
+      ADAPTER_REGISTRY_GUARDIAN ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS \
+      ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE GOVERNANCE_MANIFEST GOVERNANCE_DEPLOYMENT_TX \
+      BOOTSTRAP_CHECK_FILE BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX FEE_POLICY_CHECK_FILE \
+      FEE_POLICY_VERIFY_FILE FEE_POLICY_EXECUTION_TX
+    for value in 0 -1 1.5 true '1+1' 4294967296 999999999999999999999 REPLACE_ME; do
+      VALUE="$value" yq -i '.envs.GOVERNANCE_DELAY_SECONDS = strenv(VALUE)' "$task_profile"
+      if output="$(task_env GOVERNANCE_DELAY_SECONDS=60 task "$task_name" 2>&1)"; then
+        fail "invalid governance delay accepted for $task_name"
+      fi
+      [[ "$output" == *GOVERNANCE_DELAY_SECONDS* ]] || fail "wrong rejection for $task_name delay: $output"
+      assert_no_tool_calls "invalid governance delay for $task_name"
+    done
+    yq -i 'del(.envs.GOVERNANCE_DELAY_SECONDS)' "$task_profile"
+    expect_fail task_env GOVERNANCE_DELAY_SECONDS=60 task "$task_name"
+    assert_no_tool_calls "missing governance delay for $task_name"
+  done
+  for value in 1 60 172800 4294967295; do
+    prepare_task_profile
+    fill_task_profile_envs GOVERNANCE_MULTISIG
+    VALUE="$value" yq -i '.envs.GOVERNANCE_DELAY_SECONDS = strenv(VALUE)' "$task_profile"
+    task_env task DeployGovernance >/dev/null
+    assert_log_line 'ENV_FOUNDRY_PROFILE=production'
   done
 }
 
@@ -1366,3 +1399,5 @@ test_task_output_carries_no_secrets
 test_mainnet_profile_is_fail_closed
 
 printf 'deployment-config: PASS\n'
+
+test_governance_delay_profile_validation

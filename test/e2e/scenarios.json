@@ -2478,6 +2478,78 @@
       "nativeOut": false,
       "mutation": "authorization",
       "authorization": "governance-wallet-boundary"
+    },
+    {
+      "id": "delay-router-boundary",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "delay",
+      "delay": "router-boundary"
+    },
+    {
+      "id": "delay-router-floor",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "delay",
+      "delay": "router-floor"
+    },
+    {
+      "id": "delay-registry-boundary",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "delay",
+      "delay": "registry-boundary"
+    },
+    {
+      "id": "delay-registry-floor",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "delay",
+      "delay": "registry-floor"
+    },
+    {
+      "id": "safe-signatures",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "safe",
+      "safe": "signatures"
+    },
+    {
+      "id": "safe-lifecycle",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "safe",
+      "safe": "lifecycle"
+    },
+    {
+      "id": "safe-failure-recovery",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "safe",
+      "safe": "failure-recovery"
+    },
+    {
+      "id": "safe-single-owner",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "safe",
+      "safe": "single-owner"
     }
   ]
 }

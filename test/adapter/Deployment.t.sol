@@ -62,6 +62,7 @@ contract AdapterDeploymentTest is Test {
     address private guardian;
 
     function setUp() public {
+        vm.setEnv("GOVERNANCE_DELAY_SECONDS", "172800");
         registryScript = new DeployAdapterRegistry();
         adaptersScript = new DeployAdapters();
         deployer = vm.addr(DEPLOYER_KEY);

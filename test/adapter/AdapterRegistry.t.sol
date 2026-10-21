@@ -49,8 +49,8 @@ contract AdapterRegistryTest is Test {
         _proxy(outsider, guardian);
     }
 
-    function testInitializerRejectsShortDelayAndZeroGuardian() public {
-        TimelockController shortDelay = _timelock(48 hours - 1);
+    function testInitializerRejectsZeroDelayAndZeroGuardian() public {
+        TimelockController shortDelay = _timelock(0);
         vm.expectRevert(IAdapterRegistryManagement.InvalidGovernance.selector);
         _proxy(address(shortDelay), guardian);
         vm.expectRevert(IAdapterRegistryManagement.InvalidGuardian.selector);

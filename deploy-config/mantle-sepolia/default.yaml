@@ -13,6 +13,8 @@ wallets:
     sender: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 
 envs:
+  # Deployment-time governance delay, in seconds. Changing YAML does not change live contracts.
+  GOVERNANCE_DELAY_SECONDS: 60
   # Filled from the DeployAggregator output, then confirmed with VerifyAggregator.
   MANTLE_AGGREGATOR: REPLACE_ME
   # DeployAdapterRegistry: the shared governance timelock, the multisig that holds its proposer,
@@ -38,7 +40,7 @@ envs:
   ADAPTER_OKU_FACTORY: REPLACE_ME
   ADAPTER_FUSIONX_FACTORY: REPLACE_ME
   # PrepareBootstrapBatch: reviewed deployment manifests, treasury, and per-adapter admission terms.
-  # Quote gas comes from measurement; revision must match the off-chain IntegrationRevision.
+  # Quote gas comes from measurement; revision must match the off-chain AdapterRevision.
   ROUTER_MANIFEST: REPLACE_ME
   REGISTRY_MANIFEST: REPLACE_ME
   ADAPTERS_MANIFEST: REPLACE_ME

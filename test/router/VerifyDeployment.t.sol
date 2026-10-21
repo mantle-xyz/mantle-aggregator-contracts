@@ -58,6 +58,7 @@ contract VerifyDeploymentTest is Test {
     string private frozenJson;
 
     function setUp() public {
+        vm.setEnv("GOVERNANCE_DELAY_SECONDS", "172800");
         multisig = address(new RoleMock());
         operator = address(new RoleMock());
         address[] memory roles = new address[](1);

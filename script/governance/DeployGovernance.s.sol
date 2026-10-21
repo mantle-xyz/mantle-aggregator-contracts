@@ -6,7 +6,7 @@ import {TimelockController} from "@openzeppelin/contracts/governance/TimelockCon
 import {ScriptBroadcast} from "../libraries/ScriptBroadcast.sol";
 import {TimelockChecks} from "../libraries/TimelockChecks.sol";
 
-/// @notice Deploys a fresh shared timelock with a fixed 48-hour delay and no bootstrap administrator.
+/// @notice Deploys a fresh shared timelock with the explicitly configured delay and no bootstrap administrator.
 /// @dev The governance contract alone proposes, executes and cancels operations. The timelock
 ///      administers itself. A contract account check does not verify a multisig's owners or threshold.
 contract DeployGovernance is Script {
@@ -23,7 +23,7 @@ contract DeployGovernance is Script {
         roles[0] = multisig;
         uint64 nonce = vm.getNonce(signer.account);
         ScriptBroadcast.start(vm, signer);
-        timelock = new TimelockController(TimelockChecks.GOVERNANCE_DELAY, roles, roles, address(0));
+        timelock = new TimelockController(TimelockChecks.configuredDelay(), roles, roles, address(0));
         vm.stopBroadcast();
 
         address expected = vm.computeCreateAddress(signer.account, nonce);
@@ -34,7 +34,7 @@ contract DeployGovernance is Script {
         console2.log("Deployer", signer.account);
         console2.log("Governance multisig", multisig);
         console2.log("Timelock", address(timelock));
-        console2.log("Minimum delay (seconds)", TimelockChecks.GOVERNANCE_DELAY);
+        console2.log("Minimum delay (seconds)", TimelockChecks.configuredDelay());
         _writeManifest(timelock, signer.account, nonce, multisig, roles);
     }
 
@@ -47,7 +47,7 @@ contract DeployGovernance is Script {
         address multisig,
         address[] memory roles
     ) private {
-        bytes memory arguments = abi.encode(TimelockChecks.GOVERNANCE_DELAY, roles, roles, address(0));
+        bytes memory arguments = abi.encode(TimelockChecks.configuredDelay(), roles, roles, address(0));
         bytes memory creationCode = type(TimelockController).creationCode;
         string memory object = "governance";
         vm.serializeUint(object, "schemaVersion", 1);
@@ -58,7 +58,7 @@ contract DeployGovernance is Script {
         vm.serializeUint(object, "creationNonce", nonce);
         vm.serializeAddress(object, "timelock", address(timelock));
         vm.serializeAddress(object, "governanceMultisig", multisig);
-        vm.serializeUint(object, "minDelay", TimelockChecks.GOVERNANCE_DELAY);
+        vm.serializeUint(object, "minDelay", TimelockChecks.configuredDelay());
         vm.serializeAddress(object, "bootstrapAdmin", address(0));
         vm.serializeAddress(object, "proposers", roles);
         vm.serializeAddress(object, "executors", roles);

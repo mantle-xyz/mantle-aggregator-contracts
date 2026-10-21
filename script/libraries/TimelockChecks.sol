@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
+import {Vm} from "forge-std/Vm.sol";
+
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 
 /// @notice On-chain checks a deployment script runs before binding a contract to the shared
@@ -14,8 +16,14 @@ import {TimelockController} from "@openzeppelin/contracts/governance/TimelockCon
 ///      governance deployment step created the timelock with the expected arguments, and an audit of
 ///      the timelock's events since that creation.
 library TimelockChecks {
-    /// @notice The delay of the shared timelock. The registry and Router require at least this.
-    uint256 internal constant GOVERNANCE_DELAY = 48 hours;
+    error InvalidConfiguredDelay(uint256 delay);
+
+    /// @notice Explicit deployment policy from the selected YAML profile; no implicit fallback.
+    function configuredDelay() internal view returns (uint256 delay) {
+        Vm vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
+        delay = vm.envUint("GOVERNANCE_DELAY_SECONDS");
+        if (delay == 0 || delay > type(uint32).max) revert InvalidConfiguredDelay(delay);
+    }
 
     error TimelockWithoutCode(address timelock);
     error TimelockCodeMismatch(address timelock, bytes32 expected, bytes32 actual);
@@ -41,7 +49,7 @@ library TimelockChecks {
 
         TimelockController controller = TimelockController(payable(timelock));
         uint256 delay = controller.getMinDelay();
-        if (delay != GOVERNANCE_DELAY) revert TimelockDelayMismatch(timelock, delay);
+        if (delay != configuredDelay()) revert TimelockDelayMismatch(timelock, delay);
 
         bytes32 adminRole = controller.DEFAULT_ADMIN_ROLE();
         bytes32[3] memory governanceRoles =

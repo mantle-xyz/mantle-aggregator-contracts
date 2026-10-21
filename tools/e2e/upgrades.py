@@ -93,8 +93,8 @@ def schedule(r, proxy, implementation, reject, label):
     payload = r.abi('upgradeToAndCall(address,bytes)', implementation, init)
     salt = r.hash('0x' + (r.group + ':' + label).encode().hex())
     args = (proxy, 0, payload, ZERO, salt)
-    r.wallet(r.gov, r.gov_owners, r.timelock, r.abi('schedule(address,uint256,bytes,bytes32,bytes32,uint256)', *args, 172800), label+'-schedule')
-    r.rpc('evm_increaseTime', [172801]); r.rpc('evm_mine')
+    r.wallet(r.gov, r.gov_owners, r.timelock, r.abi('schedule(address,uint256,bytes,bytes32,bytes32,uint256)', *args, int(r.base_envs['GOVERNANCE_DELAY_SECONDS'])), label+'-schedule')
+    r.rpc('evm_increaseTime', [int(r.base_envs['GOVERNANCE_DELAY_SECONDS']) + 1]); r.rpc('evm_mine')
     execute = r.abi('execute(address,uint256,bytes,bytes32,bytes32)', *args)
     for owner in r.gov_owners:
         r.send(owner, r.gov, r.abi('approve(address,bytes)', r.timelock, execute), label=label+'-approve')

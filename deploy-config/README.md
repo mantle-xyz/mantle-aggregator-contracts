@@ -1,3 +1,33 @@
+# Configured governance policy
+
+Set `envs.GOVERNANCE_DELAY_SECONDS` explicitly in every profile used for governance,
+Router/Registry deployment, bootstrap or fee-policy verification. It is a positive
+decimal integer in `1..4294967295`; zero, missing values, placeholders and malformed
+numbers are rejected before RPC/signing. Mainnet defaults to `172800` (48 hours)
+and Sepolia to `60` (one minute). No source rewriting or chain-specific build is
+needed for new deployments.
+
+DeployGovernance passes this value to TimelockController. Router and Registry
+initializers capture that Timelock's current delay in their own namespaced storage.
+Deployment and operational scripts require it to match the selected profile and
+check both captured floors. `MIN_GOVERNANCE_DELAY()` retains its existing ABI.
+A later Timelock delay reduction below the stored floor blocks governance actions;
+the floor does not silently follow the weakened live value. Increasing Timelock
+delay does not lower the saved floor. Profiles are deployment/check inputs, not
+remote-control configuration: editing YAML never changes live contracts.
+
+The floor is written once, by `initialize`, and has no setter or migration entry
+point. A proxy whose storage holds no floor (one initialized by an implementation
+that predates the stored floor) fails closed for every governance action and must
+be redeployed rather than upgraded; the mainnet deployment starts from this source,
+so no such proxy exists there. Router upgrades still require pause and invalidate
+prepared execution versions. Review the implementation and storage compatibility
+before upgrading an existing deployment.
+
+The previously deployed Sepolia 60-second variant remains unchanged; its historical
+build and public handoff are retained locally. This source change does not upgrade,
+rebind or redeploy those live addresses.
+
 # Gas and resource configuration
 
 `<network>/<profile>.yaml` is the deployment input. All six immutable Engine limits are explicit
@@ -142,3 +172,14 @@ or verify liquidity in every current pool.
 
 Changing a Registry quote cap requires a new adapter ID. Changing any Engine limit requires a new
 immutable Engine and a governed `setEngine`. Editing YAML does not change already deployed contracts.
+
+## AdapterRevision interoperability
+
+`ADAPTER_<SOURCE>_REVISION` uses the backend AdapterRevision v1 identity, not its
+quote-model or tracker version. Compute it after `DeployAdapters`, because actual
+executor/quoter addresses are inputs. See [the deployment procedure](../script/README.md)
+and `python3 tools/adapter-revision.py --help`. The public output contains `envs`
+values for the YAML profile and exact ABI-encoded inputs for cross-language review.
+Adapter IDs, quote gas limits and code hashes do not enter this hash; those registry
+fields still require separate verification. A backend-only model/tracker release
+does not require a new registry entry.

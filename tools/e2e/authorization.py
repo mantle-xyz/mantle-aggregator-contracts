@@ -44,9 +44,9 @@ IMPLEMENTATION_SLOT = '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca5
 
 
 def controls(r, req, wallets):
-    queries = [(r.router, sig, ()) for sig in ('governance()', 'operator()', 'guardian()', 'paused()', 'engine()', 'executionVersion()')]
+    queries = [(r.router, sig, ()) for sig in ('governance()', 'operator()', 'guardian()', 'paused()', 'engine()', 'executionVersion()', 'MIN_GOVERNANCE_DELAY()')]
     queries += [(r.router, 'currentFeePolicy(uint8)', (1,)), (r.router, 'getFeePolicy(bytes32)', (req['feePolicyHash'],))]
-    queries += [(r.registry, sig, ()) for sig in ('governance()', 'guardian()', 'adapterCount()')]
+    queries += [(r.registry, sig, ()) for sig in ('governance()', 'guardian()', 'adapterCount()', 'MIN_GOVERNANCE_DELAY()')]
     queries += [(r.registry, 'getAdapter(uint16)', (a['id'],)) for a in r.adapters.values()]
     queries += [(wallet, 'nonce()', ()) for wallet in wallets]
     state = {target + ':' + signature + ':' + str(args): r.view(target, signature, *args)

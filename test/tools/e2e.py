@@ -20,9 +20,184 @@ import quote_gas
 import malformed
 import authorization
 import upgrades
+import delay
+import safe
 
 
 class E2ETest(unittest.TestCase):
+    def test_replay_engine_binding_does_not_apply_future_deployment_to_earlier_swap(self):
+        report={'deployment':{'engine':'old'},'transactions':[
+            {'scenario':'safe','label':'deploy-RouterEngine','receipt':{'blockNumber':'0xa','transactionIndex':'0x1','contractAddress':'NEW'}},
+            {'scenario':'other','label':'deploy-RouterEngine','receipt':{'blockNumber':'0x1','transactionIndex':'0x0','contractAddress':'WRONG'}}]}
+        for block,index,expected in [('0x9','0x0','old'),('0xa','0x0','old'),('0xa','0x2','new'),('0xb','0x0','new')]:
+            self.assertEqual(effectiveness.engine_at(report,'safe',{'blockNumber':block,'transactionIndex':index}),expected)
+
+    def test_safe_inventory_rejects_missing_environment_and_orphan_records(self):
+        case=next(c for c in self.config['scenarios'] if c['mutation']=='safe')
+        with self.assertRaisesRegex(RuntimeError,'environment inventory'):
+            safe.verify_inventory({},[case],{},None,None)
+        with self.assertRaisesRegex(RuntimeError,'unexpected Safe evidence'):
+            safe.verify_inventory({'safeChecks':[{}]},[],{},None,None)
+
+    def test_safe_official_artifacts_match_published_runtime(self):
+        artifacts=safe.fixtures(ROOT,lambda data:effectiveness.cast('keccak',data))
+        self.assertEqual(set(artifacts),{'SafeL2','SafeProxy','SafeProxyFactory'})
+        for name in ('ExecutionSuccess','ExecutionFailure'):
+            event=next(x for x in artifacts['SafeL2']['abi'] if x.get('name')==name)
+            self.assertTrue(event['inputs'][0]['indexed'])
+
+    def test_safe_eip712_digest_and_signature_are_bound_to_chain_wallet_nonce_and_data(self):
+        abi=lambda sig,*args:effectiveness.cast('calldata',sig,*map(str,args))
+        keccak=lambda data:effectiveness.cast('keccak',data)
+        tx=dict(to='0x'+'22'*20,value=0,data='0x1234',operation=0,safeTxGas=0,baseGas=0,gasPrice=0,
+                gasToken=safe.ZERO_ADDRESS,refundReceiver=safe.ZERO_ADDRESS,nonce=3)
+        typed=safe.typed_data('0x'+'11'*20,tx)
+        import subprocess
+        signature=subprocess.check_output(['cast','wallet','sign','--data',json.dumps(typed),'--mnemonic',runner.MNEMONIC,'--mnemonic-index','1'],text=True,env=runner.clean_env()).strip()
+        owner='0x70997970c51812dc3a010c7d01b50e0d17dc79c8'
+        safe.verify_signature(owner,safe.digest(typed,abi,keccak),signature)
+        for section,key,value in [('domain','chainId',5003),('domain','verifyingContract','0x'+'33'*20),('message','nonce',4),('message','data','0x1235')]:
+            changed=copy.deepcopy(typed);changed[section][key]=value
+            with self.subTest(key=key),self.assertRaises(RuntimeError):safe.verify_signature(owner,safe.digest(changed,abi,keccak),signature)
+
+    def safe_record_fixture(self, mode='success'):
+        abi=lambda sig,*args:effectiveness.cast('calldata',sig,*map(str,args))
+        keccak=lambda data:effectiveness.cast('keccak',data)
+        relayer,wallet,operator,router,registry,timelock,singleton,owner,owner2=['0x'+format(i,'040x') for i in range(1,10)]
+        packed=lambda x:'0x'+''.join(upgrades.word(i)[2:] for i in x)
+        env=dict(governance=wallet,operator=operator,governanceOwners=[owner,owner2],operatorOwners=[owner,owner2],
+                 threshold=2,singleton=singleton,proxyCodeHash='code')
+        config=dict(owners=packed([32,2,int(owner,16),int(owner2,16)]),threshold=2,singleton=upgrades.word(int(singleton,16)),nonce=0,codeHash='code')
+        before={'safeGovernance':copy.deepcopy(config),'safeOperator':copy.deepcopy(config),router+':paused():()':upgrades.word(1)}
+        label='operator-resume';wallet_kind='operator';target=router;data=abi('setPaused(bool)','false');plan=None;phase=None;action='resume';error=None
+        if mode=='reverted':label='insufficient';action='none';error=abi('Error(string)','GS020')
+        if mode=='inner-failure':
+            label='inner-failure';wallet_kind='governance';target=timelock;action='roles';phase='execute'
+            inner=abi('setRoles(address,address)',operator,owner);args=(router,0,inner,upgrades.ZERO,upgrades.ZERO)
+            plan=dict(target=router,data=inner,salt=upgrades.ZERO,delay=60,action='roles',effect={'guardian':owner},
+                      operation=keccak('0x'+abi('f(address,uint256,bytes,bytes32,bytes32)',*args)[10:]))
+            data=abi('execute(address,uint256,bytes,bytes32,bytes32)',*args);before['operationTimestamp']=160
+            error=abi('TimelockUnexpectedOperationState(bytes32,bytes32)',plan['operation'],upgrades.word(4))
+        chosen=env[wallet_kind]
+        stx=dict(to=target,value=0,data=data,operation=0,safeTxGas=1000000 if mode=='inner-failure' else 0,
+                 baseGas=0,gasPrice=0,gasToken=safe.ZERO_ADDRESS,refundReceiver=safe.ZERO_ADDRESS,nonce=0)
+        entries=[dict(signer=o,signature='0x'+'11'*64+'1b') for o in [owner,owner2][:1 if mode=='reverted' else 2]]
+        typed=safe.typed_data(chosen,stx);hash_=safe.digest(typed,abi,keccak)
+        outer=abi(safe.EXEC,*safe.tx_values(stx),'0x'+''.join(x['signature'][2:] for x in entries))
+        after=copy.deepcopy(before)
+        if mode!='reverted':after['safeGovernance' if wallet_kind=='governance' else 'safeOperator']['nonce']=1
+        if mode=='success':after[router+':paused():()']=upgrades.word(0)
+        h='0x'+'ab'*32
+        a=dict(label=label,outcome=mode,error=error,transactionHash=h,environment=env,wallet=chosen,walletKind=wallet_kind,
+               relayer=relayer,router=router,registry=registry,timelock=timelock,treasury=owner,safeTx=stx,safeHash=hash_,
+               typedData=typed,signatures=entries,outerData=outer,action=action,plan=plan,phase=phase,
+               nonceAfter=4,controlBefore=before,controlAfter=after,before={'nativeBalances':{relayer:'100'}},
+               after={'nativeBalances':{relayer:'80'}},executionActive=0,
+               block=dict(hash=h,number='0x1',timestamp=hex(159),transactions=[h]))
+        calls=[dict(type='DELEGATECALL',to=singleton,input=outer)]
+        if mode!='reverted':calls.append(dict(type='CALL',to=target,input=data,**({'error':'reverted','output':error} if mode=='inner-failure' else {})))
+        logs=[] if mode=='reverted' else [dict(address=chosen,topics=[keccak('ExecutionSuccess(bytes32,uint256)' if mode=='success' else 'ExecutionFailure(bytes32,uint256)'),hash_],data=upgrades.word(0))]
+        tx=dict(canonicalBlockHash=h,trace=dict(calls=calls,output=error if mode=='reverted' else upgrades.word(int(mode=='success'))),
+                receipt=dict(status=hex(int(mode!='reverted')),transactionHash=h,blockHash=h,blockNumber='0x1',transactionIndex='0x0',logs=logs,gasUsed='0xa',effectiveGasPrice='0x2'),
+                transaction=dict(hash=h,blockHash=h,blockNumber='0x1',transactionIndex='0x0',to=chosen,input=outer,value='0x0',chainId=hex(5000),gas=hex(29000000),nonce='0x3',**{'from':relayer}))
+        return a,tx,abi,keccak,lambda *_:None
+
+    def test_safe_oracle_distinguishes_outer_revert_inner_failure_and_success(self):
+        for mode in ('success','reverted','inner-failure'):
+            with self.subTest(mode=mode):safe.verify(*self.safe_record_fixture(mode))
+
+    def test_safe_oracle_rejects_success_only_receipts_wrong_nonce_and_state_leaks(self):
+        for defect in ('event','nonce','state','funds','return'):
+            a,t,abi,keccak,verify=self.safe_record_fixture('inner-failure')
+            if defect=='event':t['receipt']['logs'][0]['topics'][0]=keccak('ExecutionSuccess(bytes32,uint256)')
+            elif defect=='nonce':a['controlAfter']['safeGovernance']['nonce']=0
+            elif defect=='state':a['controlAfter']['operationTimestamp']=1
+            elif defect=='funds':a['after']['nativeBalances'][a['relayer']]='100'
+            else:t['trace']['output']=upgrades.word(1)
+            with self.subTest(defect=defect),self.assertRaises(RuntimeError):safe.verify(a,t,abi,keccak,verify)
+
+    def test_safe_catalog_rejects_unknown_kinds_and_native_flags(self):
+        original=next(c for c in self.config['scenarios'] if c['mutation']=='safe')
+        for change in [{'safe':'unknown'},{'nativeIn':True},{'nativeOut':True},{'mutation':None}]:
+            config=copy.deepcopy(self.config);config['scenarios']=[dict(original,**change)]
+            with self.assertRaises(RuntimeError):runner.validate_scenarios(config,None)
+
+    def delay_fixture(self, label='ready', kind='router', variant='boundary'):
+        abi = lambda sig,*args: effectiveness.cast('calldata', sig, *map(str,args))
+        keccak = lambda data: effectiveness.cast('keccak', data)
+        sender,wallet,timelock,proxy,operator,new,implementation,old = ['0x'+format(i,'040x') for i in range(1,9)]
+        h,sh = '0x'+'ab'*32, '0x'+'cd'*32
+        a = dict(label=label, kind=kind, variant=variant, configuredDelay=60, sender=sender, wallet=wallet,
+                 timelock=timelock, proxy=proxy, operator=operator, newGuardian=new, implementation=implementation,
+                 salt=upgrades.ZERO, scheduledDelay=60, scheduledAt=100, readyAt=160, scheduleHash=sh,
+                 minedAt=159 if label=='early' else 160, observedAtBefore=102, nonceAfter=4,
+                 transactionHash=h, executionActive=0, walletNonceBefore=2)
+        target = proxy
+        data = delay.payload(a,abi)
+        args = (target,0,data,upgrades.ZERO,a['salt'])
+        a['operation'] = keccak('0x'+abi('f(address,uint256,bytes,bytes32,bytes32)',*args)[10:])
+        execute = abi('execute(address,uint256,bytes,bytes32,bytes32)',*args)
+        a['outerData'] = abi('execute(address,bytes)',timelock,execute)
+        floor = 60
+        prefix = [upgrades.word(int(timelock,16)), upgrades.word(int(operator,16)), upgrades.word(1<<160), upgrades.word(floor)]
+        if kind=='registry': prefix=[prefix[0],upgrades.word(9),upgrades.word(7),upgrades.word(0),upgrades.word(floor)]
+        before = dict(prefix=prefix, initialized=upgrades.word(1), implementation=upgrades.word(int(old,16)),
+                      liveDelay=60, proxyCode='preserved', controls={proxy+':guardian():()':upgrades.word(9)})
+        a['stateBefore']=before; a['stateAfter']=copy.deepcopy(before)
+        success=label not in delay.INVALID and label!='early'
+        if success:
+            if label in delay.ROLE:
+                index=2 if kind=='router' else 1
+                a['stateAfter']['prefix'][index]=upgrades.word((int(prefix[index],16)>>160<<160)|int(new,16))
+                a['stateAfter']['controls'][proxy+':guardian():()']=upgrades.word(int(new,16))
+        a.update(operationBefore=[0,0],operationAfter=[0,1] if success else [int(label!='early'),0],
+                 walletNonceAfter=2+int(success),before={'nativeBalances':{sender:'100'}},after={'nativeBalances':{sender:'80'}})
+        calls=[{'type':'CALL','to':timelock,'input':execute}]
+        if label!='early': calls.append({'type':'CALL','to':target,'input':data})
+        logs=[]
+        tx={'canonicalBlockHash':h,'trace':{'calls':calls,'output':delay.error_data(a,abi) or '0x'},
+            'receipt':dict(status=hex(int(success)),transactionHash=h,blockHash=h,blockNumber='0x2',transactionIndex='0x0',
+                           logs=logs,gasUsed='0xa',effectiveGasPrice='0x2'),
+            'transaction':dict(hash=h,blockHash=h,blockNumber='0x2',transactionIndex='0x0',nonce='0x3',to=wallet,
+                               input=a['outerData'],value='0x0',chainId=hex(5000),gas=hex(29000000),**{'from':sender})}
+        schedule=abi('execute(address,bytes)',timelock,abi('schedule(address,uint256,bytes,bytes32,bytes32,uint256)',*args,60))
+        st={'canonicalBlockHash':sh,'receipt':dict(status='0x1',transactionHash=sh,blockHash=sh,logs=[
+            {'address':timelock,'topics':[keccak('CallScheduled(bytes32,uint256,address,uint256,bytes,bytes32,uint256)'),a['operation'],upgrades.word(0)],
+             'data':'0x'+abi('f(address,uint256,bytes,bytes32,uint256)',target,0,data,upgrades.ZERO,60)[10:]}]),
+            'transaction':dict(hash=sh,blockHash=sh,blockNumber='0x1',transactionIndex='0x0',to=wallet,input=schedule,**{'from':sender})}
+        a['minedBlock']=dict(hash=h,number='0x2',timestamp=hex(a['minedAt']),transactions=[h])
+        a['scheduleBlock']=dict(hash=sh,number='0x1',timestamp=hex(100),transactions=[sh])
+        return a,tx,st,abi,keccak
+
+    def test_delay_oracle_accepts_exact_boundaries(self):
+        for kind in ('router','registry'):
+            for label in delay.LABELS['boundary']:
+                with self.subTest(kind=kind,label=label): delay.verify(*self.delay_fixture(label,kind,'boundary'))
+
+    def test_delay_oracle_rejects_wrong_boundary_rollback_and_dispatch(self):
+        for defect in ('timestamp','state','schedule','operation','dispatch'):
+            a,t,s,abi,keccak=self.delay_fixture('ready','registry','boundary')
+            if defect=='timestamp': a['minedAt']-=1
+            elif defect=='state': a['stateAfter']['prefix'][2]=upgrades.word(0)
+            elif defect=='schedule': s['transaction']['input']='0x'
+            elif defect=='operation': a['operationAfter']=[1,0]
+            else: t['trace']['calls'].pop()
+            with self.subTest(defect=defect),self.assertRaises(RuntimeError): delay.verify(a,t,s,abi,keccak)
+
+    def test_delay_catalog_requires_known_kind_and_erc20_recovery(self):
+        original=next(c for c in self.config['scenarios'] if c['mutation']=='delay')
+        for change in [{'delay':'unknown'},{'nativeIn':True},{'nativeOut':True},{'mutation':None}]:
+            config=copy.deepcopy(self.config);config['scenarios']=[dict(original,**change)]
+            with self.assertRaises(RuntimeError): runner.validate_scenarios(config,None)
+
+    def test_delay_inventory_rejects_profile_disagreement_missing_and_extra_records(self):
+        report={'governanceProfile':{'delaySeconds':60},'releaseParameters':{'GOVERNANCE_DELAY_SECONDS':'60'},
+                'governanceBinding':{'configuredDelay':60,'routerFloor':60},'delayChecks':[]}
+        with self.assertRaisesRegex(RuntimeError,'inventory'): delay.verify_inventory(report,self.config['scenarios'],60)
+        with self.assertRaisesRegex(RuntimeError,'binding'): delay.verify_inventory(report,[],172800)
+        report['delayChecks']=[{'scenario':'unexpected'}]
+        with self.assertRaisesRegex(RuntimeError,'unexpected'): delay.verify_inventory(report,[],60)
+
     def upgrade_fixture(self, error=None):
         a = ['0x'+format(i,'040x') for i in range(1,7)]
         sender, wallet, timelock, proxy, implementation, old = a

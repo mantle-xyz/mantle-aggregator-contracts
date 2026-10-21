@@ -31,7 +31,7 @@ _clear_tool_control_environment() {
 # profile to be listed here.
 _profile_script_name() {
   case "$1" in
-    GOVERNANCE_MANIFEST|GOVERNANCE_DEPLOYMENT_TX|GOVERNANCE_RPC_EVIDENCE_FILE|FEE_BPS|FEE_POLICY_*|SMOKE_FILE) return 0 ;;
+    GOVERNANCE_DELAY_SECONDS|GOVERNANCE_MANIFEST|GOVERNANCE_DEPLOYMENT_TX|GOVERNANCE_RPC_EVIDENCE_FILE|FEE_BPS|FEE_POLICY_*|SMOKE_FILE) return 0 ;;
     MANTLE_AGGREGATOR|GOVERNANCE_MULTISIG|OPERATOR_MULTISIG|GUARDIAN|WRAPPED_NATIVE|FEE_RECIPIENT|TIMELOCK) return 0 ;;
     # Per-source factories match by suffix, so ADAPTER_FORK, which opts into the fork tests, stays usable.
     ADAPTER_REGISTRY|ADAPTER_REGISTRY_GUARDIAN|ADAPTER_*_FACTORY|ROUTER_*) return 0 ;;
@@ -224,7 +224,15 @@ require_task_profile_envs() {
     script/VerifyAggregator.s.sol:VerifyAggregator) required=(MANTLE_AGGREGATOR) ;;
     *) deploy_config_error "unsupported deployment script target: $script_target" || return 1 ;;
   esac
+  case "$script_target" in
+    script/governance/*|script/router/DeployRouter.s.sol:*|script/adapter/DeployAdapterRegistry.s.sol:*|script/router/PrepareBootstrapBatch.s.sol:*|script/router/VerifyRouterDeployment.s.sol:*|script/router/PrepareFeePolicyBatch.s.sol:*|script/router/VerifyFeePolicy.s.sol:*)
+      required+=(GOVERNANCE_DELAY_SECONDS)
+      ;;
+  esac
   ((${#required[@]} == 0)) || require_profile_envs "$config_yaml" "${required[@]}" || return 1
+  if [[ " ${required[*]-} " == *" GOVERNANCE_DELAY_SECONDS "* ]]; then
+    _require_resource_limit GOVERNANCE_DELAY_SECONDS 1 4294967295 || return 1
+  fi
   if [[ "$script_target" == script/router/DeployRouter.s.sol:DeployRouter ]]; then
     _require_resource_limit ROUTER_MAX_INSTRUCTIONS 1 65535 || return 1
     _require_resource_limit ROUTER_MAX_JIT_CANDIDATES 0 255 || return 1
