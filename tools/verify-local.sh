@@ -78,6 +78,7 @@ bash tools/check-dependency-locks.sh
 python3 tools/gas-report.py check
 python3 test/tools/gas-report.py
 python3 test/tools/e2e.py
+python3 test/tools/live-e2e.py
 python3 test/tools/adapter-revision.py
 python3 test/tools/coverage.py
 bash tools/check-storage-layout.sh

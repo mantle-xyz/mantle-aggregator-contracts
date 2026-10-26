@@ -9,7 +9,9 @@ deployments/**/*.json
 deployments/**/*.log
 deployments/e2e/
 deployments/coverage/
+deployments/live-e2e/
 tools/e2e/__pycache__/
+tools/live-e2e/__pycache__/
 tools/coverage/__pycache__/
 test/e2e/__pycache__/
 !deployments/.gitkeep
@@ -27,3 +29,4 @@ deployments/sepolia-handoff/
 
 # macOS Finder metadata.
 .DS_Store
+deployments/sepolia-v2/

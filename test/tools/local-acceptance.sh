@@ -19,7 +19,7 @@ for file in script-broadcast release-artifacts contract-sizes dependency-locks s
 printf 'suite %s\n' "${0##*/}" >>"${ACCEPTANCE_GATE_LOG:?}"
 SUITE
 done
-for file in tools/gas-report.py test/tools/gas-report.py test/tools/e2e.py test/tools/adapter-revision.py test/tools/coverage.py; do
+for file in tools/gas-report.py test/tools/gas-report.py test/tools/e2e.py test/tools/live-e2e.py test/tools/adapter-revision.py test/tools/coverage.py; do
   cat >"$TEMP_ROOT/$file" <<'PYGATE'
 import os
 with open(os.environ["ACCEPTANCE_GATE_LOG"], "a") as out:
@@ -89,6 +89,9 @@ env PATH="$TEMP_ROOT/bin:$PATH" FOUNDRY_ETH_RPC_URL=https://rpc.invalid FOUNDRY_
 [[ "$(cat "$ACCEPTANCE_GATE_LOG")" == *'gas gate'* ]]
 if ! grep -q '^gas gate e2e.py$' "$ACCEPTANCE_GATE_LOG"; then
   printf 'local-acceptance: E2E runner unit tests were not executed\n' >&2; exit 1
+fi
+if ! grep -q '^gas gate live-e2e.py$' "$ACCEPTANCE_GATE_LOG"; then
+  printf 'local-acceptance: live E2E runner unit tests were not executed\n' >&2; exit 1
 fi
 if ! grep -q '^gas gate coverage.py$' "$ACCEPTANCE_GATE_LOG"; then
   printf 'local-acceptance: coverage reporter unit tests were not executed\n' >&2; exit 1
