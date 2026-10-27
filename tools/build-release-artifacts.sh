@@ -119,6 +119,8 @@ check_release_artifact src/adapter/MoeLBAdapter.sol MoeLBExecutor
 check_release_artifact src/adapter/MoeLBAdapter.sol MoeLBQuoter
 check_release_artifact src/adapter/V3Adapter.sol V3Executor
 check_release_artifact src/adapter/V3Adapter.sol V3Quoter
+check_release_artifact src/adapter/MantlePropAmmAdapter.sol MantlePropAmmExecutor
+check_release_artifact src/adapter/MantlePropAmmAdapter.sol MantlePropAmmQuoter
 
 check_target_list_complete
 

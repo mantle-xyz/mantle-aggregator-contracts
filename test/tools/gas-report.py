@@ -358,6 +358,34 @@ class GasReportTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "harness drifted"):
                     REPORT.check_harness()
 
+    def test_source_hashes_skip_only_uncalibrated_adapter_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("foundry.toml", "foundry.lock", "remappings.txt", "test/adapter/MantleQuoteGasFork.t.sol",
+                         "test/adapter/AdapterTestBase.sol", "test/engine/ResourceGas.t.sol",
+                         "src/adapter/V3Adapter.sol", "src/adapter/interfaces/IV3.sol",
+                         "src/adapter/MantlePropAmmAdapter.sol", "src/adapter/interfaces/IMantlePropAmm.sol"):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(name)
+            for name in ("src/engine", "src/router", "src/interfaces", "test/helpers", "lib/forge-std/src",
+                         "lib/openzeppelin-contracts/contracts", "lib/openzeppelin-contracts-upgradeable/contracts"):
+                (root / name).mkdir(parents=True, exist_ok=True)
+            with patch.object(REPORT, "ROOT", root):
+                before = REPORT.source_hashes()
+                (root / "src/adapter/MantlePropAmmAdapter.sol").write_text("edited")
+                (root / "src/adapter/interfaces/IMantlePropAmm.sol").write_text("edited")
+                unchanged = REPORT.source_hashes()
+                (root / "src/adapter/NewVenue.sol").write_text("new")
+                added = REPORT.source_hashes()
+        self.assertNotIn("src/adapter/MantlePropAmmAdapter.sol", before)
+        self.assertNotIn("src/adapter/interfaces/IMantlePropAmm.sol", before)
+        self.assertIn("src/adapter/V3Adapter.sol", before)
+        self.assertIn("src/adapter/interfaces/IV3.sol", before)
+        self.assertEqual(unchanged, before)
+        self.assertIn("src/adapter/NewVenue.sol", added)
+        self.assertNotEqual(added, before)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

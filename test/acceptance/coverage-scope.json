@@ -24,6 +24,10 @@
       "sha256": "8a41007b384a07d2e76f2f0cc7ac3f57071b6655582011d6b77dcb52a0d6485f",
       "reason": "Interface/type declarations or empty placeholder; no executable function bodies."
     },
+    "src/adapter/interfaces/IMantlePropAmm.sol": {
+      "sha256": "abf862d543e4227636877c07d15c3dd3f831a5d2cab2edf3b679785cea96fd92",
+      "reason": "Interface/type declarations or empty placeholder; no executable function bodies."
+    },
     "src/adapter/interfaces/IMoe.sol": {
       "sha256": "b4b795a7134b76569ea9ebc1e1e1bdb7e9c2ed533de47887ef08e25e17cb51ff",
       "reason": "Interface/type declarations or empty placeholder; no executable function bodies."

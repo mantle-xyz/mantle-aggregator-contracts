@@ -11,7 +11,7 @@ and design baseline are in the [Router and Engine implementation guide](src/rout
 The [swap integration contract](src/interfaces/README.md) records the accepted execution-version binding
 and the M7 prepare / M8 event-projection adaptation checklist. The
 [adapter subsystem](src/adapter/README.md) implements the Registry and production Quoter/Executor
-pairs for six external DEX sources; Router and Engine use their shared integration interfaces. `src/MantleAggregator.sol` is an empty placeholder, independent
+pairs for six external DEX sources and the self-deployed Mantle PropAMM; Router and Engine use their shared integration interfaces. `src/MantleAggregator.sol` is an empty placeholder, independent
 of the AggregatorRouter proxy.
 
 ## Toolchain
@@ -69,8 +69,7 @@ forge test --offline --threads 1 --match-path test/router/Bootstrap.t.sol \
 Deployment-script tests call `vm.setEnv`, which changes process-wide environment variables.
 Foundry can interleave tests even with `--threads 1`, so that flag alone does not isolate their
 inputs or shared fixture files. `task Check` discovers the complete local test inventory, excludes
-the opt-in network fork suites (`test/adapter/MantleFork*.t.sol` and
-`test/integration/MantleSwapFork.t.sol`), and runs each test in its own process. It rejects empty discovery,
+the opt-in network fork suites (every `test/**/Mantle*Fork*.t.sol` file), and runs each test in its own process. It rejects empty discovery,
 missing results, and unexpected skips. The two external-wallet tests skip in those runs;
 `test/tools/script-broadcast.sh` runs them in dedicated processes.
 
@@ -130,6 +129,23 @@ Quotes provide deterministic expectations for the pinned, independent pools, not
 Routes are explicitly encoded fixtures: this validates the on-chain path, not an off-chain solver.
 The fork uses this repository's Prague EVM configuration and is not a live-chain deployment or gas estimate.
 
+Mantle PropAMM is not on mainnet, so its adapter has a separate opt-in suite against the Sepolia
+deployment:
+
+```bash
+# Optional archive endpoint override (never commit credentials):
+SEPOLIA_RPC_URL=https://rpc.sepolia.mantle.xyz task CheckSepoliaFork
+```
+
+This runs `test/adapter/MantleSepoliaPropAmmFork.t.sol` against Mantle Sepolia block **45733124**,
+the block after the WETH/USDT pool opened, while its opening publication is still fresh. The suite
+asserts the chain ID and block number and needs an RPC that still serves that block. `task Check`
+and `task CheckFork` both exclude it; run directly with `forge test`, it skips unless
+`PROPAMM_FORK=true` is set. Like `task CheckFork`, `task CheckSepoliaFork` clears inherited
+Foundry, Dapptools and Ethereum tool settings and refuses a project `.env`, so the verified bytecode
+is the release build; it fails unless all six suite tests succeed. Unlike `task CheckFork`, it does
+not verify the block hash or write a report.
+
 What each gate protects:
 
 - `build-release-artifacts.sh` force-rebuilds `out-production/` and requires each production
@@ -175,8 +191,8 @@ freshness: stale artifacts can hide source changes. Use the default fresh build 
 
 When a production contract is added, list it in `check-contract-sizes.sh`,
 `build-release-artifacts.sh`, and `check-storage-layout.sh`. The artifact and size gates cover
-`MantleAggregator`, `AggregatorRouter`, `RouterEngine`, `AdapterRegistry`, and the six adapter
-Executor and Quoter contracts. The storage-layout gate covers the first four, including the
+`MantleAggregator`, `AggregatorRouter`, `RouterEngine`, `AdapterRegistry`, and the six DEX adapter
+Executor and Quoter contracts, and the Mantle PropAMM Executor and Quoter. The storage-layout gate covers the first four, including the
 namespaced structs of the Router and the registry and the Engine's explicitly empty storage layout;
 the adapter contracts are deliberately left out of it. The nested submodules under
 `lib/openzeppelin-contracts-upgradeable/lib` are not compiled, so `--recursive` is not needed. A
@@ -202,7 +218,7 @@ NETWORK=mantle-sepolia PROFILE=local-review task DeployGovernance
 | `DeployAggregator` | `deployer` | Deploys `MantleAggregator`, checks its CREATE address and runtime code, and prints the address |
 | `VerifyAggregator` | none (read-only) | Requires the code at `envs.MANTLE_AGGREGATOR` to equal the compiled runtime exactly |
 | `DeployAdapterRegistry` | `deployer` | Checks the shared governance timelock, deploys the AdapterRegistry proxy bound to it, and emits a manifest |
-| `DeployAdapters` | `deployer` | Deploys the six protocol Executor/Quoter pairs and emits a manifest; registration is a separate timelock batch |
+| `DeployAdapters` | `deployer` | Deploys the six DEX Executor/Quoter pairs (not Mantle PropAMM) and emits a manifest; registration is a separate timelock batch |
 | `DeployGovernance` | `deployer` | Deploys the shared 48-hour Timelock with no temporary admin |
 | `VerifyGovernance` | none (read-only) | Verifies creation provenance and known governance roles against canonical RPC evidence |
 | `DeployRouter` | `deployer` | Checks the shared governance timelock and registry binding, deploys the paused Router proxy and an immutable Engine bound to it, and emits a deployment manifest |

@@ -83,6 +83,8 @@ TARGETS=(
   src/adapter/MoeLBAdapter.sol:MoeLBQuoter
   src/adapter/V3Adapter.sol:V3Executor
   src/adapter/V3Adapter.sol:V3Quoter
+  src/adapter/MantlePropAmmAdapter.sol:MantlePropAmmExecutor
+  src/adapter/MantlePropAmmAdapter.sol:MantlePropAmmQuoter
 )
 readonly TARGETS
 

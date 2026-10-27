@@ -79,7 +79,11 @@ def execute(root=ROOT, require_full=False):
             # Production src is copied unchanged; only the explicitly listed test files are omitted.
             fork_files = sorted(str(p.relative_to(root)) for p in (root / 'test').rglob('Mantle*Fork*.t.sol'))
             report['omittedTests'] = dict(scope['omittedTestFiles'])
-            report['omittedTests'].update({p: 'RPC fork acceptance runs separately under task CheckFork.' for p in fork_files})
+            report['omittedTests'].update({
+                p: 'RPC fork acceptance runs separately under task '
+                + ('CheckSepoliaFork.' if p == 'test/adapter/MantleSepoliaPropAmmFork.t.sol' else 'CheckFork.')
+                for p in fork_files
+            })
             report['includedTestFiles'] = sorted(str(p.relative_to(work)) for p in (work / 'test').rglob('*.t.sol')
                                                 if str(p.relative_to(work)) not in fork_files)
             args = ['forge', 'coverage', '--offline', '--ir-minimum', '--threads', '1', '--color', 'never',

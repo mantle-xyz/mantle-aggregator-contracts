@@ -93,6 +93,11 @@ tasks:
     cmds:
       - bash "{{ .ROOT_DIR }}/tools/verify-mantle-fork.sh"
 
+  CheckSepoliaFork:
+    desc: Verify the Mantle PropAMM adapter against the real Sepolia deployment on a pinned local fork using read-only RPC
+    cmds:
+      - bash "{{ .ROOT_DIR }}/tools/verify-sepolia-fork.sh"
+
   CheckE2E:
     desc: Deploy, bootstrap and transact against real pools on an owned local Anvil fork
     cmds:
