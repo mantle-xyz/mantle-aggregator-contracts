@@ -21,7 +21,7 @@
       "reason": "Interface/type declarations or empty placeholder; no executable function bodies."
     },
     "src/adapter/interfaces/IAdapterRegistryManagement.sol": {
-      "sha256": "05b64df405f2a61d2e3d02fec8fadc55e7c35251f439a0e27d34a72374876f85",
+      "sha256": "8a41007b384a07d2e76f2f0cc7ac3f57071b6655582011d6b77dcb52a0d6485f",
       "reason": "Interface/type declarations or empty placeholder; no executable function bodies."
     },
     "src/adapter/interfaces/IMoe.sol": {

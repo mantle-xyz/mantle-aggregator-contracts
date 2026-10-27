@@ -102,7 +102,7 @@ def api(method, path, body=None):
 def cast(*args, timeout=180):
     """Run cast; read-only subcommands retry transient transport errors (TLS, connect, 5xx) a few times."""
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(('ETH_', 'FOUNDRY_'))}
-    read_only = args[0] in ('call', 'estimate', 'chain-id', 'block', 'receipt', 'code', 'nonce')
+    read_only = args[0] in ('call', 'estimate', 'chain-id', 'block', 'receipt', 'code', 'nonce', 'tx')
     for attempt in range(4):
         out = subprocess.run(['cast', *args], text=True, capture_output=True, timeout=timeout, env=env)
         if not out.returncode:
@@ -141,13 +141,67 @@ def load_signer(mode='full'):
     return w['sender'], w['privateKey']
 
 
+def wait_receipt(tx_hash, timeout=300):
+    """Poll for a receipt. A load-balanced RPC can answer null for a mined transaction for a few
+    seconds, so a null or failed lookup is retried rather than treated as a failed send."""
+    t0 = time.time()
+    while True:
+        try:
+            out = cast('receipt', '--rpc-url', RPC, '--json', tx_hash, timeout=60)
+            if out and out != 'null':
+                return json.loads(out)
+        except Fail:
+            pass
+        if time.time() - t0 > timeout:
+            raise Fail(f'no receipt for {tx_hash} after {timeout}s')
+        time.sleep(3)
+
+
+GAS_HEADROOM = 1.3
+
+
+def gas_with_headroom(sender, prepared, quote_estimate=None):
+    """What a wallet should do when prepare leaves gasLimit at 0: estimate, then add headroom. An exact
+    estimate is not enough: if the pool moves between estimate and inclusion the swap can cost more
+    (seen on Sepolia: an LB swap ran out of gas on the final payout with the bare estimate)."""
+    args = ['estimate', '--rpc-url', RPC, '--from', sender, prepared['to'], prepared['calldata']]
+    if int(prepared.get('value') or 0):
+        args += ['--value', str(prepared['value'])]
+    estimate = int(cast(*args))
+    return str(max(int(estimate * GAS_HEADROOM), int(quote_estimate or 0)))
+
+
+def diagnose_revert(receipt, prepared, sender):
+    """For a reverted swap: the gas limit it was sent with, and the revert reported when the same call
+    is replayed on top of the parent block (approximate: earlier transactions in the block are skipped)."""
+    out = {'gasUsed': int(receipt['gasUsed'], 16)}
+    try:
+        out['gasLimit'] = int(cast('tx', '--rpc-url', RPC, receipt['transactionHash'], 'gas'))
+    except Fail:
+        pass
+    args = ['call', '--rpc-url', RPC, '--from', sender, '--block', str(int(receipt['blockNumber'], 16) - 1), prepared['to'], prepared['calldata']]
+    if int(prepared.get('value') or 0):
+        args += ['--value', str(prepared['value'])]
+    try:
+        cast(*args)
+        out['replayAtParent'] = 'succeeds (suspect out of gas or a same-block price move)'
+    except Fail as e:
+        out['replayAtParent'] = str(e)[-200:]
+    return out
+
+
 def send(key, to, data, value='0', gas=None):
-    args = ['send', '--rpc-url', RPC, '--private-key', key, '--json', to, data]
+    """Broadcast once (--async returns the hash as soon as the node accepts it), then wait for the
+    receipt separately, so an RPC hiccup while waiting never causes a second broadcast."""
+    args = ['send', '--rpc-url', RPC, '--private-key', key, '--async', to, data]
     if int(value):
         args += ['--value', value]
     if gas:
         args += ['--gas-limit', gas]
-    return json.loads(cast(*args, timeout=300))
+    tx_hash = cast(*args, timeout=120).split()[-1]
+    if not re.fullmatch(r'0x[0-9a-fA-F]{64}', tx_hash):
+        raise Fail(f'cast send returned no transaction hash: {tx_hash[:200]}')
+    return wait_receipt(tx_hash)
 
 
 # ---------------------------------------------------------------- decoding
@@ -521,10 +575,14 @@ def run_case(c, ctx, report, results):
             rec['sendError'] = expect_revert(ctx, p, ctx['deadlineSelector'], 'DeadlineExpired', checks)[-300:]
             rec['status'] = 'PASS'; return
         t0 = time.time()
-        rc = send(key, p['to'], p['calldata'], p['value'], p['gasLimit'] if p.get('gasLimit') not in (None, '0') else None)
+        gas = p['gasLimit'] if p.get('gasLimit') not in (None, '0') else gas_with_headroom(sender, p, q.get('gasEstimate'))
+        rec['gasLimit'] = gas
+        rc = send(key, p['to'], p['calldata'], p['value'], gas)
         rec['tx'] = rc['transactionHash']; rec['block'] = int(rc['blockNumber'], 16); rec['gasUsed'] = int(rc['gasUsed'], 16)
         rec['sendSeconds'] = round(time.time() - t0, 1)
-        expect(rc['status'] == '0x1', 'swap mined status 1', checks)
+        if rc['status'] != '0x1':
+            rec['revert'] = diagnose_revert(rc, p, sender)
+        expect(rc['status'] == '0x1', f'swap mined status 1 {rec.get("revert", "")}', checks)
         s = decode_settled(rc, ctx['settledTopic'])
         rec['settled'] = s
         expect(s['routeHash'] == p['routeHash'], 'SwapSettled.routeHash = prepared', checks)
@@ -608,7 +666,7 @@ def jit_direct(c, ctx, report, results, rec, checks):
     if ctx['mode'] == 'dry':
         return
     t0 = time.time()
-    rc = send(ctx['key'], ctx['router'], calldata, amount)
+    rc = send(ctx['key'], ctx['router'], calldata, amount, gas_with_headroom(ctx['sender'], prepared))
     rec['tx'] = rc['transactionHash']; rec['block'] = int(rc['blockNumber'], 16); rec['gasUsed'] = int(rc['gasUsed'], 16)
     expect(rc['status'] == '0x1', 'JIT swap mined status 1', checks)
     s = decode_settled(rc, ctx['settledTopic']); rec['settled'] = s
@@ -647,13 +705,14 @@ def concurrent_sends(c, ctx, report, results, rec, checks):
     nonce = int(cast('nonce', '--rpc-url', RPC, ctx['sender']))
     hashes = []
     for i, p in enumerate(preps):
+        gas = gas_with_headroom(ctx['sender'], p)
         out = cast('send', '--rpc-url', RPC, '--private-key', ctx['key'], '--async', '--nonce', str(nonce + i), '--value', p['value'],
-                   p['to'], p['calldata'], timeout=120)
+                   '--gas-limit', gas, p['to'], p['calldata'], timeout=120)
         hashes.append(out.split()[-1])
     rec['txs'] = hashes
     settled = []
     for h in hashes:
-        rc = json.loads(cast('receipt', '--rpc-url', RPC, '--json', h, timeout=300))
+        rc = wait_receipt(h)
         expect(rc['status'] == '0x1', f'{h[:12]} mined status 1', checks)
         settled.append((rc, decode_settled(rc, ctx['settledTopic'])))
     info(f'blocks {[int(rc["blockNumber"], 16) for rc, _ in settled]}', checks)
@@ -1128,6 +1187,10 @@ def main():
             by_name[c['name']] = c
         cases = list(by_name.values())
     if a.only:
+        missing = sorted(set(a.only) - {c['name'] for c in cases})
+        if missing:
+            # A case can vanish from the generated matrix when its source found no routable pair this run.
+            print(f'--only names not in this run\'s matrix (source without a routable pair?): {missing}; pairs {ctx["pairs"]}', flush=True)
         cases = [c for c in cases if c['name'] in a.only]
     summary = {k: v for k, v in ctx.items() if k not in ('key', 'symbols', 'adapters')}
     print('context', json.dumps(summary, indent=1), flush=True)
