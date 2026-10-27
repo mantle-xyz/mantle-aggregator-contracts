@@ -126,6 +126,9 @@ production Router, Engine, Registry, and Adapters with real historical pools for
 split/merge, JIT candidate competition, native MNT input/output, protocol fees, and atomic rollback.
 It checks actual balance deltas, per-hop events, receipts, and preservation of historical dust.
 Test accounts are locally funded; external pool balances, code, and storage are not overwritten.
+Quotes provide deterministic expectations for the pinned, independent pools, not live price guarantees.
+Routes are explicitly encoded fixtures: this validates the on-chain path, not an off-chain solver.
+The fork uses this repository's Prague EVM configuration and is not a live-chain deployment or gas estimate.
 
 Mantle PropAMM is not on mainnet, so its adapter has a separate opt-in suite against the Sepolia
 deployment:
@@ -140,9 +143,6 @@ the block after the WETH/USDT pool opened, while its opening publication is stil
 asserts the chain ID and block number and needs an RPC that still serves that block. `task Check`
 and `task CheckFork` both exclude it; run directly with `forge test`, it skips unless
 `PROPAMM_FORK=true` is set.
-Quotes provide deterministic expectations for the pinned, independent pools, not live price guarantees.
-Routes are explicitly encoded fixtures: this validates the on-chain path, not an off-chain solver.
-The fork uses this repository's Prague EVM configuration and is not a live-chain deployment or gas estimate.
 
 What each gate protects:
 
