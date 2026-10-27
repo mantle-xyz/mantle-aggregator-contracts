@@ -137,6 +137,8 @@ contract MantlePropAmmAdapterTest is Test {
         pool.setQuoteReturnsZero(true);
         vm.expectRevert(AdapterBase.InvalidAmount.selector);
         quoter.quoteExactIn(address(a), address(b), 1e18, "");
+        pool.setQuoteReturnsZero(false);
+        _recover();
     }
 
     function testExistingAllowanceToTheVenueIsRejected() public {
@@ -176,6 +178,7 @@ contract MantlePropAmmAdapterTest is Test {
         }
         vm.expectRevert(AdapterBase.InvalidExecutionContext.selector);
         executor.swap(address(a), address(b), 1e18, "");
+        _recover();
     }
 
     function testConstructorsRejectAVenueWithoutCode() public {
@@ -187,7 +190,7 @@ contract MantlePropAmmAdapterTest is Test {
         assertEq(executor.VENUE(), address(venue));
     }
 
-    /// @dev A successful step after a failure shows that no step context or allowance was left behind.
+    /// @dev A successful step after each failure shows the adapter and harness remain usable; the failed step itself was rolled back.
     function _recover() private {
         assertEq(engine.execute(address(executor), address(a), address(b), 1e18, ""), 15e17);
         assertEq(a.allowance(address(engine), address(venue)), 0);

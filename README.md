@@ -69,8 +69,7 @@ forge test --offline --threads 1 --match-path test/router/Bootstrap.t.sol \
 Deployment-script tests call `vm.setEnv`, which changes process-wide environment variables.
 Foundry can interleave tests even with `--threads 1`, so that flag alone does not isolate their
 inputs or shared fixture files. `task Check` discovers the complete local test inventory, excludes
-the opt-in network fork suites (`test/adapter/MantleFork*.t.sol` and
-`test/integration/MantleSwapFork.t.sol`), and runs each test in its own process. It rejects empty discovery,
+the opt-in network fork suites (every `test/**/Mantle*Fork*.t.sol` file), and runs each test in its own process. It rejects empty discovery,
 missing results, and unexpected skips. The two external-wallet tests skip in those runs;
 `test/tools/script-broadcast.sh` runs them in dedicated processes.
 

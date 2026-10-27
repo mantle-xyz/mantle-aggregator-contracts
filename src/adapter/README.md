@@ -183,8 +183,8 @@ malicious *admitted delegatecall code*; registration is a high-trust governance 
 
 Mantle PropAMM binds one immutable `VENUE`. The Quoter is a STATIC read-only call to
 `Venue.quote`; a stale or future-dated publication, a paused or inactive pool, insufficient depth,
-caps or zero output revert, so a JIT candidate drops out and a failing baseline stops the
-instruction. The Executor binds the Venue as the step venue, approves exactly `amountIn` through
+caps or zero output revert, so a JIT candidate drops out and a failing baseline reverts the
+route with `QuoteFailed`. The Executor binds the Venue as the step venue, approves exactly `amountIn` through
 `StepContext.approveExact`, and calls `swap(tokenIn, tokenOut, amountIn, 0, address(this),
 block.timestamp)`; the Router enforces the user's deadline and net minimum, and StepContext clears
 and verifies the allowance when the step closes. The Venue pulls exactly the approved input and

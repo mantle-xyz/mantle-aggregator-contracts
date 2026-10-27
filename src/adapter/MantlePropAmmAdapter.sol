@@ -24,7 +24,7 @@ abstract contract MantlePropAmmBinding is AdapterBase {
 
 /// @notice STATIC quote: the Venue's read-only quote for the active pool at the current publication.
 /// @dev A stale or missing publication, a paused or inactive pool, or insufficient depth reverts, so a JIT
-///      candidate drops out and a failing baseline stops the instruction. Register with quote mode STATIC.
+///      candidate drops out and a failing baseline reverts the route (QuoteFailed). Register with quote mode STATIC.
 contract MantlePropAmmQuoter is MantlePropAmmBinding, IProtocolQuoter {
     constructor(address venue) MantlePropAmmBinding(venue) {}
 
