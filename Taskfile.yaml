@@ -65,6 +65,12 @@ tasks:
       - task: _script
         vars: {ROLE: deployer, SCRIPT_TARGET: script/router/DeployRouter.s.sol:DeployRouter}
 
+  DeployEngine:
+    desc: Deploy a replacement immutable Engine for an existing Router; activation is a timelock setEngine
+    cmds:
+      - task: _script
+        vars: {ROLE: deployer, SCRIPT_TARGET: script/router/DeployEngine.s.sol:DeployEngine}
+
   PrepareBootstrapBatch:
     desc: Validate and prepare the shared atomic bootstrap batch without broadcasting
     cmds:

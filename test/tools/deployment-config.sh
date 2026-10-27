@@ -595,7 +595,7 @@ CAST
     ': "${FAKE_FORGE_LOG:?}"' \
     '{' \
     '  printf "BEGIN\n"' \
-    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST BOOTSTRAP_CHECK_FILE BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX BOOTSTRAP_RPC_EVIDENCE_FILE GOVERNANCE_MANIFEST GOVERNANCE_DEPLOYMENT_TX GOVERNANCE_RPC_EVIDENCE_FILE FEE_BPS FEE_POLICY_SALT FEE_POLICY_CHECK_FILE FEE_POLICY_VERIFY_FILE FEE_POLICY_EXECUTION_TX FEE_POLICY_RPC_EVIDENCE_FILE SMOKE_FILE ADAPTER_MOE_CLASSIC_QUOTE_GAS ADAPTER_MOE_CLASSIC_REVISION ADAPTER_MOE_LB_QUOTE_GAS ADAPTER_MOE_LB_REVISION ADAPTER_AGNI_QUOTE_GAS ADAPTER_AGNI_REVISION ADAPTER_FLUXION_QUOTE_GAS ADAPTER_FLUXION_REVISION ADAPTER_OKU_QUOTE_GAS ADAPTER_OKU_REVISION ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY; do' \
+    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_ADDRESS ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST BOOTSTRAP_CHECK_FILE BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX BOOTSTRAP_RPC_EVIDENCE_FILE GOVERNANCE_MANIFEST GOVERNANCE_DEPLOYMENT_TX GOVERNANCE_RPC_EVIDENCE_FILE FEE_BPS FEE_POLICY_SALT FEE_POLICY_CHECK_FILE FEE_POLICY_VERIFY_FILE FEE_POLICY_EXECUTION_TX FEE_POLICY_RPC_EVIDENCE_FILE SMOKE_FILE ADAPTER_MOE_CLASSIC_QUOTE_GAS ADAPTER_MOE_CLASSIC_REVISION ADAPTER_MOE_LB_QUOTE_GAS ADAPTER_MOE_LB_REVISION ADAPTER_AGNI_QUOTE_GAS ADAPTER_AGNI_REVISION ADAPTER_FLUXION_QUOTE_GAS ADAPTER_FLUXION_REVISION ADAPTER_OKU_QUOTE_GAS ADAPTER_OKU_REVISION ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY; do' \
     '    printf "ENV_%s=%s\n" "$key" "${!key-}"' \
     '  done' \
     '  evidence=${BOOTSTRAP_RPC_EVIDENCE_FILE:-${FEE_POLICY_RPC_EVIDENCE_FILE:-${GOVERNANCE_RPC_EVIDENCE_FILE:-}}}' \
@@ -670,7 +670,7 @@ test_taskfile_public_surface_and_mappings() {
   [[ -f "$ROOT_DIR/Taskfile.yaml" ]] || fail "Taskfile.yaml missing"
   local actual_tasks expected_args
   actual_tasks="$(task --list --json | jq -r '.tasks[].name' | sort | tr '\n' ' ' | sed 's/ $//')"
-  assert_eq "$actual_tasks" 'CalibrateGas Check CheckCoverage CheckE2E CheckFork Coverage DeployAdapterRegistry DeployAdapters DeployAggregator DeployGovernance DeployRouter PrepareBootstrapBatch PrepareFeePolicyBatch SwapSmoke VerifyAggregator VerifyFeePolicy VerifyGovernance VerifyRouterDeployment'
+  assert_eq "$actual_tasks" 'CalibrateGas Check CheckCoverage CheckE2E CheckFork Coverage DeployAdapterRegistry DeployAdapters DeployAggregator DeployEngine DeployGovernance DeployRouter PrepareBootstrapBatch PrepareFeePolicyBatch SwapSmoke VerifyAggregator VerifyFeePolicy VerifyGovernance VerifyRouterDeployment'
 
   task_env task CheckE2E -- --list >"$temp_dir/e2e-scenarios.txt"
   assert_no_tool_calls 'E2E scenario listing'
@@ -787,6 +787,34 @@ test_router_resource_limits_fail_before_rpc() {
   yq -i '.envs.ROUTER_MAX_MERGE_INPUTS = "255"' "$task_profile"
   task_env task DeployRouter >/dev/null
   assert_log_line 'ENV_ROUTER_MAX_MERGE_INPUTS=255'
+}
+
+# A replacement Engine takes only the Router address and the six limits, all from the profile, and
+# rejects malformed limits locally before RPC access.
+test_engine_task_profile_and_arguments() {
+  local key value expected_args
+  local -a engine_keys=(ROUTER_ADDRESS ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS
+    ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE)
+  prepare_task_profile
+  fill_task_profile_envs "${engine_keys[@]}"
+  yq -i '.envs.ROUTER_MAX_QUOTE_GAS = "20000000"' "$task_profile"
+  task_env ROUTER_ADDRESS=stale ROUTER_MAX_QUOTE_GAS=123 task DeployEngine >/dev/null
+  expected_args="$(printf '%s\n' script "$ROOT_DIR/script/router/DeployEngine.s.sol:DeployEngine" \
+    --rpc-url http://task.invalid --private-key "$DEV_KEY" --sender "$DEV_SENDER")"
+  assert_eq "$(forge_args)" "$expected_args"
+  assert_log_line 'ENV_FOUNDRY_PROFILE=production'
+  assert_log_line "ENV_ROUTER_ADDRESS=$TASK_AGGREGATOR"
+  assert_log_line 'ENV_ROUTER_MAX_QUOTE_GAS=20000000'
+  for key in "${engine_keys[@]}"; do
+    expect_task_requires_input DeployEngine "$key" "${engine_keys[@]}"
+  done
+  for value in 0 1.5 '1+1' 4294967296; do
+    prepare_task_profile
+    fill_task_profile_envs "${engine_keys[@]}"
+    VALUE="$value" yq -i '.envs.ROUTER_MAX_INSTRUCTIONS = strenv(VALUE)' "$task_profile"
+    expect_fail task_env task DeployEngine -- --broadcast
+    assert_no_tool_calls "DeployEngine with invalid ROUTER_MAX_INSTRUCTIONS $value"
+  done
 }
 
 # Uses explicit resource limits for Router inputs and a fixture address for other task inputs.
@@ -1384,6 +1412,7 @@ write_fake_task_tools
 test_taskfile_public_surface_and_mappings
 test_router_task_profile_and_arguments
 test_router_resource_limits_fail_before_rpc
+test_engine_task_profile_and_arguments
 test_adapter_task_profiles_and_arguments
 test_bootstrap_task_profiles_and_arguments
 test_router_verification_task_profiles_and_arguments

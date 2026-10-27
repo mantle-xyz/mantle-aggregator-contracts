@@ -202,6 +202,10 @@ require_task_profile_envs() {
         ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS
         ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE)
       ;;
+    script/router/DeployEngine.s.sol:DeployEngine)
+      required=(ROUTER_ADDRESS ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS
+        ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE)
+      ;;
     script/adapter/DeployAdapterRegistry.s.sol:DeployAdapterRegistry) required=(TIMELOCK GOVERNANCE_MULTISIG ADAPTER_REGISTRY_GUARDIAN) ;;
     script/adapter/DeployAdapters.s.sol:DeployAdapters)
       required=(ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY
@@ -233,7 +237,8 @@ require_task_profile_envs() {
   if [[ " ${required[*]-} " == *" GOVERNANCE_DELAY_SECONDS "* ]]; then
     _require_resource_limit GOVERNANCE_DELAY_SECONDS 1 4294967295 || return 1
   fi
-  if [[ "$script_target" == script/router/DeployRouter.s.sol:DeployRouter ]]; then
+  if [[ "$script_target" == script/router/DeployRouter.s.sol:DeployRouter \
+    || "$script_target" == script/router/DeployEngine.s.sol:DeployEngine ]]; then
     _require_resource_limit ROUTER_MAX_INSTRUCTIONS 1 65535 || return 1
     _require_resource_limit ROUTER_MAX_JIT_CANDIDATES 0 255 || return 1
     _require_resource_limit ROUTER_MAX_MERGE_INPUTS 2 255 || return 1

@@ -12,6 +12,7 @@ safeguards are described in the [root README](../README.md#deploy).
 | `router/PrepareFeePolicyBatch.s.sol`, `router/VerifyFeePolicy.s.sol` | Prepare, recheck and verify governed SPOT fee changes |
 | `router/SwapSmoke.s.sol` | Simulate an explicitly reviewed, caller-funded swap |
 | `router/DeployRouter.s.sol` | Router UUPS proxy and immutable Engine |
+| `router/DeployEngine.s.sol` | Replacement immutable Engine for an existing Router, not activated |
 | `router/PrepareBootstrapBatch.s.sol` | Read-only bootstrap preparation and pre-execution checks |
 | `router/VerifyRouterDeployment.s.sol` | Read-only post-bootstrap Router/Engine configuration verification |
 | `adapter/DeployAdapterRegistry.s.sol` | AdapterRegistry proxy |
@@ -39,6 +40,15 @@ Changing Engine code or limits requires deploying a replacement and scheduling `
 through the timelock. The replacement can be deployed while swaps are active, but activation and
 Router upgrades require the Router to be paused. The Engine's `executionRevision()` getter is fixed at 1
 for execution-version compatibility.
+
+`task DeployEngine` deploys the replacement. It takes `ROUTER_ADDRESS` and the six `ROUTER_*` limits,
+reads the registry from the Router itself (`setEngine` accepts only an Engine bound to the Router's
+registry), leaves the current binding untouched and writes `deployments/engine-<chainId>-<engine>.json`
+with the previous Engine, the execution version at deployment time and the constructor arguments.
+Activation stays a reviewed timelock call: pause the Router, wait until every transaction prepared
+for the old execution version is past its deadline, execute `setEngine(<replacement>)`, then unpause.
+The switch changes `executionVersion()`, so any older prepared call reverts with
+`ExecutionVersionMismatch` instead of executing on the new Engine.
 
 ## Deployment order
 
