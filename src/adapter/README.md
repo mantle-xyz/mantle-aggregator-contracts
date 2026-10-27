@@ -13,6 +13,7 @@ JIT winner selection, and final settlement remain outside the adapters' on-chain
 | `MoeClassicExecutor` / `MoeClassicQuoter` | Moe classic factory | `STATIC` (1) | Empty |
 | `MoeLBExecutor` / `MoeLBQuoter` | Moe LB factory | `STATIC` (1) | Packed `uint16 binStep`, 2 bytes |
 | `V3Executor` / `V3Quoter` | Protocol factory, callback selector | `SANDBOX_CALL` (2) | Packed `uint24 fee`, 3 bytes |
+| `MantlePropAmmExecutor` / `MantlePropAmmQuoter` | Fixed `MantlePropAmmVenue` | `STATIC` (1) | Empty |
 
 Create separate V3 deployments for Agni, Fluxion, Oku, and FusionX. Share the
 implementation source, not a mutable factory list. Agni uses `agniSwapCallback`,
@@ -24,9 +25,8 @@ PoolDeployer. Token order and pool fee are checked before calling the pool.
 
 Payloads use `abi.encodePacked`, not padded `abi.encode`. Extra or missing bytes
 are rejected. No payload can choose a recipient, amount, payment target, price
-limit, or asset. Mantle PropAMM is not implemented: its final algorithm/deployment
-is not defined by the supplied design, and it is not one of the six external
-sources implemented here.
+limit, or asset. Mantle PropAMM is integrated through its fixed, non-proxy Venue, the protocol's aggregator-facing
+entry point; see "Mantle PropAMM" under Execution and quote boundaries.
 
 ## Registry administration
 
@@ -102,7 +102,8 @@ reviewed TimelockController code with the configured YAML delay, that the multis
 executor, and canceller roles, and that neither the deployer nor the guardian holds any role.
 These checks only see the accounts they are given; they cannot rule out another role holder or an
 operation already scheduled. `script/adapter/DeployAdapters.s.sol` (task `DeployAdapters`)
-deploys the six pairs above with their fixed callbacks and records the quote mode each one needs.
+deploys the six DEX pairs above with their fixed callbacks and records the quote mode each one needs;
+it does not deploy the Mantle PropAMM pair, whose deployment and registration are a follow-up.
 Neither script registers adapters; that is a separate timelock batch. The full deployment order is
 in the [deployment scripts guide](../../script/README.md).
 
@@ -180,6 +181,19 @@ Partial or excess payment fails either the payment budget or Engine's exact inpu
 balance check. Engine performs cleanup and settlement. These guards do not isolate
 malicious *admitted delegatecall code*; registration is a high-trust governance action.
 
+Mantle PropAMM binds one immutable `VENUE`. The Quoter is a STATIC read-only call to
+`Venue.quote`; a stale or future-dated publication, a paused or inactive pool, insufficient depth,
+caps or zero output revert, so a JIT candidate drops out and a failing baseline stops the
+instruction. The Executor binds the Venue as the step venue, approves exactly `amountIn` through
+`StepContext.approveExact`, and calls `swap(tokenIn, tokenOut, amountIn, 0, address(this),
+block.timestamp)`; the Router enforces the user's deadline and net minimum, and StepContext clears
+and verifies the allowance when the step closes. The Venue pulls exactly the approved input and
+checks every balance delta, so Engine dust is never exposed. A quote can succeed while the swap
+reverts, for example when a token blocks the pool; once the winner is fixed there is no fallback
+to the baseline, so the whole route reverts. PropAMM's upgradeable Factory (active-pool pointer)
+and PricingTarget (publication freshness) are governed outside this repository: the user's minimum
+output bounds the exposure, and GUARDIAN can disable the entry. Quote gas is not yet calibrated.
+
 ## Verification
 
 ```sh
@@ -187,6 +201,8 @@ malicious *admitted delegatecall code*; registration is a high-trust governance 
 task Check
 # Read-only RPC, with all deployments and swaps inside the local fork EVM:
 task CheckFork
+# Read-only Sepolia RPC for the Mantle PropAMM adapter:
+task CheckSepoliaFork
 ```
 
 `MANTLE_RPC_URL` optionally selects an archive-capable RPC; set it in the shell or before the
@@ -212,6 +228,12 @@ protocols themselves.
 `MantleFork.t.sol` runs both directions through the real Router/Engine, with one fixed and
 one JIT trade per direction, comparing quotes to actual recipient balances. It also checks
 that the quoters reject an empty LB pool and a V3 trade larger than the available depth.
+
+The Mantle PropAMM adapter has fixture unit tests (both directions, quote parity, payload ordering,
+paused/stale/depth/zero output, residual and excess allowance, callbacks, context checks), Router
+integration (exact Venue call, split routes, JIT selection and exclusion, failure surfacing), and
+`MantleSepoliaPropAmmFork.t.sol`, which runs only under `task CheckSepoliaFork` against the real
+Sepolia Venue at block 45733124. There is no mainnet PropAMM fork coverage.
 
 | Source | Fork factory | Pair / payload |
 | --- | --- | --- |
@@ -289,3 +311,4 @@ See the [deployment scripts guide](../../script/README.md) for the remaining ste
 - [Uniswap V3 Quoter](https://github.com/Uniswap/v3-periphery/blob/0682387198a24c7cd63566a2c58398533860a5d1/contracts/lens/Quoter.sol): reference for optimistic swap/reverting callback mechanics; this implementation adds explicit active context and exact-input enforcement.
 - [Agni SDK deployments](https://github.com/agni-protocol/agni-sdk#contract-addresses), [Uniswap recognized Mantle deployment](https://gov.uniswap.org/t/official-uniswap-v3-deployments-list/24323), and [FusionX V3 deployments](https://docs.fusionx.finance/developers/smart-contracts-mantle-mainnet/v3-smart-contracts).
 - [Mantle protocol router list](https://github.com/mantle-xyz/mantle-agent-scaffold): Moe classic/LB and Fluxion factories were verified through the listed routers' on-chain `factory()` / `getFactory()` getters, then canonical pool lookups at the fork block.
+- [Mantle PropAMM V4](https://github.com/mantle-xyz/mantle-propamm-contracts/tree/feature/v4-step-curve) at `0501655`: `MantlePropAmmVenue` quote/swap and allowance-pull settlement, `MantlePropAmmPool` evaluation and fences.

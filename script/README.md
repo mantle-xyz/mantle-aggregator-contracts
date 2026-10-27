@@ -180,6 +180,9 @@ Notes:
 - Every run deploys all six pairs. Replacing a single pair or adding a seventh source later needs a
   separate per-source path. After a re-run, register only the pairs you mean to use.
 - The deployment targets Mantle mainnet, where the six protocols were tested.
+- It does not deploy the Mantle PropAMM pair (`src/adapter/MantlePropAmmAdapter.sol`). Deploying and
+  registering it is a follow-up once PropAMM runs on the target network; it binds the PropAMM Venue
+  and registers with quote mode `STATIC`.
 - Output: `deployments/adapters-<chainId>-<first executor>.json`.
   - `sources` lists the source keys in deployment order.
   - One object per source holds the factory, the executor and quoter addresses with their contract
