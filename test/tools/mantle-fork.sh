@@ -53,7 +53,7 @@ if [[ "$*" == --version ]]; then
   printf 'forge Version: 1.8.5\nCommit SHA: fixture\n'
   exit 0
 fi
-[[ "$*" == 'test --offline --threads 1 --json --match-path test/**/Mantle*Fork*.t.sol --no-match-path test/adapter/MantleQuoteGasFork.t.sol' ]]
+[[ "$*" == 'test --offline --threads 1 --json --match-path test/**/Mantle*Fork*.t.sol --no-match-path test/adapter/{MantleQuoteGasFork,MantleSepoliaPropAmmFork}.t.sol' ]]
 # The parent must not disclose raw RPC diagnostics even when a provider echoes credentials.
 printf 'archive endpoint %s\n' "$MANTLE_RPC_URL" >&2
 case "${FORK_TEST_CASE:-}" in
@@ -102,7 +102,7 @@ export FORK_EXPECT_RPC=https://rpc.mantle.xyz
 report="$TEMP_ROOT/deployments/mantle-fork-report.json"
 output="$TEMP_ROOT/output.log"
 expected_calls="$(printf '%s\n' --version chain-id rpc \
-  'test --offline --threads 1 --json --match-path test/**/Mantle*Fork*.t.sol --no-match-path test/adapter/MantleQuoteGasFork.t.sol')"
+  'test --offline --threads 1 --json --match-path test/**/Mantle*Fork*.t.sol --no-match-path test/adapter/{MantleQuoteGasFork,MantleSepoliaPropAmmFork}.t.sol')"
 run_fixture() {
   env PATH="$TEMP_ROOT/bin:$PATH" FOUNDRY_ETH_RPC_URL=https://wrong.invalid FOUNDRY_PROFILE=wrong \
     FOUNDRY_MATCH_TEST=NoTests FOUNDRY_FFI=true ETH_RPC_URL=https://wrong.invalid foundry_optimizer_runs=1 \
