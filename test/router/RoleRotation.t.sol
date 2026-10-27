@@ -147,14 +147,29 @@ contract RouterRoleRotationTest is RouterTestBase {
         assertFalse(router.paused());
     }
 
+    function testInitializationRejectsGovernanceWithoutCode() public {
+        address[2] memory codeless = [address(0), makeAddr("eoa governance")];
+        for (uint256 i; i < codeless.length; ++i) {
+            vm.expectRevert(RouterGovernance.InvalidGovernance.selector);
+            _deployWith(codeless[i], nextOperator, nextGuardian);
+        }
+    }
+
     function _deploy(address operatorAddress, address guardianAddress) private returns (AggregatorRouter) {
+        return _deployWith(address(timelock), operatorAddress, guardianAddress);
+    }
+
+    function _deployWith(address governanceAddress, address operatorAddress, address guardianAddress)
+        private
+        returns (AggregatorRouter)
+    {
         return AggregatorRouter(
             payable(address(
                     new ERC1967Proxy(
                         address(implementation),
                         abi.encodeCall(
                             AggregatorRouter.initialize,
-                            (address(timelock), operatorAddress, guardianAddress, address(wrapped), address(registry))
+                            (governanceAddress, operatorAddress, guardianAddress, address(wrapped), address(registry))
                         )
                     )
                 ))
