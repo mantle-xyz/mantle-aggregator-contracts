@@ -90,7 +90,15 @@ tasks:
   CheckSepoliaFork:
     desc: Verify the Mantle PropAMM adapter against the real Sepolia deployment on a pinned local fork using read-only RPC
     cmds:
-      - PROPAMM_FORK=true forge test --offline --threads 1 --match-path test/adapter/MantleSepoliaPropAmmFork.t.sol -vv
+      # Forge exits 0 when no test is selected: clear inherited test filters and require all six suite tests to succeed.
+      - >-
+        env -u FOUNDRY_PROFILE -u FOUNDRY_MATCH_TEST -u FOUNDRY_NO_MATCH_TEST -u FOUNDRY_MATCH_CONTRACT
+        -u FOUNDRY_NO_MATCH_CONTRACT -u FOUNDRY_MATCH_PATH -u FOUNDRY_NO_MATCH_PATH PROPAMM_FORK=true
+        forge test --offline --threads 1 --json --match-path test/adapter/MantleSepoliaPropAmmFork.t.sol
+        | jq -e -r --arg suite test/adapter/MantleSepoliaPropAmmFork.t.sol:MantleSepoliaPropAmmForkTest
+        '.[$suite].test_results as $r
+        | ($r | to_entries[] | "[\(.value.status)] \(.key)", (.value.decoded_logs[]? | "  \(.)")),
+        ($r | length == 6 and all(.[]; .status == "Success"))'
 
   CheckE2E:
     desc: Deploy, bootstrap and transact against real pools on an owned local Anvil fork
