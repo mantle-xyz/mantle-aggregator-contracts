@@ -595,10 +595,10 @@ CAST
     ': "${FAKE_FORGE_LOG:?}"' \
     '{' \
     '  printf "BEGIN\n"' \
-    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_ADDRESS ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST BOOTSTRAP_CHECK_FILE BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX BOOTSTRAP_RPC_EVIDENCE_FILE GOVERNANCE_MANIFEST GOVERNANCE_DEPLOYMENT_TX GOVERNANCE_RPC_EVIDENCE_FILE FEE_BPS FEE_POLICY_SALT FEE_POLICY_CHECK_FILE FEE_POLICY_VERIFY_FILE FEE_POLICY_EXECUTION_TX FEE_POLICY_RPC_EVIDENCE_FILE SMOKE_FILE ADAPTER_MOE_CLASSIC_QUOTE_GAS ADAPTER_MOE_CLASSIC_REVISION ADAPTER_MOE_LB_QUOTE_GAS ADAPTER_MOE_LB_REVISION ADAPTER_AGNI_QUOTE_GAS ADAPTER_AGNI_REVISION ADAPTER_FLUXION_QUOTE_GAS ADAPTER_FLUXION_REVISION ADAPTER_OKU_QUOTE_GAS ADAPTER_OKU_REVISION ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY FOUNDRY_MATCH_TEST RPC_URL DEPLOY_RPC_URL PROPAMM_FORK SEPOLIA_RPC_URL; do' \
+    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_ADDRESS ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST BOOTSTRAP_CHECK_FILE BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX BOOTSTRAP_RPC_EVIDENCE_FILE GOVERNANCE_MANIFEST GOVERNANCE_DEPLOYMENT_TX GOVERNANCE_RPC_EVIDENCE_FILE FEE_BPS FEE_POLICY_SALT FEE_POLICY_CHECK_FILE FEE_POLICY_VERIFY_FILE FEE_POLICY_EXECUTION_TX FEE_POLICY_RPC_EVIDENCE_FILE ENGINE_MANIFEST ENGINE_SWITCH_SALT ENGINE_SWITCH_CHECK_FILE ENGINE_SWITCH_VERIFY_FILE ENGINE_SWITCH_EXECUTION_TX ENGINE_SWITCH_RPC_EVIDENCE_FILE SMOKE_FILE ADAPTER_MOE_CLASSIC_QUOTE_GAS ADAPTER_MOE_CLASSIC_REVISION ADAPTER_MOE_LB_QUOTE_GAS ADAPTER_MOE_LB_REVISION ADAPTER_AGNI_QUOTE_GAS ADAPTER_AGNI_REVISION ADAPTER_FLUXION_QUOTE_GAS ADAPTER_FLUXION_REVISION ADAPTER_OKU_QUOTE_GAS ADAPTER_OKU_REVISION ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY FOUNDRY_MATCH_TEST RPC_URL DEPLOY_RPC_URL PROPAMM_FORK SEPOLIA_RPC_URL; do' \
     '    printf "ENV_%s=%s\n" "$key" "${!key-}"' \
     '  done' \
-    '  evidence=${BOOTSTRAP_RPC_EVIDENCE_FILE:-${FEE_POLICY_RPC_EVIDENCE_FILE:-${GOVERNANCE_RPC_EVIDENCE_FILE:-}}}' \
+    '  evidence=${BOOTSTRAP_RPC_EVIDENCE_FILE:-${FEE_POLICY_RPC_EVIDENCE_FILE:-${ENGINE_SWITCH_RPC_EVIDENCE_FILE:-${GOVERNANCE_RPC_EVIDENCE_FILE:-}}}}' \
     '  if [[ -n "$evidence" ]]; then' \
     '    block=$(jq -r .verificationBlock "$evidence")' \
     '    tx=$(jq -r .receipt "$evidence" | jq -r .transactionHash)' \
@@ -671,7 +671,7 @@ test_taskfile_public_surface_and_mappings() {
   [[ -f "$ROOT_DIR/Taskfile.yaml" ]] || fail "Taskfile.yaml missing"
   local actual_tasks expected_args
   actual_tasks="$(task --list --json | jq -r '.tasks[].name' | sort | tr '\n' ' ' | sed 's/ $//')"
-  assert_eq "$actual_tasks" 'CalibrateGas Check CheckCoverage CheckE2E CheckFork CheckSepoliaFork Coverage DeployAdapterRegistry DeployAdapters DeployAggregator DeployEngine DeployGovernance DeployRouter PrepareBootstrapBatch PrepareFeePolicyBatch SwapSmoke VerifyAggregator VerifyFeePolicy VerifyGovernance VerifyRouterDeployment'
+  assert_eq "$actual_tasks" 'CalibrateGas Check CheckCoverage CheckE2E CheckFork CheckSepoliaFork Coverage DeployAdapterRegistry DeployAdapters DeployAggregator DeployEngine DeployGovernance DeployRouter PrepareBootstrapBatch PrepareEngineSwitchBatch PrepareFeePolicyBatch SwapSmoke VerifyAggregator VerifyEngineSwitch VerifyFeePolicy VerifyGovernance VerifyRouterDeployment'
 
   task_env task CheckE2E -- --list >"$temp_dir/e2e-scenarios.txt"
   assert_no_tool_calls 'E2E scenario listing'
@@ -1376,11 +1376,29 @@ test_operational_task_mappings() {
   expect_fail task_env task PrepareFeePolicyBatch -- --broadcast
   assert_no_tool_calls 'fee batch preparation with broadcast'
 
+  # Engine switch preparation: the DeployEngine manifest, the reviewing multisig and a salt, or a saved plan.
+  prepare_task_profile
+  fill_task_profile_envs ENGINE_MANIFEST GOVERNANCE_MULTISIG ENGINE_SWITCH_SALT
+  task_env task PrepareEngineSwitchBatch >/dev/null
+  assert_log_line "ENV_ENGINE_MANIFEST=$TASK_AGGREGATOR"
+  assert_log_line 'ENV_BROADCAST_MODE='
+  for key in ENGINE_MANIFEST GOVERNANCE_MULTISIG ENGINE_SWITCH_SALT; do
+    expect_task_requires_input PrepareEngineSwitchBatch "$key" ENGINE_MANIFEST GOVERNANCE_MULTISIG ENGINE_SWITCH_SALT
+  done
+  prepare_task_profile
+  yq -i '.envs = {"GOVERNANCE_DELAY_SECONDS": 60, "ENGINE_SWITCH_CHECK_FILE": "deployments/reviewed-switch.json"} | del(.wallets)' "$task_profile"
+  task_env task PrepareEngineSwitchBatch >/dev/null
+  assert_log_line 'ENV_ENGINE_SWITCH_CHECK_FILE=deployments/reviewed-switch.json'
+  expect_fail task_env task PrepareEngineSwitchBatch -- --broadcast
+  assert_no_tool_calls 'engine switch preparation with broadcast'
+
   local tx=0x1111111111111111111111111111111111111111111111111111111111111111
   local plan_key tx_key evidence_key
-  for task_name in VerifyFeePolicy VerifyGovernance; do
+  for task_name in VerifyFeePolicy VerifyEngineSwitch VerifyGovernance; do
     if [[ "$task_name" == VerifyFeePolicy ]]; then
       plan_key=FEE_POLICY_VERIFY_FILE; tx_key=FEE_POLICY_EXECUTION_TX; evidence_key=FEE_POLICY_RPC_EVIDENCE_FILE
+    elif [[ "$task_name" == VerifyEngineSwitch ]]; then
+      plan_key=ENGINE_SWITCH_VERIFY_FILE; tx_key=ENGINE_SWITCH_EXECUTION_TX; evidence_key=ENGINE_SWITCH_RPC_EVIDENCE_FILE
     else
       plan_key=GOVERNANCE_MANIFEST; tx_key=GOVERNANCE_DEPLOYMENT_TX; evidence_key=GOVERNANCE_RPC_EVIDENCE_FILE
     fi
@@ -1411,7 +1429,7 @@ test_operational_task_mappings() {
     expect_fail task_env task "$task_name"
     assert_no_tool_calls 'operator-supplied operation evidence'
   done
-  for task_name in DeployGovernance SwapSmoke PrepareFeePolicyBatch VerifyFeePolicy VerifyGovernance; do
+  for task_name in DeployGovernance SwapSmoke PrepareFeePolicyBatch VerifyFeePolicy PrepareEngineSwitchBatch VerifyEngineSwitch VerifyGovernance; do
     expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task "$task_name"
     assert_no_tool_calls "unconfigured mainnet $task_name"
   done

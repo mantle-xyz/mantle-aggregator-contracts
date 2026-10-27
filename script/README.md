@@ -13,6 +13,8 @@ safeguards are described in the [root README](../README.md#deploy).
 | `router/SwapSmoke.s.sol` | Simulate an explicitly reviewed, caller-funded swap |
 | `router/DeployRouter.s.sol` | Router UUPS proxy and immutable Engine |
 | `router/DeployEngine.s.sol` | Replacement immutable Engine for an existing Router, not activated |
+| `router/PrepareEngineSwitchBatch.s.sol`, `router/VerifyEngineSwitch.s.sol` | Prepare, recheck and verify the timelock `setEngine` switch to a replacement Engine |
+| `libraries/EngineSwitchPlanScript.sol` | Frozen Engine switch plan shared by the two scripts |
 | `router/PrepareBootstrapBatch.s.sol` | Read-only bootstrap preparation and pre-execution checks |
 | `router/VerifyRouterDeployment.s.sol` | Read-only post-bootstrap Router/Engine configuration verification |
 | `adapter/DeployAdapterRegistry.s.sol` | AdapterRegistry proxy |
@@ -45,8 +47,20 @@ for execution-version compatibility.
 reads the registry from the Router itself (`setEngine` accepts only an Engine bound to the Router's
 registry), leaves the current binding untouched and writes `deployments/engine-<chainId>-<engine>.json`
 with the previous Engine, the execution version at deployment time and the constructor arguments.
-Activation stays a reviewed timelock call: pause the Router, wait until every transaction prepared
-for the old execution version is past its deadline, execute `setEngine(<replacement>)`, then unpause.
+Activation is a reviewed timelock call, prepared and checked like a fee change:
+
+1. `task PrepareEngineSwitchBatch` with `ENGINE_MANIFEST` (the DeployEngine output), `GOVERNANCE_MULTISIG`
+   and `ENGINE_SWITCH_SALT` freezes the plan in `deployments/engine-switch-<chainId>-<operationId>.json`:
+   the Router identity, the current Engine and execution version, and the replacement's runtime code,
+   code hash and constructor arguments. It refuses a manifest whose recorded previous Engine is no
+   longer active. The governance Safe schedules `scheduleCalldata`.
+2. After the delay, pause the Router and wait until every transaction prepared for the old execution
+   version is past its deadline. Rerun the task with `ENGINE_SWITCH_CHECK_FILE` set to the plan: it
+   requires the operation to be ready, the Router to be paused and every frozen field to still match.
+3. The governance Safe executes `executeCalldata`. `task VerifyEngineSwitch` with
+   `ENGINE_SWITCH_VERIFY_FILE` and `ENGINE_SWITCH_EXECUTION_TX` checks the active Engine, the changed
+   execution version and the canonical receipt's `CallExecuted` event. The operator then unpauses.
+
 The switch changes `executionVersion()`, so any older prepared call reverts with
 `ExecutionVersionMismatch` instead of executing on the new Engine.
 

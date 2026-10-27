@@ -223,6 +223,8 @@ NETWORK=mantle-sepolia PROFILE=local-review task DeployGovernance
 | `VerifyGovernance` | none (read-only) | Verifies creation provenance and known governance roles against canonical RPC evidence |
 | `DeployRouter` | `deployer` | Checks the shared governance timelock and registry binding, deploys the paused Router proxy and an immutable Engine bound to it, and emits a deployment manifest |
 | `DeployEngine` | `deployer` | Deploys a replacement immutable Engine bound to an existing Router and its registry without activating it, and emits an Engine manifest |
+| `PrepareEngineSwitchBatch` | none (read-only) | Freezes or rechecks the timelock `setEngine` batch for a deployed replacement Engine; the recheck requires a ready operation and a paused Router |
+| `VerifyEngineSwitch` | none (read-only) | Verifies a completed Engine switch against the frozen plan and the canonical execution receipt |
 | `PrepareBootstrapBatch` | none (read-only) | Validates reviewed deployments and generates one atomic bootstrap batch, or rechecks the exact saved batch before execution |
 | `VerifyRouterDeployment` | none (read-only) | Verifies the executed frozen bootstrap against its receipt and current Router/Engine configuration at a pinned chain snapshot |
 | `PrepareFeePolicyBatch` | none (read-only) | Generates or rechecks an exact governed fee-change batch |

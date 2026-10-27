@@ -71,6 +71,18 @@ tasks:
       - task: _script
         vars: {ROLE: deployer, SCRIPT_TARGET: script/router/DeployEngine.s.sol:DeployEngine}
 
+  PrepareEngineSwitchBatch:
+    desc: Prepare or recheck the timelock setEngine batch for a deployed replacement Engine without broadcasting
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/router/PrepareEngineSwitchBatch.s.sol:PrepareEngineSwitchBatch}
+
+  VerifyEngineSwitch:
+    desc: Verify a completed Engine switch against its frozen plan and canonical execution receipt
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/router/VerifyEngineSwitch.s.sol:VerifyEngineSwitch}
+
   PrepareBootstrapBatch:
     desc: Validate and prepare the shared atomic bootstrap batch without broadcasting
     cmds:

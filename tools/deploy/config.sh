@@ -37,6 +37,7 @@ _profile_script_name() {
     ADAPTER_REGISTRY|ADAPTER_REGISTRY_GUARDIAN|ADAPTER_*_FACTORY|ROUTER_*) return 0 ;;
     REGISTRY_MANIFEST|ADAPTERS_MANIFEST|BOOTSTRAP_CHECK_FILE|BOOTSTRAP_VERIFY_FILE|BOOTSTRAP_EXECUTION_TX|BOOTSTRAP_RPC_EVIDENCE_FILE) return 0 ;;
     ADAPTER_*_QUOTE_GAS|ADAPTER_*_REVISION) return 0 ;;
+    ENGINE_MANIFEST|ENGINE_SWITCH_*) return 0 ;;
     BROADCAST_MODE|BROADCAST_SENDER) return 0 ;;
     # Legacy-mode keys such as DEPLOYER_PRIVATE_KEY. Task runs always sign in EXTERNAL mode, so no
     # inherited key, for the current role set or a future one, ever reaches Forge.
@@ -133,7 +134,7 @@ _valid_env_name() {
   case "$name" in
     PATH|BASH_ENV|ENV|CDPATH|IFS|HOME|SHELLOPTS|BASHOPTS|GLOBIGNORE|PROMPT_COMMAND|ZDOTDIR|PWD|OLDPWD|SHELL) return 1 ;;
     LD_*|DYLD_*) return 1 ;;
-    RPC_URL|CHAIN_ID|BROADCAST_MODE|BROADCAST_SENDER|NETWORK|PROFILE|CONFIG_YAML|BOOTSTRAP_RPC_EVIDENCE_FILE|GOVERNANCE_RPC_EVIDENCE_FILE|FEE_POLICY_RPC_EVIDENCE_FILE) return 1 ;;
+    RPC_URL|CHAIN_ID|BROADCAST_MODE|BROADCAST_SENDER|NETWORK|PROFILE|CONFIG_YAML|BOOTSTRAP_RPC_EVIDENCE_FILE|GOVERNANCE_RPC_EVIDENCE_FILE|FEE_POLICY_RPC_EVIDENCE_FILE|ENGINE_SWITCH_RPC_EVIDENCE_FILE) return 1 ;;
     # Runner-owned state: a profile key must not replace the RPC, chain ID or profile path that the
     # runner itself resolved and validated.
     DEPLOY_*) return 1 ;;
@@ -197,6 +198,16 @@ require_task_profile_envs() {
       fi
       ;;
     script/router/VerifyFeePolicy.s.sol:VerifyFeePolicy) required=(FEE_POLICY_VERIFY_FILE FEE_POLICY_EXECUTION_TX) ;;
+    script/router/PrepareEngineSwitchBatch.s.sol:PrepareEngineSwitchBatch)
+      if [[ -n "${ENGINE_SWITCH_CHECK_FILE:-}" ]]; then
+        required=(ENGINE_SWITCH_CHECK_FILE)
+      else
+        required=(ENGINE_MANIFEST GOVERNANCE_MULTISIG ENGINE_SWITCH_SALT)
+      fi
+      ;;
+    script/router/VerifyEngineSwitch.s.sol:VerifyEngineSwitch)
+      required=(ENGINE_SWITCH_VERIFY_FILE ENGINE_SWITCH_EXECUTION_TX)
+      ;;
     script/router/DeployRouter.s.sol:DeployRouter)
       required=(TIMELOCK GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE
         ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS
@@ -229,7 +240,7 @@ require_task_profile_envs() {
     *) deploy_config_error "unsupported deployment script target: $script_target" || return 1 ;;
   esac
   case "$script_target" in
-    script/governance/*|script/router/DeployRouter.s.sol:*|script/adapter/DeployAdapterRegistry.s.sol:*|script/router/PrepareBootstrapBatch.s.sol:*|script/router/VerifyRouterDeployment.s.sol:*|script/router/PrepareFeePolicyBatch.s.sol:*|script/router/VerifyFeePolicy.s.sol:*)
+    script/governance/*|script/router/DeployRouter.s.sol:*|script/adapter/DeployAdapterRegistry.s.sol:*|script/router/PrepareBootstrapBatch.s.sol:*|script/router/VerifyRouterDeployment.s.sol:*|script/router/PrepareFeePolicyBatch.s.sol:*|script/router/VerifyFeePolicy.s.sol:*|script/router/PrepareEngineSwitchBatch.s.sol:*|script/router/VerifyEngineSwitch.s.sol:*)
       required+=(GOVERNANCE_DELAY_SECONDS)
       ;;
   esac
@@ -331,6 +342,8 @@ _invoke_router_verification() (
       tx_key=BOOTSTRAP_EXECUTION_TX; evidence_key=BOOTSTRAP_RPC_EVIDENCE_FILE ;;
     script/router/VerifyFeePolicy.s.sol:VerifyFeePolicy)
       tx_key=FEE_POLICY_EXECUTION_TX; evidence_key=FEE_POLICY_RPC_EVIDENCE_FILE ;;
+    script/router/VerifyEngineSwitch.s.sol:VerifyEngineSwitch)
+      tx_key=ENGINE_SWITCH_EXECUTION_TX; evidence_key=ENGINE_SWITCH_RPC_EVIDENCE_FILE ;;
     script/governance/VerifyGovernance.s.sol:VerifyGovernance)
       tx_key=GOVERNANCE_DEPLOYMENT_TX; evidence_key=GOVERNANCE_RPC_EVIDENCE_FILE ;;
     *) deploy_config_error "unsupported receipt verifier" || return 1 ;;
@@ -421,6 +434,7 @@ run_deploy_script() {
     printf 'deployment task: network=%s role=read-only script=%s\n' "$DEPLOY_NETWORK_NAME" "$script_target"
     if [[ "$script_target" == script/router/VerifyRouterDeployment.s.sol:VerifyRouterDeployment \
       || "$script_target" == script/router/VerifyFeePolicy.s.sol:VerifyFeePolicy \
+      || "$script_target" == script/router/VerifyEngineSwitch.s.sol:VerifyEngineSwitch \
       || "$script_target" == script/governance/VerifyGovernance.s.sol:VerifyGovernance ]]; then
       if ((${#READ_ONLY_CLI_ARGS[@]} == 0)); then
         _invoke_router_verification "$root_dir" "$script_target" || return 1
