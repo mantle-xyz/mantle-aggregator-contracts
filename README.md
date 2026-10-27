@@ -141,9 +141,10 @@ This runs `test/adapter/MantleSepoliaPropAmmFork.t.sol` against Mantle Sepolia b
 the block after the WETH/USDT pool opened, while its opening publication is still fresh. The suite
 asserts the chain ID and block number and needs an RPC that still serves that block. `task Check`
 and `task CheckFork` both exclude it; run directly with `forge test`, it skips unless
-`PROPAMM_FORK=true` is set. `task CheckSepoliaFork` clears inherited Forge test filters and fails
-unless all six suite tests succeed; unlike `task CheckFork`, it does not verify the block hash or
-write a report.
+`PROPAMM_FORK=true` is set. Like `task CheckFork`, `task CheckSepoliaFork` clears inherited
+Foundry, Dapptools and Ethereum tool settings and refuses a project `.env`, so the verified bytecode
+is the release build; it fails unless all six suite tests succeed. Unlike `task CheckFork`, it does
+not verify the block hash or write a report.
 
 What each gate protects:
 

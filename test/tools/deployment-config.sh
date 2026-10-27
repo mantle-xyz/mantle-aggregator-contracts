@@ -595,7 +595,7 @@ CAST
     ': "${FAKE_FORGE_LOG:?}"' \
     '{' \
     '  printf "BEGIN\n"' \
-    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST BOOTSTRAP_CHECK_FILE BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX BOOTSTRAP_RPC_EVIDENCE_FILE GOVERNANCE_MANIFEST GOVERNANCE_DEPLOYMENT_TX GOVERNANCE_RPC_EVIDENCE_FILE FEE_BPS FEE_POLICY_SALT FEE_POLICY_CHECK_FILE FEE_POLICY_VERIFY_FILE FEE_POLICY_EXECUTION_TX FEE_POLICY_RPC_EVIDENCE_FILE SMOKE_FILE ADAPTER_MOE_CLASSIC_QUOTE_GAS ADAPTER_MOE_CLASSIC_REVISION ADAPTER_MOE_LB_QUOTE_GAS ADAPTER_MOE_LB_REVISION ADAPTER_AGNI_QUOTE_GAS ADAPTER_AGNI_REVISION ADAPTER_FLUXION_QUOTE_GAS ADAPTER_FLUXION_REVISION ADAPTER_OKU_QUOTE_GAS ADAPTER_OKU_REVISION ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY; do' \
+    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST BOOTSTRAP_CHECK_FILE BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX BOOTSTRAP_RPC_EVIDENCE_FILE GOVERNANCE_MANIFEST GOVERNANCE_DEPLOYMENT_TX GOVERNANCE_RPC_EVIDENCE_FILE FEE_BPS FEE_POLICY_SALT FEE_POLICY_CHECK_FILE FEE_POLICY_VERIFY_FILE FEE_POLICY_EXECUTION_TX FEE_POLICY_RPC_EVIDENCE_FILE SMOKE_FILE ADAPTER_MOE_CLASSIC_QUOTE_GAS ADAPTER_MOE_CLASSIC_REVISION ADAPTER_MOE_LB_QUOTE_GAS ADAPTER_MOE_LB_REVISION ADAPTER_AGNI_QUOTE_GAS ADAPTER_AGNI_REVISION ADAPTER_FLUXION_QUOTE_GAS ADAPTER_FLUXION_REVISION ADAPTER_OKU_QUOTE_GAS ADAPTER_OKU_REVISION ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY FOUNDRY_MATCH_TEST RPC_URL DEPLOY_RPC_URL PROPAMM_FORK SEPOLIA_RPC_URL; do' \
     '    printf "ENV_%s=%s\n" "$key" "${!key-}"' \
     '  done' \
     '  evidence=${BOOTSTRAP_RPC_EVIDENCE_FILE:-${FEE_POLICY_RPC_EVIDENCE_FILE:-${GOVERNANCE_RPC_EVIDENCE_FILE:-}}}' \
@@ -607,6 +607,7 @@ CAST
     '  for arg in "$@"; do printf "ARG=%s\n" "$arg"; done' \
     '  printf "END\n"' \
     '} >>"$FAKE_FORGE_LOG"' \
+    '[[ -z "${FAKE_FORGE_STDOUT-}" ]] || cat "$FAKE_FORGE_STDOUT"' \
     'exit "${FAKE_FORGE_EXIT:-0}"' >"$fake_bin/forge"
   chmod +x "$fake_bin/cast" "$fake_bin/forge"
   FAKE_BIN="$fake_bin"
@@ -1201,6 +1202,60 @@ test_parent_tool_environment_is_cleared() {
   done
 }
 
+# Writes a Forge --json result for the Sepolia suite: COUNT tests, the first with status FIRST.
+write_sepolia_results() {
+  jq -n --arg suite 'test/adapter/MantleSepoliaPropAmmFork.t.sol:MantleSepoliaPropAmmForkTest' \
+    --argjson count "$1" --arg first "$2" \
+    '{($suite): {test_results: ([range($count)] | map({key: "testFork\(.)()",
+      value: {status: (if . == 0 then $first else "Success" end)}}) | from_entries)}}' >"$3"
+}
+
+# task CheckSepoliaFork gets the same isolation as task CheckFork: no inherited tool setting reaches Forge, so
+# the verified bytecode is the release build, and a project .env stops it before Forge. Forge exits 0 when no
+# test is selected, so only six successful suite results pass.
+test_sepolia_fork_task_isolates_forge() {
+  local results="$temp_dir/sepolia-results.json" name variant count status output root
+  write_sepolia_results 6 Success "$results"
+  task_env FAKE_FORGE_STDOUT="$results" FOUNDRY_PROFILE=malicious FOUNDRY_OPTIMIZER_RUNS=777 \
+    foundry_optimizer_runs=777 FOUNDRY_EVM_VERSION=paris FOUNDRY_MATCH_TEST=NoSuchTest DAPP_BUILD_OPTIMIZE=0 \
+    ETH_RPC_URL=http://stale.invalid RPC_URL=http://stale.invalid DEPLOY_RPC_URL=http://stale.invalid \
+    DEPLOYER_PRIVATE_KEY=0x01 PROPAMM_FORK=false SEPOLIA_RPC_URL=http://archive.invalid \
+    task CheckSepoliaFork >/dev/null
+  assert_eq "$(forge_calls)" 1
+  assert_eq "$(forge_args)" "$(printf '%s\n' test --offline --threads 1 --json --match-path \
+    test/adapter/MantleSepoliaPropAmmFork.t.sol)"
+  for name in FOUNDRY_PROFILE FOUNDRY_OPTIMIZER_RUNS foundry_optimizer_runs FOUNDRY_EVM_VERSION FOUNDRY_MATCH_TEST \
+    DAPP_BUILD_OPTIMIZE ETH_RPC_URL RPC_URL DEPLOY_RPC_URL DEPLOYER_PRIVATE_KEY; do
+    assert_log_line "ENV_$name="
+  done
+  assert_log_line 'ENV_PROPAMM_FORK=true'
+  assert_log_line 'ENV_SEPOLIA_RPC_URL=http://archive.invalid'
+
+  for variant in '5 Success' '6 Failure' '6 Skipped' '0 Success'; do
+    read -r count status <<<"$variant"
+    write_sepolia_results "$count" "$status" "$results"
+    expect_fail task_env FAKE_FORGE_STDOUT="$results" task CheckSepoliaFork
+  done
+  printf '{}\n' >"$results"
+  expect_fail task_env FAKE_FORGE_STDOUT="$results" task CheckSepoliaFork
+  write_sepolia_results 6 Success "$results"
+  expect_fail task_env FAKE_FORGE_STDOUT="$results" FAKE_FORGE_EXIT=1 task CheckSepoliaFork
+
+  root="$temp_dir/sepolia-dotenv"
+  mkdir -p "$root/tools/deploy"
+  root="$(cd "$root" && pwd -P)"
+  cp "$ROOT_DIR/tools/verify-sepolia-fork.sh" "$root/tools/"
+  cp "$ROOT_DIR/tools/deploy/config.sh" "$root/tools/deploy/"
+  printf '%s\n' 'FOUNDRY_OPTIMIZER_RUNS=777' >"$root/.env"
+  : >"$FAKE_FORGE_LOG"
+  if output="$(env PATH="$FAKE_BIN:$PATH" FAKE_FORGE_LOG="$FAKE_FORGE_LOG" FAKE_FORGE_STDOUT="$results" \
+    bash "$root/tools/verify-sepolia-fork.sh" 2>&1)"; then
+    fail "a project .env did not stop the Sepolia fork check"
+  fi
+  assert_dotenv_refusal "$output" "$root/.env"
+  [[ ! -s "$FAKE_FORGE_LOG" ]] || fail "the Sepolia fork check reached Forge despite a project .env"
+}
+
 test_read_only_tasks_clear_inherited_wallet_environment() {
   prepare_task_profile
   task_env AWS_KMS_KEY_ID=stale AWS_KMS_KEY_IDS=stale-many BROADCAST_MODE=EXTERNAL \
@@ -1394,6 +1449,7 @@ test_taskfile_fail_closed_boundaries
 test_runtime_rpc_injection
 test_runner_refuses_project_dotenv
 test_parent_tool_environment_is_cleared
+test_sepolia_fork_task_isolates_forge
 test_read_only_tasks_clear_inherited_wallet_environment
 test_task_output_carries_no_secrets
 test_mainnet_profile_is_fail_closed
