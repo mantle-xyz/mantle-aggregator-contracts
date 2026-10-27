@@ -10,6 +10,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 VENUES = ("MOE_CLASSIC", "MOE_LB", "AGNI", "FLUXION", "OKU", "FUSIONX")
 QUOTE_GAS_CEILING = 20_000_000
+# Adapter sources that belong to no calibrated venue. The gas evidence covers only the venues it
+# measured; a source leaves this set, and the evidence is regenerated, when its venue is calibrated.
+UNCALIBRATED_SOURCES = frozenset({
+    "src/adapter/MantlePropAmmAdapter.sol",
+    "src/adapter/interfaces/IMantlePropAmm.sol",
+})
 RESOURCE_KEYS = {
     "execute_fixed_1_tokens_2", "execute_fixed_8_tokens_9", "execute_fixed_32_tokens_33",
     "execute_fixed_1_bytes_65536", "execute_jit_1_quotes_9_static",
@@ -51,7 +57,11 @@ def source_hashes():
              ROOT / "test/adapter/AdapterTestBase.sol", ROOT / "test/engine/ResourceGas.t.sol"}
     for directory in ("src/adapter", "src/engine", "src/router", "src/interfaces", "test/helpers"):
         paths.update((ROOT / directory).rglob("*.sol"))
-    hashes = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
+    hashes = {}
+    for path in sorted(paths):
+        name = str(path.relative_to(ROOT))
+        if name not in UNCALIBRATED_SOURCES:
+            hashes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     for directory in ("lib/forge-std/src", "lib/openzeppelin-contracts/contracts",
                       "lib/openzeppelin-contracts-upgradeable/contracts"):
         digest = hashlib.sha256()
