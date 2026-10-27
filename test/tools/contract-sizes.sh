@@ -51,6 +51,8 @@ write_valid_targets() {
   write_artifact MoeLBAdapter.sol MoeLBQuoter 2000 2500
   write_artifact V3Adapter.sol V3Executor 2000 2500
   write_artifact V3Adapter.sol V3Quoter 2000 2500
+  write_artifact MantlePropAmmAdapter.sol MantlePropAmmExecutor 2000 2500
+  write_artifact MantlePropAmmAdapter.sol MantlePropAmmQuoter 2000 2500
 }
 
 run_gate() {
@@ -83,7 +85,8 @@ grep -q 'MantleAggregator runtime=12000' <<<"$pass_output" || {
   echo "contract-size test: MantleAggregator was not measured" >&2
   exit 1
 }
-for target in AdapterRegistry MoeClassicExecutor MoeClassicQuoter MoeLBExecutor MoeLBQuoter V3Executor V3Quoter; do
+for target in AdapterRegistry MoeClassicExecutor MoeClassicQuoter MoeLBExecutor MoeLBQuoter V3Executor V3Quoter \
+  MantlePropAmmExecutor MantlePropAmmQuoter; do
   grep -q "$target runtime=2000" <<<"$pass_output" || {
     echo "contract-size test: $target was not measured" >&2
     exit 1
@@ -146,7 +149,7 @@ case " $* " in
   *) echo "fake forge: refusing to reuse a cached build" >&2; exit 42 ;;
 esac
 for source in MantleAggregator.sol AggregatorRouter.sol RouterEngine.sol AdapterRegistry.sol \
-  MoeClassicAdapter.sol MoeLBAdapter.sol V3Adapter.sol; do
+  MoeClassicAdapter.sol MoeLBAdapter.sol V3Adapter.sol MantlePropAmmAdapter.sol; do
   cp -R "$CONTRACT_SIZE_FAKE_SOURCE/$source" "$CONTRACT_SIZE_ARTIFACT_ROOT"/
 done
 EOF

@@ -79,3 +79,5 @@ check_contract MoeLBAdapter.sol MoeLBExecutor
 check_contract MoeLBAdapter.sol MoeLBQuoter
 check_contract V3Adapter.sol V3Executor
 check_contract V3Adapter.sol V3Quoter
+check_contract MantlePropAmmAdapter.sol MantlePropAmmExecutor
+check_contract MantlePropAmmAdapter.sol MantlePropAmmQuoter
