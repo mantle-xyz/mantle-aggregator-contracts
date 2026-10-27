@@ -19,6 +19,9 @@ safeguards are described in the [root README](../README.md#deploy).
 | `router/VerifyRouterDeployment.s.sol` | Read-only post-bootstrap Router/Engine configuration verification |
 | `adapter/DeployAdapterRegistry.s.sol` | AdapterRegistry proxy |
 | `adapter/DeployAdapters.s.sol` | The six protocol Executor/Quoter pairs |
+| `adapter/DeployPropAmmAdapter.s.sol` | The Mantle PropAMM Executor/Quoter pair bound to one Venue |
+| `adapter/PrepareAdapterRegistrationBatch.s.sol`, `adapter/VerifyAdapterRegistration.s.sol` | Prepare, recheck and verify the timelock registration of one pair on a live registry |
+| `libraries/AdapterRegistrationPlanScript.sol` | Frozen adapter registration plan shared by the two scripts |
 | `libraries/ScriptBroadcast.sol` | Resolves the signer the runner selected |
 | `libraries/TimelockChecks.sol` | On-chain checks of the shared governance timelock |
 | `libraries/EngineChecks.sol` | Exact compiled Engine runtime checks with immutable references |
@@ -63,6 +66,35 @@ Activation is a reviewed timelock call, prepared and checked like a fee change:
 
 The switch changes `executionVersion()`, so any older prepared call reverts with
 `ExecutionVersionMismatch` instead of executing on the new Engine.
+
+## Registering an adapter on a live registry
+
+The bootstrap batch registers the six initial pairs. A later pair, such as the Mantle PropAMM pair or a
+replacement for a wrong binding, is registered alone through its own timelock call,
+`registerAdapter(executor, quoter, quoteMode, quoteGasLimit, revision)`. Registration appends a new id,
+leaves every existing entry and the Router's execution version unchanged, and needs no pause.
+
+1. `task PrepareAdapterRegistrationBatch` freezes the plan in
+   `deployments/adapter-registration-<chainId>-<operationId>.json`. Inputs:
+   - `ADAPTER_REGISTRATION_MANIFEST` and `ADAPTER_REGISTRATION_SOURCE`: a deployment manifest and the
+     source key in it (`mantlePropAmm` for DeployPropAmmAdapter, or one of the DeployAdapters keys);
+   - `ADAPTER_REGISTRATION_QUOTE_GAS` (measured) and `ADAPTER_REGISTRATION_REVISION` (from
+     `tools/adapter-revision.py`);
+   - `ROUTER_ADDRESS`, `GOVERNANCE_MULTISIG` and `ADAPTER_REGISTRATION_SALT`.
+
+   It reads the registry and timelock from the Router, checks the shared timelock and its delay, the
+   executor and quoter code hashes against the manifest, a `STATIC` or `SANDBOX_CALL` quote mode, a
+   nonzero revision and a quote gas limit within the active Engine's `MAX_QUOTE_GAS`, and refuses a
+   pair whose executor or quoter is already registered. The plan freezes the registry proxy,
+   implementation and roles. The governance Safe schedules `scheduleCalldata`.
+2. After the delay, rerun the task with `ADAPTER_REGISTRATION_CHECK_FILE` set to the plan: it requires
+   the operation to be ready and every frozen field to still match.
+3. The governance Safe executes `executeCalldata`. `task VerifyAdapterRegistration` with
+   `ADAPTER_REGISTRATION_VERIFY_FILE` and `ADAPTER_REGISTRATION_EXECUTION_TX` checks the registry entry,
+   the canonical receipt's `CallExecuted` and `AdapterRegistered` events, and reports the assigned id.
+
+The id is not frozen: if another registration lands first, the pair receives the next free id, and
+the verifier reports the id from the execution receipt. The off-chain catalog must use that id.
 
 ## Deployment order
 
@@ -204,13 +236,29 @@ Notes:
 - Every run deploys all six pairs. Replacing a single pair or adding a seventh source later needs a
   separate per-source path. After a re-run, register only the pairs you mean to use.
 - The deployment targets Mantle mainnet, where the six protocols were tested.
-- It does not deploy the Mantle PropAMM pair (`src/adapter/MantlePropAmmAdapter.sol`). Deploying and
-  registering it is a follow-up once PropAMM runs on the target network; it binds the PropAMM Venue
-  and registers with quote mode `STATIC`.
+- It does not deploy the Mantle PropAMM pair (`src/adapter/MantlePropAmmAdapter.sol`); see
+  [Mantle PropAMM pair](#mantle-propamm-pair) below.
 - Output: `deployments/adapters-<chainId>-<first executor>.json`.
   - `sources` lists the source keys in deployment order.
   - One object per source holds the factory, the executor and quoter addresses with their contract
     names and code hashes, the quote mode, and, for V3 sources only, the callback selector.
+
+#### Mantle PropAMM pair
+
+PropAMM runs only where it has been deployed (Mantle Sepolia so far, not mainnet), so its pair has a
+separate task, `task DeployPropAmmAdapter`, that can run against a Registry that is already live.
+
+- Input: `ADAPTER_MANTLE_PROPAMM_VENUE`, the PropAMM Venue. The script requires code at the Venue,
+  reads its immutable `factory()` and requires code there too, so a pool or another contract pasted in
+  place of the Venue fails before any transaction.
+- It deploys `MantlePropAmmExecutor` then `MantlePropAmmQuoter`, both bound to that Venue, checks that
+  they are the signer's next two CREATE addresses and that both report the Venue.
+- It registers nothing. The pair is registered with quote mode `STATIC`, no callback, through its own
+  timelock batch; see [Registering an adapter on a live registry](#registering-an-adapter-on-a-live-registry).
+- Output: `deployments/propamm-adapter-<chainId>-<executor>.json`, shaped like one DeployAdapters
+  source under `sources: ["mantlePropAmm"]`: the Venue, its factory, the executor and quoter addresses
+  with contract names and code hashes, and the quote mode. Forge writes it during simulation, so check
+  every address on chain after broadcast.
 
 ### 4. Router and Engine
 

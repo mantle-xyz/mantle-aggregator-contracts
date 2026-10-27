@@ -34,10 +34,10 @@ _profile_script_name() {
     GOVERNANCE_DELAY_SECONDS|GOVERNANCE_MANIFEST|GOVERNANCE_DEPLOYMENT_TX|GOVERNANCE_RPC_EVIDENCE_FILE|FEE_BPS|FEE_POLICY_*|SMOKE_FILE) return 0 ;;
     MANTLE_AGGREGATOR|GOVERNANCE_MULTISIG|OPERATOR_MULTISIG|GUARDIAN|WRAPPED_NATIVE|FEE_RECIPIENT|TIMELOCK) return 0 ;;
     # Per-source factories match by suffix, so ADAPTER_FORK, which opts into the fork tests, stays usable.
-    ADAPTER_REGISTRY|ADAPTER_REGISTRY_GUARDIAN|ADAPTER_*_FACTORY|ROUTER_*) return 0 ;;
+    ADAPTER_REGISTRY|ADAPTER_REGISTRY_GUARDIAN|ADAPTER_*_FACTORY|ADAPTER_*_VENUE|ROUTER_*) return 0 ;;
     REGISTRY_MANIFEST|ADAPTERS_MANIFEST|BOOTSTRAP_CHECK_FILE|BOOTSTRAP_VERIFY_FILE|BOOTSTRAP_EXECUTION_TX|BOOTSTRAP_RPC_EVIDENCE_FILE) return 0 ;;
     ADAPTER_*_QUOTE_GAS|ADAPTER_*_REVISION) return 0 ;;
-    ENGINE_MANIFEST|ENGINE_SWITCH_*) return 0 ;;
+    ENGINE_MANIFEST|ENGINE_SWITCH_*|ADAPTER_REGISTRATION_*) return 0 ;;
     BROADCAST_MODE|BROADCAST_SENDER) return 0 ;;
     # Legacy-mode keys such as DEPLOYER_PRIVATE_KEY. Task runs always sign in EXTERNAL mode, so no
     # inherited key, for the current role set or a future one, ever reaches Forge.
@@ -134,7 +134,7 @@ _valid_env_name() {
   case "$name" in
     PATH|BASH_ENV|ENV|CDPATH|IFS|HOME|SHELLOPTS|BASHOPTS|GLOBIGNORE|PROMPT_COMMAND|ZDOTDIR|PWD|OLDPWD|SHELL) return 1 ;;
     LD_*|DYLD_*) return 1 ;;
-    RPC_URL|CHAIN_ID|BROADCAST_MODE|BROADCAST_SENDER|NETWORK|PROFILE|CONFIG_YAML|BOOTSTRAP_RPC_EVIDENCE_FILE|GOVERNANCE_RPC_EVIDENCE_FILE|FEE_POLICY_RPC_EVIDENCE_FILE|ENGINE_SWITCH_RPC_EVIDENCE_FILE) return 1 ;;
+    RPC_URL|CHAIN_ID|BROADCAST_MODE|BROADCAST_SENDER|NETWORK|PROFILE|CONFIG_YAML|BOOTSTRAP_RPC_EVIDENCE_FILE|GOVERNANCE_RPC_EVIDENCE_FILE|FEE_POLICY_RPC_EVIDENCE_FILE|ENGINE_SWITCH_RPC_EVIDENCE_FILE|ADAPTER_REGISTRATION_RPC_EVIDENCE_FILE) return 1 ;;
     # Runner-owned state: a profile key must not replace the RPC, chain ID or profile path that the
     # runner itself resolved and validated.
     DEPLOY_*) return 1 ;;
@@ -222,6 +222,18 @@ require_task_profile_envs() {
       required=(ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY
         ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY)
       ;;
+    script/adapter/DeployPropAmmAdapter.s.sol:DeployPropAmmAdapter) required=(ADAPTER_MANTLE_PROPAMM_VENUE) ;;
+    script/adapter/PrepareAdapterRegistrationBatch.s.sol:PrepareAdapterRegistrationBatch)
+      if [[ -n "${ADAPTER_REGISTRATION_CHECK_FILE:-}" ]]; then
+        required=(ADAPTER_REGISTRATION_CHECK_FILE)
+      else
+        required=(ADAPTER_REGISTRATION_MANIFEST ADAPTER_REGISTRATION_SOURCE ADAPTER_REGISTRATION_QUOTE_GAS
+          ADAPTER_REGISTRATION_REVISION ROUTER_ADDRESS GOVERNANCE_MULTISIG ADAPTER_REGISTRATION_SALT)
+      fi
+      ;;
+    script/adapter/VerifyAdapterRegistration.s.sol:VerifyAdapterRegistration)
+      required=(ADAPTER_REGISTRATION_VERIFY_FILE ADAPTER_REGISTRATION_EXECUTION_TX)
+      ;;
     script/router/PrepareBootstrapBatch.s.sol:PrepareBootstrapBatch)
       if [[ -n "${BOOTSTRAP_CHECK_FILE:-}" ]]; then
         required=(BOOTSTRAP_CHECK_FILE)
@@ -240,7 +252,7 @@ require_task_profile_envs() {
     *) deploy_config_error "unsupported deployment script target: $script_target" || return 1 ;;
   esac
   case "$script_target" in
-    script/governance/*|script/router/DeployRouter.s.sol:*|script/adapter/DeployAdapterRegistry.s.sol:*|script/router/PrepareBootstrapBatch.s.sol:*|script/router/VerifyRouterDeployment.s.sol:*|script/router/PrepareFeePolicyBatch.s.sol:*|script/router/VerifyFeePolicy.s.sol:*|script/router/PrepareEngineSwitchBatch.s.sol:*|script/router/VerifyEngineSwitch.s.sol:*)
+    script/governance/*|script/router/DeployRouter.s.sol:*|script/adapter/DeployAdapterRegistry.s.sol:*|script/router/PrepareBootstrapBatch.s.sol:*|script/router/VerifyRouterDeployment.s.sol:*|script/router/PrepareFeePolicyBatch.s.sol:*|script/router/VerifyFeePolicy.s.sol:*|script/router/PrepareEngineSwitchBatch.s.sol:*|script/router/VerifyEngineSwitch.s.sol:*|script/adapter/PrepareAdapterRegistrationBatch.s.sol:*|script/adapter/VerifyAdapterRegistration.s.sol:*)
       required+=(GOVERNANCE_DELAY_SECONDS)
       ;;
   esac
@@ -344,6 +356,8 @@ _invoke_router_verification() (
       tx_key=FEE_POLICY_EXECUTION_TX; evidence_key=FEE_POLICY_RPC_EVIDENCE_FILE ;;
     script/router/VerifyEngineSwitch.s.sol:VerifyEngineSwitch)
       tx_key=ENGINE_SWITCH_EXECUTION_TX; evidence_key=ENGINE_SWITCH_RPC_EVIDENCE_FILE ;;
+    script/adapter/VerifyAdapterRegistration.s.sol:VerifyAdapterRegistration)
+      tx_key=ADAPTER_REGISTRATION_EXECUTION_TX; evidence_key=ADAPTER_REGISTRATION_RPC_EVIDENCE_FILE ;;
     script/governance/VerifyGovernance.s.sol:VerifyGovernance)
       tx_key=GOVERNANCE_DEPLOYMENT_TX; evidence_key=GOVERNANCE_RPC_EVIDENCE_FILE ;;
     *) deploy_config_error "unsupported receipt verifier" || return 1 ;;
@@ -435,6 +449,7 @@ run_deploy_script() {
     if [[ "$script_target" == script/router/VerifyRouterDeployment.s.sol:VerifyRouterDeployment \
       || "$script_target" == script/router/VerifyFeePolicy.s.sol:VerifyFeePolicy \
       || "$script_target" == script/router/VerifyEngineSwitch.s.sol:VerifyEngineSwitch \
+      || "$script_target" == script/adapter/VerifyAdapterRegistration.s.sol:VerifyAdapterRegistration \
       || "$script_target" == script/governance/VerifyGovernance.s.sol:VerifyGovernance ]]; then
       if ((${#READ_ONLY_CLI_ARGS[@]} == 0)); then
         _invoke_router_verification "$root_dir" "$script_target" || return 1

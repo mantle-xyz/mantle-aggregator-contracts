@@ -595,10 +595,10 @@ CAST
     ': "${FAKE_FORGE_LOG:?}"' \
     '{' \
     '  printf "BEGIN\n"' \
-    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_ADDRESS ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST BOOTSTRAP_CHECK_FILE BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX BOOTSTRAP_RPC_EVIDENCE_FILE GOVERNANCE_MANIFEST GOVERNANCE_DEPLOYMENT_TX GOVERNANCE_RPC_EVIDENCE_FILE FEE_BPS FEE_POLICY_SALT FEE_POLICY_CHECK_FILE FEE_POLICY_VERIFY_FILE FEE_POLICY_EXECUTION_TX FEE_POLICY_RPC_EVIDENCE_FILE ENGINE_MANIFEST ENGINE_SWITCH_SALT ENGINE_SWITCH_CHECK_FILE ENGINE_SWITCH_VERIFY_FILE ENGINE_SWITCH_EXECUTION_TX ENGINE_SWITCH_RPC_EVIDENCE_FILE SMOKE_FILE ADAPTER_MOE_CLASSIC_QUOTE_GAS ADAPTER_MOE_CLASSIC_REVISION ADAPTER_MOE_LB_QUOTE_GAS ADAPTER_MOE_LB_REVISION ADAPTER_AGNI_QUOTE_GAS ADAPTER_AGNI_REVISION ADAPTER_FLUXION_QUOTE_GAS ADAPTER_FLUXION_REVISION ADAPTER_OKU_QUOTE_GAS ADAPTER_OKU_REVISION ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY FOUNDRY_MATCH_TEST RPC_URL DEPLOY_RPC_URL PROPAMM_FORK SEPOLIA_RPC_URL; do' \
+    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_ADDRESS ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY ADAPTER_MANTLE_PROPAMM_VENUE ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST BOOTSTRAP_CHECK_FILE BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX BOOTSTRAP_RPC_EVIDENCE_FILE GOVERNANCE_MANIFEST GOVERNANCE_DEPLOYMENT_TX GOVERNANCE_RPC_EVIDENCE_FILE FEE_BPS FEE_POLICY_SALT FEE_POLICY_CHECK_FILE FEE_POLICY_VERIFY_FILE FEE_POLICY_EXECUTION_TX FEE_POLICY_RPC_EVIDENCE_FILE ENGINE_MANIFEST ENGINE_SWITCH_SALT ENGINE_SWITCH_CHECK_FILE ENGINE_SWITCH_VERIFY_FILE ENGINE_SWITCH_EXECUTION_TX ENGINE_SWITCH_RPC_EVIDENCE_FILE ADAPTER_REGISTRATION_MANIFEST ADAPTER_REGISTRATION_SOURCE ADAPTER_REGISTRATION_QUOTE_GAS ADAPTER_REGISTRATION_REVISION ADAPTER_REGISTRATION_SALT ADAPTER_REGISTRATION_CHECK_FILE ADAPTER_REGISTRATION_VERIFY_FILE ADAPTER_REGISTRATION_EXECUTION_TX ADAPTER_REGISTRATION_RPC_EVIDENCE_FILE SMOKE_FILE ADAPTER_MOE_CLASSIC_QUOTE_GAS ADAPTER_MOE_CLASSIC_REVISION ADAPTER_MOE_LB_QUOTE_GAS ADAPTER_MOE_LB_REVISION ADAPTER_AGNI_QUOTE_GAS ADAPTER_AGNI_REVISION ADAPTER_FLUXION_QUOTE_GAS ADAPTER_FLUXION_REVISION ADAPTER_OKU_QUOTE_GAS ADAPTER_OKU_REVISION ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY FOUNDRY_MATCH_TEST RPC_URL DEPLOY_RPC_URL PROPAMM_FORK SEPOLIA_RPC_URL; do' \
     '    printf "ENV_%s=%s\n" "$key" "${!key-}"' \
     '  done' \
-    '  evidence=${BOOTSTRAP_RPC_EVIDENCE_FILE:-${FEE_POLICY_RPC_EVIDENCE_FILE:-${ENGINE_SWITCH_RPC_EVIDENCE_FILE:-${GOVERNANCE_RPC_EVIDENCE_FILE:-}}}}' \
+    '  evidence=${BOOTSTRAP_RPC_EVIDENCE_FILE:-${FEE_POLICY_RPC_EVIDENCE_FILE:-${ENGINE_SWITCH_RPC_EVIDENCE_FILE:-${ADAPTER_REGISTRATION_RPC_EVIDENCE_FILE:-${GOVERNANCE_RPC_EVIDENCE_FILE:-}}}}}' \
     '  if [[ -n "$evidence" ]]; then' \
     '    block=$(jq -r .verificationBlock "$evidence")' \
     '    tx=$(jq -r .receipt "$evidence" | jq -r .transactionHash)' \
@@ -671,7 +671,7 @@ test_taskfile_public_surface_and_mappings() {
   [[ -f "$ROOT_DIR/Taskfile.yaml" ]] || fail "Taskfile.yaml missing"
   local actual_tasks expected_args
   actual_tasks="$(task --list --json | jq -r '.tasks[].name' | sort | tr '\n' ' ' | sed 's/ $//')"
-  assert_eq "$actual_tasks" 'CalibrateGas Check CheckCoverage CheckE2E CheckFork CheckSepoliaFork Coverage DeployAdapterRegistry DeployAdapters DeployAggregator DeployEngine DeployGovernance DeployRouter PrepareBootstrapBatch PrepareEngineSwitchBatch PrepareFeePolicyBatch SwapSmoke VerifyAggregator VerifyEngineSwitch VerifyFeePolicy VerifyGovernance VerifyRouterDeployment'
+  assert_eq "$actual_tasks" 'CalibrateGas Check CheckCoverage CheckE2E CheckFork CheckSepoliaFork Coverage DeployAdapterRegistry DeployAdapters DeployAggregator DeployEngine DeployGovernance DeployPropAmmAdapter DeployRouter PrepareAdapterRegistrationBatch PrepareBootstrapBatch PrepareEngineSwitchBatch PrepareFeePolicyBatch SwapSmoke VerifyAdapterRegistration VerifyAggregator VerifyEngineSwitch VerifyFeePolicy VerifyGovernance VerifyRouterDeployment'
 
   task_env task CheckE2E -- --list >"$temp_dir/e2e-scenarios.txt"
   assert_no_tool_calls 'E2E scenario listing'
@@ -894,6 +894,16 @@ test_adapter_task_profiles_and_arguments() {
   for key in "${factory_keys[@]}"; do
     expect_task_requires_input DeployAdapters "$key" "${factory_keys[@]}"
   done
+
+  # The PropAMM pair needs its Venue alone and none of the six factories.
+  prepare_task_profile
+  fill_task_profile_envs ADAPTER_MANTLE_PROPAMM_VENUE
+  task_env ADAPTER_MANTLE_PROPAMM_VENUE=stale task DeployPropAmmAdapter -- --broadcast >/dev/null
+  expected_args="$(printf '%s\n' script "$ROOT_DIR/script/adapter/DeployPropAmmAdapter.s.sol:DeployPropAmmAdapter" \
+    --rpc-url http://task.invalid --private-key "$DEV_KEY" --sender "$DEV_SENDER" --broadcast)"
+  assert_eq "$(forge_args)" "$expected_args"
+  assert_log_line "ENV_ADAPTER_MANTLE_PROPAMM_VENUE=$TASK_AGGREGATOR"
+  expect_task_requires_input DeployPropAmmAdapter ADAPTER_MANTLE_PROPAMM_VENUE ADAPTER_MANTLE_PROPAMM_VENUE
 }
 
 # Bootstrap preparation and pre-execution checks never select a signer or broadcast.
@@ -1334,6 +1344,8 @@ test_mainnet_profile_is_fail_closed() {
   assert_no_tool_calls "mainnet DeployAdapterRegistry"
   expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task DeployAdapters -- --broadcast
   assert_no_tool_calls "mainnet DeployAdapters"
+  expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task DeployPropAmmAdapter -- --broadcast
+  assert_no_tool_calls "mainnet DeployPropAmmAdapter"
   expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task PrepareBootstrapBatch
   assert_no_tool_calls "mainnet PrepareBootstrapBatch"
   expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task VerifyRouterDeployment
@@ -1392,13 +1404,35 @@ test_operational_task_mappings() {
   expect_fail task_env task PrepareEngineSwitchBatch -- --broadcast
   assert_no_tool_calls 'engine switch preparation with broadcast'
 
+  # Adapter registration: one source of a deployment manifest, its admission terms, the Router, the
+  # reviewing multisig and a salt, or a saved plan.
+  local -a registration_keys=(ADAPTER_REGISTRATION_MANIFEST ADAPTER_REGISTRATION_SOURCE ADAPTER_REGISTRATION_QUOTE_GAS
+    ADAPTER_REGISTRATION_REVISION ROUTER_ADDRESS GOVERNANCE_MULTISIG ADAPTER_REGISTRATION_SALT)
+  prepare_task_profile
+  fill_task_profile_envs "${registration_keys[@]}"
+  task_env task PrepareAdapterRegistrationBatch >/dev/null
+  assert_log_line "ENV_ADAPTER_REGISTRATION_MANIFEST=$TASK_AGGREGATOR"
+  assert_log_line 'ENV_BROADCAST_MODE='
+  for key in "${registration_keys[@]}"; do
+    expect_task_requires_input PrepareAdapterRegistrationBatch "$key" "${registration_keys[@]}"
+  done
+  prepare_task_profile
+  yq -i '.envs = {"GOVERNANCE_DELAY_SECONDS": 60, "ADAPTER_REGISTRATION_CHECK_FILE": "deployments/reviewed-registration.json"} | del(.wallets)' "$task_profile"
+  task_env task PrepareAdapterRegistrationBatch >/dev/null
+  assert_log_line 'ENV_ADAPTER_REGISTRATION_CHECK_FILE=deployments/reviewed-registration.json'
+  expect_fail task_env task PrepareAdapterRegistrationBatch -- --broadcast
+  assert_no_tool_calls 'adapter registration preparation with broadcast'
+
   local tx=0x1111111111111111111111111111111111111111111111111111111111111111
   local plan_key tx_key evidence_key
-  for task_name in VerifyFeePolicy VerifyEngineSwitch VerifyGovernance; do
+  for task_name in VerifyFeePolicy VerifyEngineSwitch VerifyAdapterRegistration VerifyGovernance; do
     if [[ "$task_name" == VerifyFeePolicy ]]; then
       plan_key=FEE_POLICY_VERIFY_FILE; tx_key=FEE_POLICY_EXECUTION_TX; evidence_key=FEE_POLICY_RPC_EVIDENCE_FILE
     elif [[ "$task_name" == VerifyEngineSwitch ]]; then
       plan_key=ENGINE_SWITCH_VERIFY_FILE; tx_key=ENGINE_SWITCH_EXECUTION_TX; evidence_key=ENGINE_SWITCH_RPC_EVIDENCE_FILE
+    elif [[ "$task_name" == VerifyAdapterRegistration ]]; then
+      plan_key=ADAPTER_REGISTRATION_VERIFY_FILE; tx_key=ADAPTER_REGISTRATION_EXECUTION_TX
+      evidence_key=ADAPTER_REGISTRATION_RPC_EVIDENCE_FILE
     else
       plan_key=GOVERNANCE_MANIFEST; tx_key=GOVERNANCE_DEPLOYMENT_TX; evidence_key=GOVERNANCE_RPC_EVIDENCE_FILE
     fi
@@ -1429,7 +1463,7 @@ test_operational_task_mappings() {
     expect_fail task_env task "$task_name"
     assert_no_tool_calls 'operator-supplied operation evidence'
   done
-  for task_name in DeployGovernance SwapSmoke PrepareFeePolicyBatch VerifyFeePolicy PrepareEngineSwitchBatch VerifyEngineSwitch VerifyGovernance; do
+  for task_name in DeployGovernance SwapSmoke PrepareFeePolicyBatch VerifyFeePolicy PrepareEngineSwitchBatch VerifyEngineSwitch PrepareAdapterRegistrationBatch VerifyAdapterRegistration VerifyGovernance; do
     expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task "$task_name"
     assert_no_tool_calls "unconfigured mainnet $task_name"
   done

@@ -59,6 +59,24 @@ tasks:
       - task: _script
         vars: {ROLE: deployer, SCRIPT_TARGET: script/adapter/DeployAdapters.s.sol:DeployAdapters}
 
+  DeployPropAmmAdapter:
+    desc: Deploy the Mantle PropAMM Executor/Quoter pair bound to one Venue; a timelock batch registers it later
+    cmds:
+      - task: _script
+        vars: {ROLE: deployer, SCRIPT_TARGET: script/adapter/DeployPropAmmAdapter.s.sol:DeployPropAmmAdapter}
+
+  PrepareAdapterRegistrationBatch:
+    desc: Prepare or recheck the timelock batch that registers one deployed Executor/Quoter pair on the live registry without broadcasting
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/adapter/PrepareAdapterRegistrationBatch.s.sol:PrepareAdapterRegistrationBatch}
+
+  VerifyAdapterRegistration:
+    desc: Verify a completed adapter registration against its frozen plan and canonical execution receipt
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/adapter/VerifyAdapterRegistration.s.sol:VerifyAdapterRegistration}
+
   DeployRouter:
     desc: Deploy the paused Router UUPS proxy and immutable Engine, pending timelock configuration
     cmds:

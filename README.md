@@ -219,12 +219,15 @@ NETWORK=mantle-sepolia PROFILE=local-review task DeployGovernance
 | `VerifyAggregator` | none (read-only) | Requires the code at `envs.MANTLE_AGGREGATOR` to equal the compiled runtime exactly |
 | `DeployAdapterRegistry` | `deployer` | Checks the shared governance timelock, deploys the AdapterRegistry proxy bound to it, and emits a manifest |
 | `DeployAdapters` | `deployer` | Deploys the six DEX Executor/Quoter pairs (not Mantle PropAMM) and emits a manifest; registration is a separate timelock batch |
+| `DeployPropAmmAdapter` | `deployer` | Deploys the Mantle PropAMM Executor/Quoter pair bound to `ADAPTER_MANTLE_PROPAMM_VENUE` and emits a manifest; registration is a separate timelock batch |
 | `DeployGovernance` | `deployer` | Deploys the shared 48-hour Timelock with no temporary admin |
 | `VerifyGovernance` | none (read-only) | Verifies creation provenance and known governance roles against canonical RPC evidence |
 | `DeployRouter` | `deployer` | Checks the shared governance timelock and registry binding, deploys the paused Router proxy and an immutable Engine bound to it, and emits a deployment manifest |
 | `DeployEngine` | `deployer` | Deploys a replacement immutable Engine bound to an existing Router and its registry without activating it, and emits an Engine manifest |
 | `PrepareEngineSwitchBatch` | none (read-only) | Freezes or rechecks the timelock `setEngine` batch for a deployed replacement Engine; the recheck requires a ready operation and a paused Router |
 | `VerifyEngineSwitch` | none (read-only) | Verifies a completed Engine switch against the frozen plan and the canonical execution receipt |
+| `PrepareAdapterRegistrationBatch` | none (read-only) | Freezes or rechecks the timelock batch that registers one deployed Executor/Quoter pair on the live registry; the recheck requires a ready operation |
+| `VerifyAdapterRegistration` | none (read-only) | Verifies a completed adapter registration against the frozen plan and the canonical execution receipt, and reports the assigned adapter id |
 | `PrepareBootstrapBatch` | none (read-only) | Validates reviewed deployments and generates one atomic bootstrap batch, or rechecks the exact saved batch before execution |
 | `VerifyRouterDeployment` | none (read-only) | Verifies the executed frozen bootstrap against its receipt and current Router/Engine configuration at a pinned chain snapshot |
 | `PrepareFeePolicyBatch` | none (read-only) | Generates or rechecks an exact governed fee-change batch |

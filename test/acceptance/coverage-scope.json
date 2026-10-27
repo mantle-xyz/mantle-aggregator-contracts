@@ -15,7 +15,8 @@
     "test/adapter/Deployment.t.sol": "Deployment-script acceptance runs under normal compilation; full coverage compilation fails in PrepareFeePolicyBatch with a minimum-IR Yul stack error.",
     "test/gas/RouterGasProfile.t.sol": "Release gas ceilings require normal optimized bytecode; minimum-IR coverage changes execution cost. Keep these tests in task Check.",
     "test/router/DeployEngine.t.sol": "Deployment-script acceptance runs under normal compilation; the frozen-plan scripts hit the same minimum-IR Yul stack limit as PrepareFeePolicyBatch under full coverage compilation.",
-    "test/router/EngineSwitch.t.sol": "Deployment-script acceptance runs under normal compilation; the frozen-plan scripts hit the same minimum-IR Yul stack limit as PrepareFeePolicyBatch under full coverage compilation."
+    "test/router/EngineSwitch.t.sol": "Deployment-script acceptance runs under normal compilation; the frozen-plan scripts hit the same minimum-IR Yul stack limit as PrepareFeePolicyBatch under full coverage compilation.",
+    "test/adapter/AdapterRegistration.t.sol": "Deployment-script acceptance runs under normal compilation; the frozen-plan scripts hit the same minimum-IR Yul stack limit as PrepareFeePolicyBatch under full coverage compilation."
   },
   "nonExecutableSources": {
     "src/MantleAggregator.sol": {
