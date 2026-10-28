@@ -32,7 +32,7 @@ _clear_tool_control_environment() {
 _profile_script_name() {
   case "$1" in
     GOVERNANCE_DELAY_SECONDS|GOVERNANCE_MANIFEST|GOVERNANCE_DEPLOYMENT_TX|GOVERNANCE_RPC_EVIDENCE_FILE|FEE_BPS|FEE_POLICY_*|SMOKE_FILE) return 0 ;;
-    MANTLE_AGGREGATOR|GOVERNANCE_MULTISIG|OPERATOR_MULTISIG|GUARDIAN|WRAPPED_NATIVE|FEE_RECIPIENT|TIMELOCK) return 0 ;;
+    GOVERNANCE_MULTISIG|OPERATOR_MULTISIG|GUARDIAN|WRAPPED_NATIVE|FEE_RECIPIENT|TIMELOCK) return 0 ;;
     # Per-source factories match by suffix, so ADAPTER_FORK, which opts into the fork tests, stays usable.
     ADAPTER_REGISTRY|ADAPTER_REGISTRY_GUARDIAN|ADAPTER_*_FACTORY|ADAPTER_*_VENUE|ROUTER_*) return 0 ;;
     REGISTRY_MANIFEST|ADAPTERS_MANIFEST|BOOTSTRAP_CHECK_FILE|BOOTSTRAP_VERIFY_FILE|BOOTSTRAP_EXECUTION_TX|BOOTSTRAP_RPC_EVIDENCE_FILE) return 0 ;;
@@ -186,7 +186,6 @@ require_task_profile_envs() {
   local config_yaml="$1" script_target="$2"
   local -a required=()
   case "$script_target" in
-    script/DeployAggregator.s.sol:DeployAggregator) ;;
     script/governance/DeployGovernance.s.sol:DeployGovernance) required=(GOVERNANCE_MULTISIG) ;;
     script/governance/VerifyGovernance.s.sol:VerifyGovernance) required=(GOVERNANCE_MANIFEST GOVERNANCE_DEPLOYMENT_TX) ;;
     script/router/SwapSmoke.s.sol:SwapSmoke) required=(SMOKE_FILE) ;;
@@ -248,7 +247,6 @@ require_task_profile_envs() {
     script/router/VerifyRouterDeployment.s.sol:VerifyRouterDeployment)
       required=(BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX)
       ;;
-    script/VerifyAggregator.s.sol:VerifyAggregator) required=(MANTLE_AGGREGATOR) ;;
     *) deploy_config_error "unsupported deployment script target: $script_target" || return 1 ;;
   esac
   case "$script_target" in

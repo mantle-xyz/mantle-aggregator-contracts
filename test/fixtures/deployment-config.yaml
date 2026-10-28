@@ -46,7 +46,7 @@ wallets:
 
 envs:
   GOVERNANCE_DELAY_SECONDS: 60
-  MANTLE_AGGREGATOR: "0x1000000000000000000000000000000000000101"
+  ADAPTER_MANTLE_PROPAMM_VENUE: "0x1000000000000000000000000000000000000101"
   SAFE_TEXT: "value with spaces; not shell syntax"
   # Unquoted scalars must reach the script exactly as written, never re-rendered by a JSON round trip.
   LARGE_UINT: 1000000000000000000000000

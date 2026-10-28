@@ -215,8 +215,6 @@ NETWORK=mantle-sepolia PROFILE=local-review task DeployGovernance
 
 | Task | Signer | What it does |
 |---|---|---|
-| `DeployAggregator` | `deployer` | Deploys `MantleAggregator`, checks its CREATE address and runtime code, and prints the address |
-| `VerifyAggregator` | none (read-only) | Requires the code at `envs.MANTLE_AGGREGATOR` to equal the compiled runtime exactly |
 | `DeployAdapterRegistry` | `deployer` | Checks the shared governance timelock, deploys the AdapterRegistry proxy bound to it, and emits a manifest |
 | `DeployAdapters` | `deployer` | Deploys the six DEX Executor/Quoter pairs (not Mantle PropAMM) and emits a manifest; registration is a separate timelock batch |
 | `DeployPropAmmAdapter` | `deployer` | Deploys the Mantle PropAMM Executor/Quoter pair bound to `ADAPTER_MANTLE_PROPAMM_VENUE` and emits a manifest; registration is a separate timelock batch |
@@ -235,8 +233,7 @@ NETWORK=mantle-sepolia PROFILE=local-review task DeployGovernance
 | `SwapSmoke` | `deployer` | Simulates an explicitly reviewed caller-funded request; only broadcasts with an explicit flag |
 | `Check` | none | Runs local tests and release gates without network deployment |
 
-The legacy `DeployAggregator` / `VerifyAggregator` tasks target only the empty placeholder.
-Use the governance, adapter and Router sequence for the actual swap system. `DeployRouter` uses `script/router/DeployRouter.s.sol`; its required profile inputs and
+The swap system is deployed through the governance, adapter and Router sequence. `DeployRouter` uses `script/router/DeployRouter.s.sol`; its required profile inputs and
 separate timelock activation are documented in [the Router guide](src/router/README.md#deployment-and-verification).
 
 The Router and adapter registry share one governance timelock. Engine is immutable and has no

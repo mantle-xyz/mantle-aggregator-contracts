@@ -1,5 +1,4 @@
-# Executable development example. Replace the development wallet before a real deployment,
-# and fill MANTLE_AGGREGATOR from the DeployAggregator output before VerifyAggregator.
+# Executable development example. Replace the development wallet before a real deployment.
 network:
   name: mantle-sepolia
   chainId: 5003
@@ -15,8 +14,6 @@ wallets:
 envs:
   # Deployment-time governance delay, in seconds. Changing YAML does not change live contracts.
   GOVERNANCE_DELAY_SECONDS: 60
-  # Filled from the DeployAggregator output, then confirmed with VerifyAggregator.
-  MANTLE_AGGREGATOR: REPLACE_ME
   # DeployAdapterRegistry: the shared governance timelock, the multisig that holds its proposer,
   # executor, and canceller roles, and the guardian that may disable adapters without the delay.
   TIMELOCK: REPLACE_ME

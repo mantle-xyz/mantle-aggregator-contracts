@@ -12,7 +12,15 @@ MAINNET_PROFILE="$ROOT_DIR/deploy-config/mantle-mainnet/default.yaml"
 DEV_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
 DEV_SENDER=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
 DEV_MNEMONIC='test test test test test test test test test test test junk'
-TASK_AGGREGATOR=0x1000000000000000000000000000000000000101
+TASK_ADDRESS=0x1000000000000000000000000000000000000101
+# Runner boundaries (wallets, arguments, profiles, RPC, .env, output) are exercised through the mutating
+# and the read-only task with the fewest inputs: one Venue address, and a saved Engine switch plan.
+MUTATING_TASK=DeployPropAmmAdapter
+MUTATING_TARGET=script/adapter/DeployPropAmmAdapter.s.sol:DeployPropAmmAdapter
+MUTATING_INPUT=ADAPTER_MANTLE_PROPAMM_VENUE
+READ_ONLY_TASK=PrepareEngineSwitchBatch
+READ_ONLY_TARGET=script/router/PrepareEngineSwitchBatch.s.sol:PrepareEngineSwitchBatch
+READ_ONLY_INPUT=ENGINE_SWITCH_CHECK_FILE
 cd "$ROOT_DIR"
 
 # shellcheck source=tools/deploy/config.sh
@@ -201,7 +209,7 @@ test_cli_allowlist() {
 test_env_export() (
   export_profile_envs "$FIXTURE"
   assert_eq "$SAFE_TEXT" 'value with spaces; not shell syntax'
-  assert_eq "$MANTLE_AGGREGATOR" 0x1000000000000000000000000000000000000101
+  assert_eq "$ADAPTER_MANTLE_PROPAMM_VENUE" 0x1000000000000000000000000000000000000101
   # Exported exactly as written: no 1e+24, no hex-to-decimal, no float reformatting.
   assert_eq "$LARGE_UINT" 1000000000000000000000000
   assert_eq "$HEX_UINT" 0x00ff
@@ -228,15 +236,15 @@ test_env_export() (
     expect_fail export_profile_envs "$broken"
   done
   cp "$FIXTURE" "$broken"
-  yq -i '.envs = ["MANTLE_AGGREGATOR"]' "$broken"
+  yq -i '.envs = ["ADAPTER_MANTLE_PROPAMM_VENUE"]' "$broken"
   expect_fail export_profile_envs "$broken"
   # The exporter splits on NUL, so a NUL inside a value must be rejected rather than shift keys.
-  printf 'envs:\n  WITH_NUL: "a\\0MANTLE_AGGREGATOR"\n' >"$broken"
+  printf 'envs:\n  WITH_NUL: "a\\0ADAPTER_MANTLE_PROPAMM_VENUE"\n' >"$broken"
   expect_fail export_profile_envs "$broken"
 )
 
 test_profile_script_environment_is_scrubbed() (
-  export MANTLE_AGGREGATOR=0x10000000000000000000000000000000000000f1
+  export ADAPTER_MANTLE_PROPAMM_VENUE=0x10000000000000000000000000000000000000f1
   export BROADCAST_MODE=EXTERNAL BROADCAST_SENDER=0x10000000000000000000000000000000000000f2
   export DEPLOYER_PRIVATE_KEY=0x01 FUTURE_ROLE_PRIVATE_KEY=0x02
   export TIMELOCK=0x10000000000000000000000000000000000000f3 ADAPTER_REGISTRY_GUARDIAN=0x10000000000000000000000000000000000000f4
@@ -248,7 +256,7 @@ test_profile_script_environment_is_scrubbed() (
   _clear_tool_control_environment
   _clear_profile_script_environment
   local name
-  for name in MANTLE_AGGREGATOR BROADCAST_MODE BROADCAST_SENDER DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY \
+  for name in ADAPTER_MANTLE_PROPAMM_VENUE BROADCAST_MODE BROADCAST_SENDER DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY \
     TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_AGNI_FACTORY ADAPTER_FUTURE_SOURCE_FACTORY \
     BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX BOOTSTRAP_RPC_EVIDENCE_FILE \
     FOUNDRY_PROFILE DAPP_REMAPPINGS ETH_RPC_URL AWS_KMS_KEY_IDS foundry_optimizer_runs Foundry_Evm_Version \
@@ -595,7 +603,7 @@ CAST
     ': "${FAKE_FORGE_LOG:?}"' \
     '{' \
     '  printf "BEGIN\n"' \
-    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs MANTLE_AGGREGATOR GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_ADDRESS ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY ADAPTER_MANTLE_PROPAMM_VENUE ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST BOOTSTRAP_CHECK_FILE BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX BOOTSTRAP_RPC_EVIDENCE_FILE GOVERNANCE_MANIFEST GOVERNANCE_DEPLOYMENT_TX GOVERNANCE_RPC_EVIDENCE_FILE FEE_BPS FEE_POLICY_SALT FEE_POLICY_CHECK_FILE FEE_POLICY_VERIFY_FILE FEE_POLICY_EXECUTION_TX FEE_POLICY_RPC_EVIDENCE_FILE ENGINE_MANIFEST ENGINE_SWITCH_SALT ENGINE_SWITCH_CHECK_FILE ENGINE_SWITCH_VERIFY_FILE ENGINE_SWITCH_EXECUTION_TX ENGINE_SWITCH_RPC_EVIDENCE_FILE ADAPTER_REGISTRATION_MANIFEST ADAPTER_REGISTRATION_SOURCE ADAPTER_REGISTRATION_QUOTE_GAS ADAPTER_REGISTRATION_REVISION ADAPTER_REGISTRATION_SALT ADAPTER_REGISTRATION_CHECK_FILE ADAPTER_REGISTRATION_VERIFY_FILE ADAPTER_REGISTRATION_EXECUTION_TX ADAPTER_REGISTRATION_RPC_EVIDENCE_FILE SMOKE_FILE ADAPTER_MOE_CLASSIC_QUOTE_GAS ADAPTER_MOE_CLASSIC_REVISION ADAPTER_MOE_LB_QUOTE_GAS ADAPTER_MOE_LB_REVISION ADAPTER_AGNI_QUOTE_GAS ADAPTER_AGNI_REVISION ADAPTER_FLUXION_QUOTE_GAS ADAPTER_FLUXION_REVISION ADAPTER_OKU_QUOTE_GAS ADAPTER_OKU_REVISION ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY FOUNDRY_MATCH_TEST RPC_URL DEPLOY_RPC_URL PROPAMM_FORK SEPOLIA_RPC_URL; do' \
+    '  for key in BROADCAST_MODE BROADCAST_SENDER AWS_KMS_KEY_ID AWS_KMS_KEY_IDS FOUNDRY_PROFILE FOUNDRY_OPTIMIZER FOUNDRY_OPTIMIZER_RUNS FOUNDRY_EVM_VERSION FOUNDRY_ETH_RPC_URL DAPP_BUILD_OPTIMIZE ETH_RPC_URL ETH_FROM ETH_KEYSTORE ETH_PASSWORD foundry_optimizer_runs GOVERNANCE_MULTISIG OPERATOR_MULTISIG GUARDIAN ADAPTER_REGISTRY WRAPPED_NATIVE FEE_RECIPIENT ROUTER_ADDRESS ROUTER_MAX_INSTRUCTIONS ROUTER_MAX_JIT_CANDIDATES ROUTER_MAX_MERGE_INPUTS ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE TIMELOCK ADAPTER_REGISTRY_GUARDIAN ADAPTER_MOE_CLASSIC_FACTORY ADAPTER_MOE_LB_FACTORY ADAPTER_AGNI_FACTORY ADAPTER_FLUXION_FACTORY ADAPTER_OKU_FACTORY ADAPTER_FUSIONX_FACTORY ADAPTER_MANTLE_PROPAMM_VENUE ROUTER_MANIFEST REGISTRY_MANIFEST ADAPTERS_MANIFEST BOOTSTRAP_CHECK_FILE BOOTSTRAP_VERIFY_FILE BOOTSTRAP_EXECUTION_TX BOOTSTRAP_RPC_EVIDENCE_FILE GOVERNANCE_MANIFEST GOVERNANCE_DEPLOYMENT_TX GOVERNANCE_RPC_EVIDENCE_FILE FEE_BPS FEE_POLICY_SALT FEE_POLICY_CHECK_FILE FEE_POLICY_VERIFY_FILE FEE_POLICY_EXECUTION_TX FEE_POLICY_RPC_EVIDENCE_FILE ENGINE_MANIFEST ENGINE_SWITCH_SALT ENGINE_SWITCH_CHECK_FILE ENGINE_SWITCH_VERIFY_FILE ENGINE_SWITCH_EXECUTION_TX ENGINE_SWITCH_RPC_EVIDENCE_FILE ADAPTER_REGISTRATION_MANIFEST ADAPTER_REGISTRATION_SOURCE ADAPTER_REGISTRATION_QUOTE_GAS ADAPTER_REGISTRATION_REVISION ADAPTER_REGISTRATION_SALT ADAPTER_REGISTRATION_CHECK_FILE ADAPTER_REGISTRATION_VERIFY_FILE ADAPTER_REGISTRATION_EXECUTION_TX ADAPTER_REGISTRATION_RPC_EVIDENCE_FILE SMOKE_FILE ADAPTER_MOE_CLASSIC_QUOTE_GAS ADAPTER_MOE_CLASSIC_REVISION ADAPTER_MOE_LB_QUOTE_GAS ADAPTER_MOE_LB_REVISION ADAPTER_AGNI_QUOTE_GAS ADAPTER_AGNI_REVISION ADAPTER_FLUXION_QUOTE_GAS ADAPTER_FLUXION_REVISION ADAPTER_OKU_QUOTE_GAS ADAPTER_OKU_REVISION ADAPTER_FUSIONX_QUOTE_GAS ADAPTER_FUSIONX_REVISION DEPLOYER_PRIVATE_KEY FUTURE_ROLE_PRIVATE_KEY FOUNDRY_MATCH_TEST RPC_URL DEPLOY_RPC_URL PROPAMM_FORK SEPOLIA_RPC_URL; do' \
     '    printf "ENV_%s=%s\n" "$key" "${!key-}"' \
     '  done' \
     '  evidence=${BOOTSTRAP_RPC_EVIDENCE_FILE:-${FEE_POLICY_RPC_EVIDENCE_FILE:-${ENGINE_SWITCH_RPC_EVIDENCE_FILE:-${ADAPTER_REGISTRATION_RPC_EVIDENCE_FILE:-${GOVERNANCE_RPC_EVIDENCE_FILE:-}}}}}' \
@@ -618,11 +626,18 @@ CAST
   : >"$FAKE_CAST_LOG"
 }
 
-prepare_task_profile() {
+# The committed Sepolia profile with a local RPC and no task inputs filled.
+prepare_bare_task_profile() {
   [[ -f "$SEP_PROFILE" ]] || fail "Mantle Sepolia profile missing"
   cp "$SEP_PROFILE" "$task_profile"
-  ADDRESS="$TASK_AGGREGATOR" yq -i '.network.rpcUrl = "http://task.invalid" |
-    .envs.MANTLE_AGGREGATOR = strenv(ADDRESS)' "$task_profile"
+  yq -i '.network.rpcUrl = "http://task.invalid"' "$task_profile"
+}
+
+# The bare profile plus the one input each of the two runner-boundary tasks needs.
+prepare_task_profile() {
+  prepare_bare_task_profile
+  ADDRESS="$TASK_ADDRESS" MUTATING="$MUTATING_INPUT" READ_ONLY="$READ_ONLY_INPUT" yq -i \
+    '.envs[strenv(MUTATING)] = strenv(ADDRESS) | .envs[strenv(READ_ONLY)] = strenv(ADDRESS)' "$task_profile"
 }
 
 # Replaces the temporary profile's deployer with one fixture variant.
@@ -671,45 +686,45 @@ test_taskfile_public_surface_and_mappings() {
   [[ -f "$ROOT_DIR/Taskfile.yaml" ]] || fail "Taskfile.yaml missing"
   local actual_tasks expected_args
   actual_tasks="$(task --list --json | jq -r '.tasks[].name' | sort | tr '\n' ' ' | sed 's/ $//')"
-  assert_eq "$actual_tasks" 'CalibrateGas Check CheckCoverage CheckE2E CheckFork CheckSepoliaFork Coverage DeployAdapterRegistry DeployAdapters DeployAggregator DeployEngine DeployGovernance DeployPropAmmAdapter DeployRouter PrepareAdapterRegistrationBatch PrepareBootstrapBatch PrepareEngineSwitchBatch PrepareFeePolicyBatch SwapSmoke VerifyAdapterRegistration VerifyAggregator VerifyEngineSwitch VerifyFeePolicy VerifyGovernance VerifyRouterDeployment'
+  assert_eq "$actual_tasks" 'CalibrateGas Check CheckCoverage CheckE2E CheckFork CheckSepoliaFork Coverage DeployAdapterRegistry DeployAdapters DeployEngine DeployGovernance DeployPropAmmAdapter DeployRouter PrepareAdapterRegistrationBatch PrepareBootstrapBatch PrepareEngineSwitchBatch PrepareFeePolicyBatch SwapSmoke VerifyAdapterRegistration VerifyEngineSwitch VerifyFeePolicy VerifyGovernance VerifyRouterDeployment'
 
   task_env task CheckE2E -- --list >"$temp_dir/e2e-scenarios.txt"
   assert_no_tool_calls 'E2E scenario listing'
   grep -Fx 'split-merge' "$temp_dir/e2e-scenarios.txt" >/dev/null || fail 'E2E scenario catalog missing'
 
   prepare_task_profile
-  task_env task DeployAggregator -- --broadcast -vvvv >/dev/null
+  task_env task "$MUTATING_TASK" -- --broadcast -vvvv >/dev/null
   assert_eq "$(forge_calls)" 1
-  expected_args="$(printf '%s\n' script "$ROOT_DIR/script/DeployAggregator.s.sol:DeployAggregator" \
+  expected_args="$(printf '%s\n' script "$ROOT_DIR/$MUTATING_TARGET" \
     --rpc-url http://task.invalid --private-key "$DEV_KEY" --sender "$DEV_SENDER" --broadcast -vvvv)"
   assert_eq "$(forge_args)" "$expected_args"
   assert_log_line 'ENV_FOUNDRY_PROFILE=production'
   assert_log_line 'ENV_BROADCAST_MODE=EXTERNAL'
   assert_log_line "ENV_BROADCAST_SENDER=$DEV_SENDER"
-  assert_log_line "ENV_MANTLE_AGGREGATOR=$TASK_AGGREGATOR"
+  assert_log_line "ENV_$MUTATING_INPUT=$TASK_ADDRESS"
   assert_log_line 'ENV_DEPLOYER_PRIVATE_KEY='
   assert_eq "$(cat "$FAKE_CAST_LOG")" 'chain-id --rpc-url http://task.invalid'
 
   # Without --broadcast the mutating task is a Forge dry run with the same signer selection.
-  task_env task DeployAggregator >/dev/null
-  expected_args="$(printf '%s\n' script "$ROOT_DIR/script/DeployAggregator.s.sol:DeployAggregator" \
+  task_env task "$MUTATING_TASK" >/dev/null
+  expected_args="$(printf '%s\n' script "$ROOT_DIR/$MUTATING_TARGET" \
     --rpc-url http://task.invalid --private-key "$DEV_KEY" --sender "$DEV_SENDER")"
   assert_eq "$(forge_args)" "$expected_args"
 
-  task_env task VerifyAggregator -- -vvvv >/dev/null
+  task_env task "$READ_ONLY_TASK" -- -vvvv >/dev/null
   assert_eq "$(forge_calls)" 1
-  expected_args="$(printf '%s\n' script "$ROOT_DIR/script/VerifyAggregator.s.sol:VerifyAggregator" \
+  expected_args="$(printf '%s\n' script "$ROOT_DIR/$READ_ONLY_TARGET" \
     --rpc-url http://task.invalid -vvvv)"
   assert_eq "$(forge_args)" "$expected_args"
   assert_log_line 'ENV_FOUNDRY_PROFILE=production'
   assert_log_line 'ENV_BROADCAST_MODE='
   assert_log_line 'ENV_BROADCAST_SENDER='
   assert_log_line 'ENV_AWS_KMS_KEY_ID='
-  assert_log_line "ENV_MANTLE_AGGREGATOR=$TASK_AGGREGATOR"
+  assert_log_line "ENV_$READ_ONLY_INPUT=$TASK_ADDRESS"
   assert_eq "$(cat "$FAKE_CAST_LOG")" 'chain-id --rpc-url http://task.invalid'
 
-  task_env task VerifyAggregator >/dev/null
-  expected_args="$(printf '%s\n' script "$ROOT_DIR/script/VerifyAggregator.s.sol:VerifyAggregator" \
+  task_env task "$READ_ONLY_TASK" >/dev/null
+  expected_args="$(printf '%s\n' script "$ROOT_DIR/$READ_ONLY_TARGET" \
     --rpc-url http://task.invalid)"
   assert_eq "$(forge_args)" "$expected_args"
 }
@@ -722,7 +737,7 @@ test_router_task_profile_and_arguments() {
     ROUTER_MAX_ROUTE_BYTES ROUTER_MAX_QUOTE_GAS ROUTER_QUOTE_GAS_RESERVE)
   local -a router_keys=("${dependency_keys[@]}" "${limit_keys[@]}")
   prepare_task_profile
-  expect_fail task_env GOVERNANCE_MULTISIG="$TASK_AGGREGATOR" task DeployRouter
+  expect_fail task_env GOVERNANCE_MULTISIG="$TASK_ADDRESS" task DeployRouter
   assert_no_tool_calls "DeployRouter without profile dependencies"
   fill_task_profile_envs "${router_keys[@]}"
   # Fee configuration belongs to the shared bootstrap batch, not the proxy deployment.
@@ -736,7 +751,7 @@ test_router_task_profile_and_arguments() {
   assert_log_line 'ENV_BROADCAST_MODE=EXTERNAL'
   assert_log_line "ENV_BROADCAST_SENDER=$DEV_SENDER"
   for key in "${dependency_keys[@]}"; do
-    assert_log_line "ENV_$key=$TASK_AGGREGATOR"
+    assert_log_line "ENV_$key=$TASK_ADDRESS"
   done
   assert_log_line 'ENV_FEE_RECIPIENT='
   assert_log_line 'ENV_ROUTER_MAX_INSTRUCTIONS=32'
@@ -804,7 +819,7 @@ test_engine_task_profile_and_arguments() {
     --rpc-url http://task.invalid --private-key "$DEV_KEY" --sender "$DEV_SENDER")"
   assert_eq "$(forge_args)" "$expected_args"
   assert_log_line 'ENV_FOUNDRY_PROFILE=production'
-  assert_log_line "ENV_ROUTER_ADDRESS=$TASK_AGGREGATOR"
+  assert_log_line "ENV_ROUTER_ADDRESS=$TASK_ADDRESS"
   assert_log_line 'ENV_ROUTER_MAX_QUOTE_GAS=20000000'
   for key in "${engine_keys[@]}"; do
     expect_task_requires_input DeployEngine "$key" "${engine_keys[@]}"
@@ -830,7 +845,7 @@ fill_task_profile_envs() {
       ROUTER_MAX_ROUTE_BYTES) value=65536 ;;
       ROUTER_MAX_QUOTE_GAS) value=2000000 ;;
       ROUTER_QUOTE_GAS_RESERVE) value=50000 ;;
-      *) value="$TASK_AGGREGATOR" ;;
+      *) value="$TASK_ADDRESS" ;;
     esac
     KEY="$key" VALUE="$value" yq -i '.envs[strenv(KEY)] = strenv(VALUE)' "$task_profile"
   done
@@ -844,14 +859,14 @@ expect_task_requires_input() {
   local task_name="$1" input="$2" mode
   shift 2
   for mode in placeholder absent; do
-    prepare_task_profile
+    prepare_bare_task_profile
     fill_task_profile_envs "$@"
     if [[ "$mode" == placeholder ]]; then
       KEY="$input" yq -i '.envs[strenv(KEY)] = "REPLACE_ME"' "$task_profile"
     else
       KEY="$input" yq -i 'del(.envs[strenv(KEY)])' "$task_profile"
     fi
-    expect_fail task_env "$input=$TASK_AGGREGATOR" task "$task_name"
+    expect_fail task_env "$input=$TASK_ADDRESS" task "$task_name"
     assert_no_tool_calls "$task_name with $input $mode"
   done
 }
@@ -875,7 +890,7 @@ test_adapter_task_profiles_and_arguments() {
   assert_log_line 'ENV_BROADCAST_MODE=EXTERNAL'
   assert_log_line "ENV_BROADCAST_SENDER=$DEV_SENDER"
   for key in "${registry_keys[@]}"; do
-    assert_log_line "ENV_$key=$TASK_AGGREGATOR"
+    assert_log_line "ENV_$key=$TASK_ADDRESS"
   done
   for key in "${registry_keys[@]}"; do
     expect_task_requires_input DeployAdapterRegistry "$key" "${registry_keys[@]}"
@@ -889,7 +904,7 @@ test_adapter_task_profiles_and_arguments() {
     --rpc-url http://task.invalid --private-key "$DEV_KEY" --sender "$DEV_SENDER" --broadcast)"
   assert_eq "$(forge_args)" "$expected_args"
   for key in "${factory_keys[@]}"; do
-    assert_log_line "ENV_$key=$TASK_AGGREGATOR"
+    assert_log_line "ENV_$key=$TASK_ADDRESS"
   done
   for key in "${factory_keys[@]}"; do
     expect_task_requires_input DeployAdapters "$key" "${factory_keys[@]}"
@@ -902,7 +917,7 @@ test_adapter_task_profiles_and_arguments() {
   expected_args="$(printf '%s\n' script "$ROOT_DIR/script/adapter/DeployPropAmmAdapter.s.sol:DeployPropAmmAdapter" \
     --rpc-url http://task.invalid --private-key "$DEV_KEY" --sender "$DEV_SENDER" --broadcast)"
   assert_eq "$(forge_args)" "$expected_args"
-  assert_log_line "ENV_ADAPTER_MANTLE_PROPAMM_VENUE=$TASK_AGGREGATOR"
+  assert_log_line "ENV_ADAPTER_MANTLE_PROPAMM_VENUE=$TASK_ADDRESS"
   expect_task_requires_input DeployPropAmmAdapter ADAPTER_MANTLE_PROPAMM_VENUE ADAPTER_MANTLE_PROPAMM_VENUE
 }
 
@@ -930,7 +945,7 @@ test_bootstrap_task_profiles_and_arguments() {
   assert_log_line 'ENV_DEPLOYER_PRIVATE_KEY='
   assert_log_line 'ENV_BOOTSTRAP_CHECK_FILE='
   for key in "${keys[@]}"; do
-    assert_log_line "ENV_$key=$TASK_AGGREGATOR"
+    assert_log_line "ENV_$key=$TASK_ADDRESS"
     _profile_script_name "$key" || fail "bootstrap input $key is not scrubbed"
   done
   for key in "${keys[@]}"; do
@@ -1025,7 +1040,7 @@ test_router_verification_task_profiles_and_arguments() {
   # The following task must not inherit the previous verification's environment.
   prepare_task_profile
   task_env BOOTSTRAP_VERIFY_FILE=stale BOOTSTRAP_EXECUTION_TX=stale BOOTSTRAP_RPC_EVIDENCE_FILE=stale \
-    task VerifyAggregator >/dev/null
+    task "$READ_ONLY_TASK" >/dev/null
   assert_log_line 'ENV_BOOTSTRAP_VERIFY_FILE='
   assert_log_line 'ENV_BOOTSTRAP_EXECUTION_TX='
   assert_log_line 'ENV_BOOTSTRAP_RPC_EVIDENCE_FILE='
@@ -1037,7 +1052,7 @@ test_task_wallet_types() {
   for variant in mnemonicIndexRole mnemonicPathRole ledgerRole ledgerPathRole kmsRole; do
     prepare_task_profile
     use_deployer_variant "$variant"
-    task_env AWS_KMS_KEY_IDS=stale-many task DeployAggregator -- --broadcast >/dev/null
+    task_env AWS_KMS_KEY_IDS=stale-many task "$MUTATING_TASK" -- --broadcast >/dev/null
     assert_eq "$(forge_calls)" 1
     case "$variant" in
       mnemonicIndexRole)
@@ -1061,7 +1076,7 @@ test_task_wallet_types() {
         ;;
     esac
     assert_eq "$(forge_args)" "$(printf '%s\n%s\n%s\n%s\n%s\n%s\n' script \
-      "$ROOT_DIR/script/DeployAggregator.s.sol:DeployAggregator" --rpc-url http://task.invalid \
+      "$ROOT_DIR/$MUTATING_TARGET" --rpc-url http://task.invalid \
       "$wallet_args" --broadcast)"
     assert_log_line 'ENV_AWS_KMS_KEY_IDS='
     assert_log_line 'ENV_BROADCAST_MODE=EXTERNAL'
@@ -1074,10 +1089,10 @@ test_read_only_tasks_reject_mutating_cli_flags() {
   prepare_task_profile
   local bad_arg
   for bad_arg in --broadcast --verify; do
-    expect_fail task_env task VerifyAggregator -- "$bad_arg"
-    assert_no_tool_calls "VerifyAggregator $bad_arg"
-    expect_fail task_env task VerifyAggregator -- -vvvv "$bad_arg"
-    assert_no_tool_calls "VerifyAggregator -vvvv $bad_arg"
+    expect_fail task_env task "$READ_ONLY_TASK" -- "$bad_arg"
+    assert_no_tool_calls "$READ_ONLY_TASK $bad_arg"
+    expect_fail task_env task "$READ_ONLY_TASK" -- -vvvv "$bad_arg"
+    assert_no_tool_calls "$READ_ONLY_TASK -vvvv $bad_arg"
   done
 }
 
@@ -1086,7 +1101,7 @@ test_taskfile_fail_closed_boundaries() {
 
   # The chain check is the last gate before Forge, so a mismatch reaches cast but never Forge.
   local task_name chain_id
-  for task_name in DeployAggregator VerifyAggregator; do
+  for task_name in "$MUTATING_TASK" "$READ_ONLY_TASK"; do
     for chain_id in 5000 not-a-chain-id; do
       expect_fail task_env FAKE_CHAIN_ID="$chain_id" task "$task_name"
       [[ -s "$FAKE_CAST_LOG" ]] || fail "$task_name did not check the RPC chain ID"
@@ -1095,7 +1110,7 @@ test_taskfile_fail_closed_boundaries() {
   done
 
   local bad_arg
-  for task_name in DeployAggregator VerifyAggregator; do
+  for task_name in "$MUTATING_TASK" "$READ_ONLY_TASK"; do
     for bad_arg in --resume '--rpc-url=x' '--sig=other()' --private-key=0x01 --sender --ffi --skip-simulation \
       "--broadcast;touch $temp_dir/task-injected" "\$(touch $temp_dir/task-injected)"; do
       expect_fail task_env task "$task_name" -- "$bad_arg"
@@ -1108,45 +1123,45 @@ test_taskfile_fail_closed_boundaries() {
   local value
   for value in REPLACE_ME ''; do
     prepare_task_profile
-    VALUE="$value" yq -i '.envs.MANTLE_AGGREGATOR = strenv(VALUE)' "$task_profile"
-    expect_fail task_env task VerifyAggregator
-    assert_no_tool_calls "MANTLE_AGGREGATOR=[$value]"
+    KEY="$READ_ONLY_INPUT" VALUE="$value" yq -i '.envs[strenv(KEY)] = strenv(VALUE)' "$task_profile"
+    expect_fail task_env task "$READ_ONLY_TASK"
+    assert_no_tool_calls "$READ_ONLY_INPUT=[$value]"
   done
   prepare_task_profile
-  yq -i 'del(.envs.MANTLE_AGGREGATOR)' "$task_profile"
-  expect_fail task_env MANTLE_AGGREGATOR=0x10000000000000000000000000000000000000f1 task VerifyAggregator
-  assert_no_tool_calls "inherited MANTLE_AGGREGATOR replacing a missing YAML key"
-  # DeployAggregator does not need the address, and an inherited one never reaches it either.
-  task_env MANTLE_AGGREGATOR=0x10000000000000000000000000000000000000f1 task DeployAggregator -- --broadcast >/dev/null
-  assert_log_line 'ENV_MANTLE_AGGREGATOR='
+  KEY="$READ_ONLY_INPUT" yq -i 'del(.envs[strenv(KEY)])' "$task_profile"
+  expect_fail task_env "$READ_ONLY_INPUT=deployments/inherited.json" task "$READ_ONLY_TASK"
+  assert_no_tool_calls "inherited $READ_ONLY_INPUT replacing a missing YAML key"
+  # The mutating task does not take that input, and an inherited one never reaches it either.
+  task_env "$READ_ONLY_INPUT=deployments/inherited.json" task "$MUTATING_TASK" -- --broadcast >/dev/null
+  assert_log_line "ENV_$READ_ONLY_INPUT="
 
   local field
   for field in sender privateKey; do
     prepare_task_profile
     FIELD="$field" yq -i '.wallets.deployer[strenv(FIELD)] = "REPLACE_ME"' "$task_profile"
-    expect_fail task_env task DeployAggregator -- --broadcast
+    expect_fail task_env task "$MUTATING_TASK" -- --broadcast
     assert_no_tool_calls "REPLACE_ME deployer $field"
   done
   prepare_task_profile
   yq -i '.wallets.deployer.sender = "0x1000000000000000000000000000000000000009"' "$task_profile"
-  expect_fail task_env task DeployAggregator -- --broadcast
+  expect_fail task_env task "$MUTATING_TASK" -- --broadcast
   assert_no_tool_calls "deployer sender mismatch"
 
   prepare_task_profile
   yq -i '.network.name = "mantle-mainnet"' "$task_profile"
-  expect_fail task_env task DeployAggregator -- --broadcast
+  expect_fail task_env task "$MUTATING_TASK" -- --broadcast
   assert_no_tool_calls "network/profile name mismatch"
 
   prepare_task_profile
   yq -i '.network.chainId = "five thousand"' "$task_profile"
-  expect_fail task_env task VerifyAggregator
+  expect_fail task_env task "$READ_ONLY_TASK"
   assert_no_tool_calls "non-numeric profile chain ID"
 
   local reserved
   for reserved in DEPLOY_CHAIN_ID DEPLOY_CONFIG_YAML FOUNDRY_PROFILE BROADCAST_SENDER DEPLOYER_PRIVATE_KEY; do
     prepare_task_profile
     KEY="$reserved" yq -i '.envs[strenv(KEY)] = "5000"' "$task_profile"
-    expect_fail task_env task VerifyAggregator
+    expect_fail task_env task "$READ_ONLY_TASK"
     assert_no_tool_calls "reserved env key $reserved"
   done
 
@@ -1155,16 +1170,16 @@ test_taskfile_fail_closed_boundaries() {
   local selector
   for selector in NETWORK=../deploy-config/mantle-sepolia NETWORK=/tmp NETWORK=missing-network NETWORK= \
     "PROFILE=../mantle-sepolia/$task_profile_name" "PROFILE=$task_profile_name.yaml" PROFILE=missing; do
-    expect_fail task_env "$selector" task VerifyAggregator
+    expect_fail task_env "$selector" task "$READ_ONLY_TASK"
     assert_no_tool_calls "$selector"
   done
 
   # The runner's internal arguments fail closed too, although only the Taskfile supplies them.
-  expect_fail run_runner sideways deployer script/DeployAggregator.s.sol:DeployAggregator
+  expect_fail run_runner sideways deployer "$MUTATING_TARGET"
   assert_no_tool_calls "unknown runner mode"
-  expect_fail run_runner read-only deployer script/VerifyAggregator.s.sol:VerifyAggregator
+  expect_fail run_runner read-only deployer "$READ_ONLY_TARGET"
   assert_no_tool_calls "read-only runner given a wallet role"
-  expect_fail run_runner mutating NONE script/DeployAggregator.s.sol:DeployAggregator
+  expect_fail run_runner mutating NONE "$MUTATING_TARGET"
   assert_no_tool_calls "mutating runner without a wallet role"
   expect_fail run_runner mutating deployer script/Unlisted.s.sol:Unlisted
   assert_no_tool_calls "unlisted script target"
@@ -1173,17 +1188,17 @@ test_taskfile_fail_closed_boundaries() {
 test_runtime_rpc_injection() {
   prepare_task_profile
   yq -i 'del(.network.rpcUrl)' "$task_profile"
-  expect_fail task_env task VerifyAggregator
+  expect_fail task_env task "$READ_ONLY_TASK"
   assert_no_tool_calls "missing rpcUrl"
-  task_env DEPLOY_RPC_URL=http://injected.invalid task VerifyAggregator >/dev/null
+  task_env DEPLOY_RPC_URL=http://injected.invalid task "$READ_ONLY_TASK" >/dev/null
   assert_eq "$(cat "$FAKE_CAST_LOG")" 'chain-id --rpc-url http://injected.invalid'
   assert_log_line 'ARG=http://injected.invalid'
-  task_env DEPLOY_RPC_URL=http://injected.invalid task DeployAggregator -- --broadcast >/dev/null
+  task_env DEPLOY_RPC_URL=http://injected.invalid task "$MUTATING_TASK" -- --broadcast >/dev/null
   assert_log_line 'ARG=http://injected.invalid'
 
   # A committed profile value still wins over the injected endpoint.
   prepare_task_profile
-  task_env DEPLOY_RPC_URL=http://injected.invalid task VerifyAggregator >/dev/null
+  task_env DEPLOY_RPC_URL=http://injected.invalid task "$READ_ONLY_TASK" >/dev/null
   assert_eq "$(cat "$FAKE_CAST_LOG")" 'chain-id --rpc-url http://task.invalid'
   ! grep -Fq injected "$FAKE_FORGE_LOG" || fail "the injected endpoint overrode the profile rpcUrl"
 }
@@ -1199,14 +1214,14 @@ test_runner_refuses_project_dotenv() (
   export PATH="$FAKE_BIN:$PATH" AWS_PROFILE=task-test REAL_CAST_BIN FAKE_FORGE_LOG FAKE_CAST_LOG
   : >"$FAKE_FORGE_LOG"
   : >"$FAKE_CAST_LOG"
-  run_deploy_script "$root" mantle-sepolia default read-only NONE script/VerifyAggregator.s.sol:VerifyAggregator \
+  run_deploy_script "$root" mantle-sepolia default read-only NONE "$READ_ONLY_TARGET" \
     >/dev/null || fail "the runner failed without a .env"
   assert_eq "$(forge_calls)" 1
   printf '%s\n' 'ETHERSCAN_API_KEY=x' >"$root/.env"
   : >"$FAKE_FORGE_LOG"
   : >"$FAKE_CAST_LOG"
   if output="$(run_deploy_script "$root" mantle-sepolia default read-only NONE \
-    script/VerifyAggregator.s.sol:VerifyAggregator 2>&1)"; then
+    "$READ_ONLY_TARGET" 2>&1)"; then
     fail "a harmless .env did not stop the runner"
   fi
   assert_dotenv_refusal "$output" "$root/.env"
@@ -1215,7 +1230,7 @@ test_runner_refuses_project_dotenv() (
   : >"$FAKE_FORGE_LOG"
   : >"$FAKE_CAST_LOG"
   if output="$(run_deploy_script "$root" mantle-sepolia default mutating deployer \
-    script/DeployAggregator.s.sol:DeployAggregator --broadcast 2>&1)"; then
+    "$MUTATING_TARGET" --broadcast 2>&1)"; then
     fail "a .env with a byte-order mark did not stop the runner"
   fi
   assert_dotenv_refusal "$output" "$root/.env"
@@ -1225,7 +1240,7 @@ test_runner_refuses_project_dotenv() (
 test_parent_tool_environment_is_cleared() {
   prepare_task_profile
   local task_name name
-  for task_name in DeployAggregator VerifyAggregator; do
+  for task_name in "$MUTATING_TASK" "$READ_ONLY_TASK"; do
     task_env FOUNDRY_PROFILE=malicious FOUNDRY_OPTIMIZER=false FOUNDRY_OPTIMIZER_RUNS=1 FOUNDRY_EVM_VERSION=paris \
       FOUNDRY_ETH_RPC_URL=http://stale.invalid DAPP_BUILD_OPTIMIZE=0 ETH_RPC_URL=http://stale.invalid \
       ETH_FROM=0x1000000000000000000000000000000000000001 ETH_KEYSTORE=/tmp/stale-keystore ETH_PASSWORD=stale \
@@ -1297,7 +1312,7 @@ test_sepolia_fork_task_isolates_forge() {
 test_read_only_tasks_clear_inherited_wallet_environment() {
   prepare_task_profile
   task_env AWS_KMS_KEY_ID=stale AWS_KMS_KEY_IDS=stale-many BROADCAST_MODE=EXTERNAL \
-    BROADCAST_SENDER=0x1000000000000000000000000000000000000001 task VerifyAggregator -- -vvvv >/dev/null
+    BROADCAST_SENDER=0x1000000000000000000000000000000000000001 task "$READ_ONLY_TASK" -- -vvvv >/dev/null
   assert_log_line 'ENV_BROADCAST_MODE='
   assert_log_line 'ENV_BROADCAST_SENDER='
   assert_log_line 'ENV_AWS_KMS_KEY_ID='
@@ -1305,7 +1320,7 @@ test_read_only_tasks_clear_inherited_wallet_environment() {
 
   # A mutating task replaces an inherited selection with the profile's own; it never inherits it.
   task_env BROADCAST_MODE=LEGACY_PRIVATE_KEY BROADCAST_SENDER=0x1000000000000000000000000000000000000001 \
-    task DeployAggregator -- --broadcast >/dev/null
+    task "$MUTATING_TASK" -- --broadcast >/dev/null
   assert_log_line 'ENV_BROADCAST_MODE=EXTERNAL'
   assert_log_line "ENV_BROADCAST_SENDER=$DEV_SENDER"
 }
@@ -1315,22 +1330,22 @@ test_read_only_tasks_clear_inherited_wallet_environment() {
 test_task_output_carries_no_secrets() {
   local output leaked
   prepare_task_profile
-  output="$(task_env task DeployAggregator -- --broadcast 2>&1)"
+  output="$(task_env task "$MUTATING_TASK" -- --broadcast 2>&1)"
   [[ "$output" == *"deployment task: network=mantle-sepolia role=deployer sender=$DEV_SENDER"* ]] \
     || fail "the deployment banner is missing: $output"
-  output+="$(task_env task VerifyAggregator 2>&1)"
+  output+="$(task_env task "$READ_ONLY_TASK" 2>&1)"
   use_deployer_variant mnemonicRole
-  output+="$(task_env task DeployAggregator -- --broadcast 2>&1)"
+  output+="$(task_env task "$MUTATING_TASK" -- --broadcast 2>&1)"
   yq -i '.wallets.deployer.sender = "0x1000000000000000000000000000000000000009"' "$task_profile"
-  output+="$(task_env task DeployAggregator -- --broadcast 2>&1 || true)"
+  output+="$(task_env task "$MUTATING_TASK" -- --broadcast 2>&1 || true)"
 
   prepare_task_profile
   yq -i 'del(.network.rpcUrl)' "$task_profile"
   output+="$(task_env DEPLOY_RPC_URL=https://rpc.invalid/secret-jwt-path FAKE_CAST_FAIL=1 \
-    task DeployAggregator -- --broadcast 2>&1 || true)"
+    task "$MUTATING_TASK" -- --broadcast 2>&1 || true)"
   [[ -s "$FAKE_CAST_LOG" ]] || fail "the failing RPC case never reached the chain check"
   output+="$(task_env DEPLOY_RPC_URL=https://rpc.invalid/secret-jwt-path FAKE_CHAIN_ID=1 \
-    task VerifyAggregator 2>&1 || true)"
+    task "$READ_ONLY_TASK" 2>&1 || true)"
   for leaked in "$DEV_KEY" "${DEV_KEY#0x}" "$DEV_MNEMONIC" secret-jwt-path; do
     [[ "$output" != *"$leaked"* ]] || fail "Task output leaked a secret"
   done
@@ -1338,8 +1353,6 @@ test_task_output_carries_no_secrets() {
 
 test_mainnet_profile_is_fail_closed() {
   # The committed skeleton stops every task on REPLACE_ME before any RPC request or Forge call.
-  expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task DeployAggregator -- --broadcast
-  assert_no_tool_calls "mainnet DeployAggregator"
   expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task DeployAdapterRegistry -- --broadcast
   assert_no_tool_calls "mainnet DeployAdapterRegistry"
   expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task DeployAdapters -- --broadcast
@@ -1350,10 +1363,6 @@ test_mainnet_profile_is_fail_closed() {
   assert_no_tool_calls "mainnet PrepareBootstrapBatch"
   expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task VerifyRouterDeployment
   assert_no_tool_calls "mainnet VerifyRouterDeployment"
-  if [[ "$(yq -r '.envs.MANTLE_AGGREGATOR' "$MAINNET_PROFILE")" == REPLACE_ME ]]; then
-    expect_fail task_env NETWORK=mantle-mainnet PROFILE=default task VerifyAggregator
-    assert_no_tool_calls "mainnet VerifyAggregator"
-  fi
 }
 
 
@@ -1389,10 +1398,10 @@ test_operational_task_mappings() {
   assert_no_tool_calls 'fee batch preparation with broadcast'
 
   # Engine switch preparation: the DeployEngine manifest, the reviewing multisig and a salt, or a saved plan.
-  prepare_task_profile
+  prepare_bare_task_profile
   fill_task_profile_envs ENGINE_MANIFEST GOVERNANCE_MULTISIG ENGINE_SWITCH_SALT
   task_env task PrepareEngineSwitchBatch >/dev/null
-  assert_log_line "ENV_ENGINE_MANIFEST=$TASK_AGGREGATOR"
+  assert_log_line "ENV_ENGINE_MANIFEST=$TASK_ADDRESS"
   assert_log_line 'ENV_BROADCAST_MODE='
   for key in ENGINE_MANIFEST GOVERNANCE_MULTISIG ENGINE_SWITCH_SALT; do
     expect_task_requires_input PrepareEngineSwitchBatch "$key" ENGINE_MANIFEST GOVERNANCE_MULTISIG ENGINE_SWITCH_SALT
@@ -1411,7 +1420,7 @@ test_operational_task_mappings() {
   prepare_task_profile
   fill_task_profile_envs "${registration_keys[@]}"
   task_env task PrepareAdapterRegistrationBatch >/dev/null
-  assert_log_line "ENV_ADAPTER_REGISTRATION_MANIFEST=$TASK_AGGREGATOR"
+  assert_log_line "ENV_ADAPTER_REGISTRATION_MANIFEST=$TASK_ADDRESS"
   assert_log_line 'ENV_BROADCAST_MODE='
   for key in "${registration_keys[@]}"; do
     expect_task_requires_input PrepareAdapterRegistrationBatch "$key" "${registration_keys[@]}"
