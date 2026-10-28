@@ -59,6 +59,10 @@ PREFERRED_OUT = {
     'agni-v3': ['USDC', 'USDT'], 'fluxion-v3': ['USD1', 'WETH'], 'fusionx-v3': ['USDT', 'USDC'],
     'merchantmoe-classic': ['MOE'], 'merchantmoe-lb-2.2': ['USDT', 'USDC'], 'oku-v3': ['USDC'],
 }
+# A source without an MNT market, such as Mantle PropAMM (WETH/USDT on Sepolia), is tested from a stablecoin the
+# signer holds after the native cases: 0.1 of a 6-decimal token.
+ERC20_INPUTS = ['USDT', 'USDC']
+ERC20_AMOUNT = '100000'
 SIZES_FULL = ['100000000000000', '1000000000000000', '10000000000000000']          # 0.0001, 0.001, 0.01 MNT
 SIZES_DRY = ['100000000000000', '1000000000000000', '1000000000000000000', '10000000000000000000']  # up to 10 MNT
 
@@ -308,13 +312,19 @@ def build_matrix(ctx, mode):
                 'constraints': {'allowJit': jit, 'excludedSources': [s for s in sources if s != source]},
                 'expectSources': [source]}
 
+    deferred = []
     cases.append({'name': 'best-route-native-usdc', 'tokenIn': NATIVE, 'tokenOut': sym['USDC'], 'amountIn': '1000000000000000',
                   'constraints': {'allowJit': False}})
     for source in sources:
         tag = source.replace('merchantmoe-', 'moe-').replace('-v3', '').replace('-2.2', '')
         out = ctx['pairs'].get(source)
+        erc20 = ctx.get('erc20Pairs', {}).get(source)
+        if not out and erc20:
+            # Runs after the native blocks, which leave the signer holding the input stablecoin.
+            deferred.append((source, tag, erc20))
+            continue
         if not out:
-            cases.append({'name': f'{tag}-no-pair', 'kind': 'skip', 'note': 'no routable MNT pair found for this source'})
+            cases.append({'name': f'{tag}-no-pair', 'kind': 'skip', 'note': 'no routable MNT or stablecoin pair found for this source'})
             continue
         cases.append(native_to(source, out, '1000000000000000', False, f'{tag}-fixed'))
         cases.append(native_to(source, out, '1000000000000000', True, f'{tag}-jit'))
@@ -332,6 +342,15 @@ def build_matrix(ctx, mode):
         cases.append({'name': f'{tag}-erc20-to-erc20', 'tokenIn': sym['USDC'], 'tokenOut': sym['USDT'], 'amountIn': '100000',
                       'source': source, 'kind': 'swap-or-noroute',
                       'constraints': {'allowJit': False, 'excludedSources': [s for s in sources if s != source]}, 'expectSources': [source]})
+    for source, tag, (token_in, token_out) in deferred:
+        only = [s for s in sources if s != source]
+        for jit in (False, True):
+            cases.append({'name': f'{tag}-erc20-{"jit" if jit else "fixed"}', 'tokenIn': sym[token_in], 'tokenOut': sym[token_out],
+                          'amountIn': ERC20_AMOUNT, 'source': source, 'constraints': {'allowJit': jit, 'excludedSources': only},
+                          'expectSources': [source]})
+        cases.append({'name': f'{tag}-erc20-back', 'tokenIn': sym[token_out], 'tokenOut': sym[token_in],
+                      'amountFrom': (f'{tag}-erc20-fixed', 0.5), 'source': source, 'kind': 'swap-or-noroute',
+                      'constraints': {'allowJit': False, 'excludedSources': only}, 'expectSources': [source]})
     cases += [
         {'name': 'multi-source-jit-native-usdc', 'tokenIn': NATIVE, 'tokenOut': sym['USDC'], 'amountIn': '2000000000000000000',
          'constraints': {'allowJit': True}},
@@ -408,6 +427,26 @@ def discover_pairs(ctx):
     return pairs
 
 
+def discover_erc20_pairs(ctx):
+    """For each source without an MNT pair, find a stablecoin -> catalog token pair it routes alone."""
+    pairs = {}
+    sources = list(ctx['sources'])
+    for source in sources:
+        if source in ctx['pairs']:
+            continue
+        for token_in in ERC20_INPUTS:
+            if token_in not in ctx['symbols']:
+                continue
+            outs = [s for s in ctx['symbols'] if s not in ('MNT', 'WMNT', token_in)]
+            found = next((out for out in outs if api('POST', '/v1/quote', {'intent': {
+                'chainId': ctx['chainId'], 'tokenIn': ctx['symbols'][token_in], 'tokenOut': ctx['symbols'][out], 'amountIn': ERC20_AMOUNT,
+                'constraints': {'allowJit': False, 'excludedSources': [s for s in sources if s != source]}}})[0] == 200), None)
+            if found:
+                pairs[source] = (token_in, found)
+                break
+    return pairs
+
+
 # ---------------------------------------------------------------- on-chain cross-check
 
 
@@ -424,14 +463,21 @@ def adapter_entry(ctx, adapter_id, fresh=False):
     return ctx['adapters'][adapter_id]
 
 
+def empty_payload_model(model):
+    """V2 pairs and Mantle PropAMM take no payload: the Venue resolves the market's pool itself."""
+    return model == 'univ2' or 'propamm' in model.lower().replace('-', '').replace('_', '')
+
+
 def leg_payload(ctx, leg, block=None):
-    """Adapter payload bytes (without 0x) for one solver leg: V3 fee, LB bin step, nothing for V2 pairs."""
+    """Adapter payload bytes (without 0x) for one solver leg: V3 fee, LB bin step, nothing for V2 pairs and PropAMM."""
     model = ctx['models'][leg['source']]
-    if model == 'univ2':
+    if empty_payload_model(model):
         return ''
     if model == 'lb':
         return '%04x' % int(call(leg['pool'], 'getBinStep()(uint16)', block=block))
-    return '%06x' % int(call(leg['pool'], 'fee()(uint24)', block=block))
+    if model == 'univ3':
+        return '%06x' % int(call(leg['pool'], 'fee()(uint24)', block=block))
+    raise Fail(f'no payload encoding for pool model {model!r} of {leg["source"]}')
 
 
 def adapter_quote(ctx, leg, block):
@@ -1147,6 +1193,7 @@ def build_context(mode, governance=()):
         'governance': list(governance),
     }
     ctx['pairs'] = discover_pairs(ctx)
+    ctx['erc20Pairs'] = discover_erc20_pairs(ctx)
     if governance:
         policy = call(router, 'getFeePolicy(bytes32)((uint8,uint16,address),bool)', ctx['feePolicyHash'])
         ctx.update({

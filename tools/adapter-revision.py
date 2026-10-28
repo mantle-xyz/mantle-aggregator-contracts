@@ -24,7 +24,7 @@ SOURCES = {
     'fusionX': ('FUSIONX', 'fusionx-v3', 'univ3.fee-u24.v1', 2, 3, '0xae067e0f'),
 }
 # Sources deployed and registered one at a time after bootstrap. paymentKind 2 is allowance pull.
-# PropAMM's inputs are agreed with the backend in docs/mantle-sepolia-integration/PROPAMM_ADAPTER.md;
+# PropAMM's inputs were confirmed by the backend on 2026-10-28 before Sepolia registration (id 13);
 # its factory binding is the Venue's immutable factory().
 ADDED_SOURCES = {
     'mantlePropAmm': ('MANTLE_PROPAMM', 'mantle-propamm-v4', 'propamm.empty.v1', 1, 2, '0x00000000'),

@@ -102,6 +102,50 @@ class Matrix(unittest.TestCase):
         self.assertEqual(c['tokenOut'], live.NATIVE)
 
 
+class AddedSources(unittest.TestCase):
+    WETH = '0xc2f9fa71584ce6f45a3f4e4dbe1d9386a776fb2f'
+
+    def ctx(self):
+        ctx = context()
+        ctx['sources'] = dict(ctx['sources'], **{'mantle-propamm': 13})
+        ctx['symbols'] = dict(ctx['symbols'], WETH=self.WETH)
+        ctx['erc20Pairs'] = {'mantle-propamm': ('USDT', 'WETH')}
+        return ctx
+
+    def test_source_without_native_market_runs_from_a_stablecoin_after_the_native_blocks(self):
+        cases = live.build_matrix(self.ctx(), 'full')
+        names = [c['name'] for c in cases]
+        self.assertEqual(len(names), len(set(names)))
+        for suffix in ('erc20-fixed', 'erc20-jit', 'erc20-back'):
+            self.assertIn(f'mantle-propamm-{suffix}', names)
+        self.assertNotIn('mantle-propamm-no-pair', names)
+        fixed = next(c for c in cases if c['name'] == 'mantle-propamm-erc20-fixed')
+        self.assertEqual((fixed['tokenIn'], fixed['tokenOut'], fixed['amountIn']),
+                         (context()['symbols']['USDT'], self.WETH, live.ERC20_AMOUNT))
+        self.assertEqual(fixed['expectSources'], ['mantle-propamm'])
+        self.assertNotIn('mantle-propamm', fixed['constraints']['excludedSources'])
+        self.assertEqual(next(c for c in cases if c['name'] == 'mantle-propamm-erc20-back')['amountFrom'],
+                         ('mantle-propamm-erc20-fixed', 0.5))
+        # The stablecoin it spends comes from the native cases, so those run first.
+        self.assertLess(names.index('agni-erc20-to-erc20'), names.index('mantle-propamm-erc20-fixed'))
+
+    def test_without_any_pair_the_source_is_skipped(self):
+        ctx = self.ctx()
+        ctx['erc20Pairs'] = {}
+        self.assertIn('mantle-propamm-no-pair', [c['name'] for c in live.build_matrix(ctx, 'full')])
+
+    def test_payload_encoding_by_pool_model(self):
+        ctx = {'models': {'mantle-propamm': 'propamm', 'merchantmoe-classic': 'univ2', 'x': 'curve'}}
+        for model in ('propamm', 'mantle-propamm', 'PropAMM', 'prop_amm', 'univ2'):
+            self.assertTrue(live.empty_payload_model(model), model)
+        for model in ('univ3', 'lb'):
+            self.assertFalse(live.empty_payload_model(model), model)
+        self.assertEqual(live.leg_payload(ctx, {'source': 'mantle-propamm', 'pool': '0x' + '00' * 20}), '')
+        self.assertEqual(live.leg_payload(ctx, {'source': 'merchantmoe-classic', 'pool': '0x' + '00' * 20}), '')
+        with self.assertRaises(live.Fail):
+            live.leg_payload(ctx, {'source': 'x', 'pool': '0x' + '00' * 20})
+
+
 class RouteAndHops(unittest.TestCase):
     WMNT = '0x19f5557e23e9914a18239990f6c70d68fdf0ded5'
     USDT = '0x086b0627e9a8ce9cfd9e76e917954284097b2a94'

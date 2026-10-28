@@ -24,6 +24,10 @@ The matrix is generated from what the API serves (`/v1/sources`, `/v1/tokens`), 
 mirror as pools come and go. Per active source: a fixed route, the same with JIT allowed, three input
 sizes (ten in `dry` mode, up to 10 MNT, quote only), the round trip back to native MNT funded by the
 fixed case, and an ERC20→ERC20 pair; sizes and pairs the solver cannot route are accepted as `NO_ROUTE`.
+A source without an MNT market, such as Mantle PropAMM (WETH/USDT on Sepolia), is tested from 0.1 USDT or
+USDC instead: a fixed and a JIT-allowed swap to a token it routes alone, and half of the output swapped
+back. These run after the native cases, which leave the signer holding the stablecoin. PropAMM legs carry
+an empty payload; while its price publication is stale its quotes revert and it shows as `no-pair`.
 Cross-source: best route, aggregated 2 MNT with JIT, `maxHops: 1`, ERC20 input with the API's approve
 flow, native payout, a distinct recipient, preparing one quote twice, a forced two-hop pair (USDC→MOE).
 Error paths: no route, same asset, zero amount, unknown token, unknown quote, floor above the quote,
