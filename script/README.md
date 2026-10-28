@@ -79,7 +79,7 @@ leaves every existing entry and the Router's execution version unchanged, and ne
    - `ADAPTER_REGISTRATION_MANIFEST` and `ADAPTER_REGISTRATION_SOURCE`: a deployment manifest and the
      source key in it (`mantlePropAmm` for DeployPropAmmAdapter, or one of the DeployAdapters keys);
    - `ADAPTER_REGISTRATION_QUOTE_GAS` (measured) and `ADAPTER_REGISTRATION_REVISION` (from
-     `tools/adapter-revision.py`);
+     `tools/adapter-revision.py` on the same manifest, confirmed with the backend);
    - `ROUTER_ADDRESS`, `GOVERNANCE_MULTISIG` and `ADAPTER_REGISTRATION_SALT`.
 
    It reads the registry and timelock from the Router, checks the shared timelock and its delay, the
@@ -358,6 +358,20 @@ is offline and does not attest live bytecode; the existing bootstrap checks stil
 validate code, immutable factory/callback bindings and nonzero revision inputs.
 Use `--check-env <public-json>` to reject mismatched exported `envs` values before
 preparing a batch. Never provide a private signer profile to this calculator.
+
+A source added after bootstrap has a single-source manifest and the same calculator. For the Mantle
+PropAMM pair, pass the DeployPropAmmAdapter manifest; the output holds one value,
+`ADAPTER_MANTLE_PROPAMM_REVISION`, to use as `ADAPTER_REGISTRATION_REVISION`:
+
+```bash
+python3 tools/adapter-revision.py \
+  --manifest deployments/propamm-adapter-<chainId>-<executor>.json \
+  --output deployments/adapter-revisions-<chainId>-mantlePropAmm.json
+```
+
+PropAMM uses deployment key `mantle-propamm-v4`, payload schema `propamm.empty.v1`, payment kind 2
+(allowance pull), no callback, and the Venue's `factory()` as its factory binding. A public handoff that
+lists the six bootstrap sources plus added ones yields all of their values.
 
 Existing registry entries are immutable. A revision correction appends a new entry;
 a gas-cap change appends an entry with the same AdapterRevision. Update backend

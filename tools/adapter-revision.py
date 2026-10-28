@@ -2,7 +2,8 @@
 """Compute backend-compatible AdapterRevision v1 from public deployment bindings.
 
 Offline only: no RPC, signing, broadcasting or private deployment profile input.
-Input is a DeployAdapters manifest or public integration-5003.json handoff.
+Input is a DeployAdapters manifest (the six bootstrap sources), a single-source manifest such as
+DeployPropAmmAdapter's, or a public integration-5003.json handoff.
 """
 import argparse
 from functools import lru_cache
@@ -22,6 +23,13 @@ SOURCES = {
     'oku': ('OKU', 'oku-v3', 'univ3.fee-u24.v1', 2, 3, '0xfa461e33'),
     'fusionX': ('FUSIONX', 'fusionx-v3', 'univ3.fee-u24.v1', 2, 3, '0xae067e0f'),
 }
+# Sources deployed and registered one at a time after bootstrap. paymentKind 2 is allowance pull.
+# PropAMM's inputs are agreed with the backend in docs/mantle-sepolia-integration/PROPAMM_ADAPTER.md;
+# its factory binding is the Venue's immutable factory().
+ADDED_SOURCES = {
+    'mantlePropAmm': ('MANTLE_PROPAMM', 'mantle-propamm-v4', 'propamm.empty.v1', 1, 2, '0x00000000'),
+}
+ALL_SOURCES = {**SOURCES, **ADDED_SOURCES}
 
 
 def require(condition, message):
@@ -45,8 +53,8 @@ def address(value, field):
 
 def compute(chain_id, source, entry):
     require(type(chain_id) is int and 0 < chain_id < 2**256, 'chainId must be a positive uint256')
-    require(source in SOURCES, 'Unknown source')
-    variable,key,schema,mode,payment,callback = SOURCES[source]
+    require(source in ALL_SOURCES, 'Unknown source')
+    variable,key,schema,mode,payment,callback = ALL_SOURCES[source]
     observed_mode = entry.get('quoteMode',entry.get('quote_mode'))
     require(type(observed_mode) is int and observed_mode==mode, 'Source quote mode mismatch')
     observed_callback = entry.get('callbackSelector',entry.get('callback_selector')) or '0x00000000'
@@ -65,14 +73,21 @@ def build(manifest):
     require(isinstance(manifest,dict), 'Expected a public JSON manifest')
     require('wallets' not in manifest, 'Private deployment profiles are not accepted')
     if 'protocol' in manifest:
+        # The handoff lists every registered source: the six bootstrap ones and any added later.
         chain_id=manifest['chain_id']; entries=manifest['protocol']['adapters']
+        require(isinstance(entries,dict) and all(name in ALL_SOURCES for name in entries),'Unknown source')
+        require(all(name in entries for name in SOURCES),'Missing adapter deployment')
+        names=[name for name in ALL_SOURCES if name in entries]
     else:
-        chain_id=manifest['chainId'];entries=manifest
-        require(manifest.get('sources')==list(SOURCES), 'Deployment sources/order mismatch')
-    require(all(name in entries for name in SOURCES),'Missing adapter deployment')
-    rows=[compute(chain_id,name,entries[name]) for name in SOURCES]
-    require(len({r['input']['factory'] for r in rows})==6,'Duplicate factory binding')
-    require(len({r['input'][field] for r in rows for field in ('executor','quoter')})==12,'Duplicate adapter contract binding')
+        chain_id=manifest['chainId'];entries=manifest;sources=manifest.get('sources')
+        # DeployAdapters always deploys the six; an added source has a manifest of its own.
+        require(sources==list(SOURCES) or (isinstance(sources,list) and len(sources)==1 and sources[0] in ADDED_SOURCES),
+                'Deployment sources/order mismatch')
+        require(all(name in entries for name in sources),'Missing adapter deployment')
+        names=sources
+    rows=[compute(chain_id,name,entries[name]) for name in names]
+    require(len({r['input']['factory'] for r in rows})==len(rows),'Duplicate factory binding')
+    require(len({r['input'][field] for r in rows for field in ('executor','quoter')})==2*len(rows),'Duplicate adapter contract binding')
     return {'schema':TAG,'chainId':chain_id,'scope':'Computed offline from supplied public bindings; verify live code and registration before use.',
             'excludedFields':['adapterId','quoteGasLimit','executorCodehash','quoterCodehash','quoteModelVersion','trackerVersion'],
             'revisions':rows,'envs':{r['environmentVariable']:r['revision'] for r in rows}}
@@ -90,7 +105,8 @@ def main():
         require('wallets' not in expected,'Private deployment profiles are not accepted')
         require(all(expected['envs'].get(k)==v for k,v in result['envs'].items()),'Configured AdapterRevision mismatch')
     with a.output.open('x') as f:json.dump(result,f,indent=2);f.write('\n')
-    print('Computed six AdapterRevision v1 values:',a.output)
+    print('Computed',len(result['revisions']),'AdapterRevision v1 value(s):',a.output)
+    for row in result['revisions']: print(' ',row['source'],row['revision'])
 
 
 if __name__=='__main__': main()

@@ -71,6 +71,47 @@ class RevisionTest(unittest.TestCase):
             else:m['sources'].reverse()
             with self.subTest(mutation=mutation),self.assertRaises(ValueError):revision.build(m)
 
+    # The Sepolia PropAMM deployment; the value was recomputed independently with cast.
+    PROPAMM={'factory':'0x58d8377fA954D82c1589029bE0D6cf06876FF968','executor':'0x189fB61d56e631423c2fE7f86663b1acB6aeBe34',
+             'quoter':'0x11b06aF6513BeA4582D635f313aB722fb5b7b02C','quoteMode':1,
+             'venue':'0xA6A55433ab418bb13ef577ccA134eE3F0D5b96a5'}
+    PROPAMM_REVISION='0xfb5892625d758764b7045342c8ce00bd1b8fb2206e2e13d855030564526d5c02'
+
+    def test_propamm_single_source_manifest(self):
+        result=revision.build({'chainId':5003,'deployer':'0x'+'d3'*20,'sources':['mantlePropAmm'],'mantlePropAmm':dict(self.PROPAMM)})
+        self.assertEqual([r['source'] for r in result['revisions']],['mantlePropAmm'])
+        row=result['revisions'][0]
+        self.assertEqual(row['revision'],self.PROPAMM_REVISION)
+        self.assertEqual(row['input']['deploymentKey'],'mantle-propamm-v4')
+        self.assertEqual(row['input']['payloadSchema'],'propamm.empty.v1')
+        self.assertEqual(row['input']['paymentKind'],2)
+        self.assertEqual(row['input']['callbackSelector'],'0x00000000')
+        self.assertEqual(result['envs'],{'ADAPTER_MANTLE_PROPAMM_REVISION':self.PROPAMM_REVISION})
+        # The Venue is recorded beside the binding but is not a revision input.
+        self.assertEqual(revision.compute(5003,'mantlePropAmm',dict(self.PROPAMM,venue='0x'+'11'*20))['revision'],
+                         self.PROPAMM_REVISION)
+
+    def test_propamm_rejects_wrong_mode_callback_and_mixed_manifests(self):
+        for change in ({'quoteMode':2},{'callbackSelector':'0xfa461e33'},{'quoter':self.PROPAMM['executor']}):
+            with self.subTest(change=change),self.assertRaises(ValueError):
+                revision.compute(5003,'mantlePropAmm',dict(self.PROPAMM,**change))
+        for sources in (['mantlePropAmm','mantlePropAmm'],['agni'],list(revision.SOURCES)+['mantlePropAmm'],['unknown']):
+            m=dict(self.manifest(),sources=sources,mantlePropAmm=dict(self.PROPAMM))
+            with self.subTest(sources=sources),self.assertRaises(ValueError):revision.build(m)
+
+    def test_handoff_with_added_source_keeps_bootstrap_revisions(self):
+        handoff={'chain_id':5003,'protocol':{'adapters':{}}}
+        for v in self.vectors:handoff['protocol']['adapters'][v['source']]=dict(v['input'])
+        six=revision.build(handoff)
+        handoff['protocol']['adapters']['mantlePropAmm']=dict(self.PROPAMM,callback_selector=None)
+        seven=revision.build(handoff)
+        self.assertEqual(seven['revisions'][:6],six['revisions'])
+        self.assertEqual(seven['envs']['ADAPTER_MANTLE_PROPAMM_REVISION'],self.PROPAMM_REVISION)
+        handoff['protocol']['adapters']['unknown']=dict(self.PROPAMM)
+        with self.assertRaises(ValueError):revision.build(handoff)
+        del handoff['protocol']['adapters']['unknown'];del handoff['protocol']['adapters']['agni']
+        with self.assertRaises(ValueError):revision.build(handoff)
+
     def test_cli_refuses_mismatch_and_existing_output(self):
         with tempfile.TemporaryDirectory() as folder:
             folder=Path(folder);manifest=folder/'manifest.json';output=folder/'result.json';env=folder/'env.json'
