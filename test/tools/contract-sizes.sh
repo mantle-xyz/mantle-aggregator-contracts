@@ -41,7 +41,6 @@ write_artifact() {
 }
 
 write_valid_targets() {
-  write_artifact MantleAggregator.sol MantleAggregator 12000 12500
   write_artifact AggregatorRouter.sol AggregatorRouter 13000 13500
   write_artifact RouterEngine.sol RouterEngine 14000 14500
   write_artifact AdapterRegistry.sol AdapterRegistry 2000 2500
@@ -81,8 +80,8 @@ write_valid_targets
 write_artifact OversizedMock.sol OversizedMock 25041 26000
 
 pass_output="$(run_gate)"
-grep -q 'MantleAggregator runtime=12000' <<<"$pass_output" || {
-  echo "contract-size test: MantleAggregator was not measured" >&2
+grep -q 'AggregatorRouter runtime=13000' <<<"$pass_output" || {
+  echo "contract-size test: AggregatorRouter was not measured" >&2
   exit 1
 }
 for target in AdapterRegistry MoeClassicExecutor MoeClassicQuoter MoeLBExecutor MoeLBQuoter V3Executor V3Quoter \
@@ -98,31 +97,31 @@ if grep -q 'OversizedMock' <<<"$pass_output"; then
 fi
 
 # One byte under each limit is still accepted, which pins the boundary to the limit itself.
-write_artifact MantleAggregator.sol MantleAggregator 24575 49151
+write_artifact AggregatorRouter.sol AggregatorRouter 24575 49151
 boundary_output="$(run_gate)"
-grep -q 'MantleAggregator runtime=24575 eip170Margin=1 initcode=49151 eip3860Margin=1' <<<"$boundary_output" || {
+grep -q 'AggregatorRouter runtime=24575 eip170Margin=1 initcode=49151 eip3860Margin=1' <<<"$boundary_output" || {
   echo "contract-size test: unexpected boundary result: $boundary_output" >&2
   exit 1
 }
 
-write_artifact MantleAggregator.sol MantleAggregator 24576 24000
+write_artifact AggregatorRouter.sol AggregatorRouter 24576 24000
 expect_gate_failure "an oversized production runtime" \
-  'MantleAggregator runtime 24576 is at or above EIP-170 limit 24576' run_gate
+  'AggregatorRouter runtime 24576 is at or above EIP-170 limit 24576' run_gate
 
-write_artifact MantleAggregator.sol MantleAggregator 23000 49152
+write_artifact AggregatorRouter.sol AggregatorRouter 23000 49152
 expect_gate_failure "an oversized production initcode" \
-  'MantleAggregator initcode 49152 is at or above EIP-3860 limit 49152' run_gate
+  'AggregatorRouter initcode 49152 is at or above EIP-3860 limit 49152' run_gate
 
 # An empty or malformed object must never be read as a small contract.
-write_objects MantleAggregator.sol MantleAggregator 0x "$(hex_bytes 32 b)"
+write_objects AggregatorRouter.sol AggregatorRouter 0x "$(hex_bytes 32 b)"
 expect_gate_failure "an empty production runtime" \
-  'MantleAggregator runtime has no valid deployedBytecode object' run_gate
+  'AggregatorRouter runtime has no valid deployedBytecode object' run_gate
 
-write_objects MantleAggregator.sol MantleAggregator "$(hex_bytes 32 a)" 0x6080604
+write_objects AggregatorRouter.sol AggregatorRouter "$(hex_bytes 32 a)" 0x6080604
 expect_gate_failure "an odd-length production initcode" \
-  'MantleAggregator initcode has no valid bytecode object' run_gate
+  'AggregatorRouter initcode has no valid bytecode object' run_gate
 
-rm -f "$FIXTURE_ROOT/MantleAggregator.sol/MantleAggregator.json"
+rm -f "$FIXTURE_ROOT/AggregatorRouter.sol/AggregatorRouter.json"
 expect_gate_failure "a missing production artifact" 'missing production artifact' run_gate
 
 write_valid_targets
@@ -148,7 +147,7 @@ case " $* " in
   *" --force "*) ;;
   *) echo "fake forge: refusing to reuse a cached build" >&2; exit 42 ;;
 esac
-for source in MantleAggregator.sol AggregatorRouter.sol RouterEngine.sol AdapterRegistry.sol \
+for source in AggregatorRouter.sol RouterEngine.sol AdapterRegistry.sol \
   MoeClassicAdapter.sol MoeLBAdapter.sol V3Adapter.sol MantlePropAmmAdapter.sol; do
   cp -R "$CONTRACT_SIZE_FAKE_SOURCE/$source" "$CONTRACT_SIZE_ARTIFACT_ROOT"/
 done
@@ -177,8 +176,8 @@ grep -qx 'production' "$TEST_DIR/forge.profile" || {
   echo "contract-size test: gate built under profile $(cat "$TEST_DIR/forge.profile"), not production" >&2
   exit 1
 }
-grep -q 'MantleAggregator runtime=12000' <<<"$clean_output" || {
-  echo "contract-size test: rebuilt MantleAggregator was not measured" >&2
+grep -q 'AggregatorRouter runtime=13000' <<<"$clean_output" || {
+  echo "contract-size test: rebuilt AggregatorRouter was not measured" >&2
   exit 1
 }
 

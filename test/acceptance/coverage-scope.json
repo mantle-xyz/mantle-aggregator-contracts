@@ -19,10 +19,6 @@
     "test/adapter/AdapterRegistration.t.sol": "Deployment-script acceptance runs under normal compilation; the frozen-plan scripts hit the same minimum-IR Yul stack limit as PrepareFeePolicyBatch under full coverage compilation."
   },
   "nonExecutableSources": {
-    "src/MantleAggregator.sol": {
-      "sha256": "44a518cc1f2c60c932c307b9fb4c16ecaef587fc4dd393e1e4d3d9b73727c603",
-      "reason": "Interface/type declarations or empty placeholder; no executable function bodies."
-    },
     "src/adapter/interfaces/IAdapterRegistryManagement.sol": {
       "sha256": "8a41007b384a07d2e76f2f0cc7ac3f57071b6655582011d6b77dcb52a0d6485f",
       "reason": "Interface/type declarations or empty placeholder; no executable function bodies."

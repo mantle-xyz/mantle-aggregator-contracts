@@ -6,7 +6,7 @@ cd "$REPO_ROOT"
 
 # Keep wallet-mode environment changes in dedicated single-threaded processes so they
 # cannot contaminate normal tests or inherit another test suite's signer configuration.
-unset BROADCAST_MODE BROADCAST_SENDER DEPLOYER_PRIVATE_KEY MANTLE_AGGREGATOR
+unset BROADCAST_MODE BROADCAST_SENDER DEPLOYER_PRIVATE_KEY ADAPTER_MANTLE_PROPAMM_VENUE ENGINE_SWITCH_CHECK_FILE ENGINE_MANIFEST
 
 # The selected tests skip themselves without RUN_EXTERNAL_WALLET_TEST, and a skipped test still
 # exits 0. Every selected test must therefore report Success, and at least one must have run.

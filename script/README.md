@@ -7,7 +7,6 @@ safeguards are described in the [root README](../README.md#deploy).
 
 | Path | Purpose |
 |---|---|
-| `DeployAggregator.s.sol`, `VerifyAggregator.s.sol` | Deploy and verify the empty `MantleAggregator` placeholder |
 | `governance/DeployGovernance.s.sol`, `governance/VerifyGovernance.s.sol` | Deploy and verify creation provenance of the shared timelock |
 | `router/PrepareFeePolicyBatch.s.sol`, `router/VerifyFeePolicy.s.sol` | Prepare, recheck and verify governed SPOT fee changes |
 | `router/SwapSmoke.s.sol` | Simulate an explicitly reviewed, caller-funded swap |

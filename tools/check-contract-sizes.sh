@@ -67,8 +67,6 @@ check_contract() {
 # Exact source/contract pairs are intentional. Test and script artifacts, including oversized
 # mocks and harnesses, must not enter this production deployment gate. Add every new production
 # contract here explicitly.
-check_contract MantleAggregator.sol MantleAggregator
-
 check_contract AggregatorRouter.sol AggregatorRouter
 check_contract RouterEngine.sol RouterEngine
 

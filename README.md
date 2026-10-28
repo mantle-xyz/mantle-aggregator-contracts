@@ -11,8 +11,7 @@ and design baseline are in the [Router and Engine implementation guide](src/rout
 The [swap integration contract](src/interfaces/README.md) records the accepted execution-version binding
 and the M7 prepare / M8 event-projection adaptation checklist. The
 [adapter subsystem](src/adapter/README.md) implements the Registry and production Quoter/Executor
-pairs for six external DEX sources and the self-deployed Mantle PropAMM; Router and Engine use their shared integration interfaces. `src/MantleAggregator.sol` is an empty placeholder, independent
-of the AggregatorRouter proxy.
+pairs for six external DEX sources and the self-deployed Mantle PropAMM; Router and Engine use their shared integration interfaces.
 
 ## Toolchain
 
@@ -37,9 +36,8 @@ Install the same Foundry release used by CI with `foundryup --install v1.8.5`.
 | `src/engine/` | `RouterEngine` and execution libraries: route decoding/validation, JIT, quote sandbox, and step payment/callback context |
 | `src/interfaces/` | Shared Router/Engine ABI and request/receipt types, plus Registry and protocol adapter integration interfaces |
 | `src/adapter/` | Adapter registry (UUPS proxy) and the Moe classic, Moe LB, and V3 protocol Quoter/Executor pairs, with their own `interfaces/`; see the [adapter README](src/adapter/README.md) |
-| `src/MantleAggregator.sol` | Empty V2 placeholder, independent of the AggregatorRouter proxy |
 | `script/` | Forge deployment and verification scripts; `script/router/DeployRouter.s.sol` deploys the Router proxy and constructor-configured immutable Engine and writes a deployment manifest, `script/adapter/` deploys the adapter registry and the protocol pairs, `script/libraries/ScriptBroadcast.sol` resolves the Taskfile signer, and `script/libraries/TimelockChecks.sol` checks the shared governance timelock; the deployment order is in the [deployment scripts guide](script/README.md) |
-| `test/` | `router/` covers Router settlement, governance, and proxy integration; `engine/` covers execution, JIT, and route validation; `adapter/` covers the adapters, their Registry and Engine integration, their deployment scripts, and the opt-in fork suites (smoke tests plus comparisons with each protocol's official periphery); `helpers/` holds shared fixtures and mocks; `unit/` and `integration/` cover the placeholder, deployment scripts, and full-swap Mantle fork suite; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
+| `test/` | `router/` covers Router settlement, governance, and proxy integration; `engine/` covers execution, JIT, and route validation; `adapter/` covers the adapters, their Registry and Engine integration, their deployment scripts, and the opt-in fork suites (smoke tests plus comparisons with each protocol's official periphery); `helpers/` holds shared fixtures and mocks; `unit/` and `integration/` cover the script signer modes, deployment scripts, and full-swap Mantle fork suite; `tools/` holds the shell-tool regressions and `fixtures/` their inputs |
 | `tools/` | Release gates; `tools/deploy/` is the runtime behind `Taskfile.yaml` |
 | `deploy-config/<NETWORK>/<PROFILE>.yaml` | Network, wallets, and script inputs for one deployment profile |
 | `deployments/` | Deployment records; JSON and log files are ignored by Git |
@@ -191,8 +189,8 @@ freshness: stale artifacts can hide source changes. Use the default fresh build 
 
 When a production contract is added, list it in `check-contract-sizes.sh`,
 `build-release-artifacts.sh`, and `check-storage-layout.sh`. The artifact and size gates cover
-`MantleAggregator`, `AggregatorRouter`, `RouterEngine`, `AdapterRegistry`, and the six DEX adapter
-Executor and Quoter contracts, and the Mantle PropAMM Executor and Quoter. The storage-layout gate covers the first four, including the
+`AggregatorRouter`, `RouterEngine`, `AdapterRegistry`, and the six DEX adapter
+Executor and Quoter contracts, and the Mantle PropAMM Executor and Quoter. The storage-layout gate covers the first three, including the
 namespaced structs of the Router and the registry and the Engine's explicitly empty storage layout;
 the adapter contracts are deliberately left out of it. The nested submodules under
 `lib/openzeppelin-contracts-upgradeable/lib` are not compiled, so `--recursive` is not needed. A

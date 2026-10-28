@@ -54,7 +54,7 @@ cat >"$TEST_DIR/artifact.json" <<'EOF'
   "metadata": {
     "compiler": {"version": "0.8.28+commit.7893614a"},
     "settings": {
-      "compilationTarget": {"src/MantleAggregator.sol": "MantleAggregator"},
+      "compilationTarget": {"src/router/AggregatorRouter.sol": "AggregatorRouter"},
       "evmVersion": "prague",
       "libraries": {},
       "metadata": {"appendCBOR": false, "bytecodeHash": "none"},
@@ -64,17 +64,17 @@ cat >"$TEST_DIR/artifact.json" <<'EOF'
     }
   },
   "ast": {
-    "absolutePath": "src/MantleAggregator.sol",
+    "absolutePath": "src/router/AggregatorRouter.sol",
     "nodeType": "SourceUnit",
-    "nodes": [{"nodeType": "ContractDefinition", "name": "MantleAggregator", "contractKind": "contract", "abstract": false}]
+    "nodes": [{"nodeType": "ContractDefinition", "name": "AggregatorRouter", "contractKind": "contract", "abstract": false}]
   }
 }
 EOF
 
-# Every production target other than MantleAggregator, as source:contract. Together with
-# MantleAggregator these are exactly the targets the gate must check.
+# Every production target other than AggregatorRouter, as source:contract. Together with
+# AggregatorRouter, the artifact the single-setting cases edit, these are exactly the targets the
+# gate must check.
 TARGETS=(
-  src/router/AggregatorRouter.sol:AggregatorRouter
   src/engine/RouterEngine.sol:RouterEngine
   src/adapter/AdapterRegistry.sol:AdapterRegistry
   src/adapter/MoeClassicAdapter.sol:MoeClassicExecutor
@@ -99,15 +99,15 @@ write_artifact() {
     "$TEST_DIR/artifact.json" >"$OUTPUTS/$name/${source##*/}/$contract.json"
 }
 
-# Writes outputs/<name>/MantleAggregator.sol/MantleAggregator.json from the valid artifact after a
+# Writes outputs/<name>/AggregatorRouter.sol/AggregatorRouter.json from the valid artifact after a
 # jq edit, plus a valid artifact for every other target; an empty edit leaves the artifact set empty.
 write_output() {
   local name="$1"
   local edit="$2"
-  local dir="$OUTPUTS/$name/MantleAggregator.sol"
+  local dir="$OUTPUTS/$name/AggregatorRouter.sol"
   mkdir -p "$dir"
   [[ -n "$edit" ]] || return 0
-  jq "$edit" "$TEST_DIR/artifact.json" >"$dir/MantleAggregator.json"
+  jq "$edit" "$TEST_DIR/artifact.json" >"$dir/AggregatorRouter.json"
   local target
   for target in "${TARGETS[@]}"; do
     write_artifact "$name" "${target%%:*}" "${target##*:}" contract false
@@ -150,7 +150,7 @@ expect_build_failure() {
 
 write_output valid '.'
 run_build valid >"$BUILD_OUTPUT"
-for target in src/MantleAggregator.sol:MantleAggregator "${TARGETS[@]}"; do
+for target in src/router/AggregatorRouter.sol:AggregatorRouter "${TARGETS[@]}"; do
   source="${target%%:*}"
   contract="${target##*:}"
   grep -Fq "release-artifact gate: $contract OK (out-production/${source##*/}/$contract.json)" \
@@ -175,49 +175,49 @@ grep -Fx 'build --offline --force --ast FOUNDRY_PROFILE=production' "$FORGE_LOG"
 
 write_output missing ''
 expect_build_failure "a build without the production artifact" \
-  "missing production artifact out-production/MantleAggregator.sol/MantleAggregator.json" run_build missing
+  "missing production artifact out-production/AggregatorRouter.sol/AggregatorRouter.json" run_build missing
 
 write_output suffixed '.'
 jq '.metadata.settings.viaIR = true' "$TEST_DIR/artifact.json" \
-  >"$OUTPUTS/suffixed/MantleAggregator.sol/MantleAggregator.via-ir.json"
+  >"$OUTPUTS/suffixed/AggregatorRouter.sol/AggregatorRouter.via-ir.json"
 expect_build_failure "a second, profile-suffixed artifact" \
-  "MantleAggregator has a profile-suffixed artifact out-production/MantleAggregator.sol/MantleAggregator.via-ir.json" \
+  "AggregatorRouter has a profile-suffixed artifact out-production/AggregatorRouter.sol/AggregatorRouter.via-ir.json" \
   run_build suffixed
 
-write_output wrong-target '.metadata.settings.compilationTarget = {"test/mocks/MantleAggregator.sol": "MantleAggregator"}'
+write_output wrong-target '.metadata.settings.compilationTarget = {"test/mocks/AggregatorRouter.sol": "AggregatorRouter"}'
 expect_build_failure "an artifact compiled from another source" \
-  'MantleAggregator compilation target is {"test/mocks/MantleAggregator.sol":"MantleAggregator"}, expected {"src/MantleAggregator.sol":"MantleAggregator"}' \
+  'AggregatorRouter compilation target is {"test/mocks/AggregatorRouter.sol":"AggregatorRouter"}, expected {"src/router/AggregatorRouter.sol":"AggregatorRouter"}' \
   run_build wrong-target
 
 write_output compiler '.metadata.compiler.version = "0.8.30+commit.73712a01"'
 expect_build_failure "another compiler" \
-  'MantleAggregator compiler is "0.8.30+commit.73712a01", expected "0.8.28+commit.7893614a"' run_build compiler
+  'AggregatorRouter compiler is "0.8.30+commit.73712a01", expected "0.8.28+commit.7893614a"' run_build compiler
 
 write_output optimizer '.metadata.settings.optimizer.runs = 10000'
 expect_build_failure "other optimizer runs" \
-  'MantleAggregator optimizer is {"enabled":true,"runs":10000}, expected {"enabled":true,"runs":200}' \
+  'AggregatorRouter optimizer is {"enabled":true,"runs":10000}, expected {"enabled":true,"runs":200}' \
   run_build optimizer
 
 write_output legacy-pipeline 'del(.metadata.settings.viaIR)'
-expect_build_failure "an artifact from the legacy pipeline" "MantleAggregator via-IR is false, expected true" \
+expect_build_failure "an artifact from the legacy pipeline" "AggregatorRouter via-IR is false, expected true" \
   run_build legacy-pipeline
 
 write_output evm '.metadata.settings.evmVersion = "cancun"'
 expect_build_failure "another EVM version" \
-  'MantleAggregator EVM version is "cancun", expected "prague"' run_build evm
+  'AggregatorRouter EVM version is "cancun", expected "prague"' run_build evm
 
 write_output metadata-hash '.metadata.settings.metadata.bytecodeHash = "ipfs"'
 expect_build_failure "a metadata hash in the bytecode" \
-  'MantleAggregator bytecode metadata is {"appendCBOR":false,"bytecodeHash":"ipfs"}, expected {"appendCBOR":false,"bytecodeHash":"none"}' \
+  'AggregatorRouter bytecode metadata is {"appendCBOR":false,"bytecodeHash":"ipfs"}, expected {"appendCBOR":false,"bytecodeHash":"none"}' \
   run_build metadata-hash
 
 write_output cbor '.metadata.settings.metadata.appendCBOR = true'
 expect_build_failure "appended CBOR metadata" \
-  'MantleAggregator bytecode metadata is {"appendCBOR":true,"bytecodeHash":"none"}, expected {"appendCBOR":false,"bytecodeHash":"none"}' \
+  'AggregatorRouter bytecode metadata is {"appendCBOR":true,"bytecodeHash":"none"}, expected {"appendCBOR":false,"bytecodeHash":"none"}' \
   run_build cbor
 
 write_output not-json '.'
-printf '%s\n' 'not an artifact' >"$OUTPUTS/not-json/MantleAggregator.sol/MantleAggregator.json"
+printf '%s\n' 'not an artifact' >"$OUTPUTS/not-json/AggregatorRouter.sol/AggregatorRouter.json"
 expect_build_failure "an unreadable artifact" "unreadable production artifact" run_build not-json
 
 # A valid build leaves artifacts behind in the scratch checkout. A failed compilation must stop the
@@ -225,7 +225,7 @@ expect_build_failure "an unreadable artifact" "unreadable production artifact" r
 run_build valid >/dev/null
 expect_build_failure "a failed production build over stale artifacts" "fake forge: compilation failed" \
   run_build valid 1
-test -s "$FIXTURE_ROOT/out-production/MantleAggregator.sol/MantleAggregator.json" || {
+test -s "$FIXTURE_ROOT/out-production/AggregatorRouter.sol/AggregatorRouter.json" || {
   echo "release-artifact test: the failed-build case ran without stale artifacts present" >&2
   exit 1
 }

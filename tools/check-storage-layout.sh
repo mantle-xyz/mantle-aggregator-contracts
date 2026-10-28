@@ -111,12 +111,7 @@ check_layout() {
 
 # Every production contract is pinned to a committed fixture of its full compiled storage layout,
 # and the keccak256 of the fixture's `jq -cS .` line is pinned here, so accepting a layout change
-# edits both the fixture and this gate under review. MantleAggregator has no state yet: the first
-# state variable added to it fails here until the reviewed fixture and hash are updated together.
-check_layout \
-  "MantleAggregator" \
-  "test/fixtures/storage-layout/MantleAggregator.json" \
-  "0xfcaa42836f65e969aba35b36bf2a04d722933a6f06788bd7f694dc2cdf3175ac"
+# edits both the fixture and this gate under review.
 
 # Router production state and compiler-materialized ERC-7201 structs.
 # Immutable Engine must continue to have an empty ordinary storage layout.

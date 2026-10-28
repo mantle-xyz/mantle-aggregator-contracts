@@ -57,7 +57,9 @@ if [[ "$2" == src/adapter/AdapterRegistry.sol:AdapterRegistry && "${MOCK_REGISTR
     "$ROUTER_LAYOUT_FIXTURE_ROOT/AdapterRegistry.json"
   exit 0
 fi
-if [[ "$2" != src/MantleAggregator.sol:MantleAggregator ]]; then
+# AggregatorRouter keeps its state in an ERC-7201 namespace, so its ordinary layout is empty; it is
+# the target whose compiled layout each case replaces.
+if [[ "$2" != src/router/AggregatorRouter.sol:AggregatorRouter ]]; then
   cat "$ROUTER_LAYOUT_FIXTURE_ROOT/${2##*:}.json"
   exit 0
 fi
@@ -91,7 +93,7 @@ expect_gate_failure() {
   fi
 }
 
-# What Forge prints for the current, stateless MantleAggregator.
+# What Forge prints for the current AggregatorRouter, whose state lives in its ERC-7201 namespace.
 printf '%s\n' '{"storage":[],"types":{}}' >"$test_dir/layouts/empty.json"
 
 # A solc-shaped layout with state: an address, a packed struct, and a mapping of that struct. AST
@@ -99,17 +101,17 @@ printf '%s\n' '{"storage":[],"types":{}}' >"$test_dir/layouts/empty.json"
 cat >"$test_dir/layouts/stateful.json" <<'LAYOUT'
 {
   "storage": [
-    {"astId": 3, "contract": "src/MantleAggregator.sol:MantleAggregator", "label": "_owner", "offset": 0, "slot": "0", "type": "t_address"},
-    {"astId": 12, "contract": "src/MantleAggregator.sol:MantleAggregator", "label": "_config", "offset": 0, "slot": "1", "type": "t_struct(Config)9_storage"},
-    {"astId": 17, "contract": "src/MantleAggregator.sol:MantleAggregator", "label": "_configs", "offset": 0, "slot": "2", "type": "t_mapping(t_address,t_struct(Config)9_storage)"}
+    {"astId": 3, "contract": "src/router/AggregatorRouter.sol:AggregatorRouter", "label": "_owner", "offset": 0, "slot": "0", "type": "t_address"},
+    {"astId": 12, "contract": "src/router/AggregatorRouter.sol:AggregatorRouter", "label": "_config", "offset": 0, "slot": "1", "type": "t_struct(Config)9_storage"},
+    {"astId": 17, "contract": "src/router/AggregatorRouter.sol:AggregatorRouter", "label": "_configs", "offset": 0, "slot": "2", "type": "t_mapping(t_address,t_struct(Config)9_storage)"}
   ],
   "types": {
     "t_address": {"encoding": "inplace", "label": "address", "numberOfBytes": "20"},
     "t_bool": {"encoding": "inplace", "label": "bool", "numberOfBytes": "1"},
-    "t_mapping(t_address,t_struct(Config)9_storage)": {"encoding": "mapping", "key": "t_address", "label": "mapping(address => struct MantleAggregator.Config)", "numberOfBytes": "32", "value": "t_struct(Config)9_storage"},
-    "t_struct(Config)9_storage": {"encoding": "inplace", "label": "struct MantleAggregator.Config", "members": [
-      {"astId": 5, "contract": "src/MantleAggregator.sol:MantleAggregator", "label": "fee", "offset": 0, "slot": "0", "type": "t_uint96"},
-      {"astId": 8, "contract": "src/MantleAggregator.sol:MantleAggregator", "label": "paused", "offset": 12, "slot": "0", "type": "t_bool"}
+    "t_mapping(t_address,t_struct(Config)9_storage)": {"encoding": "mapping", "key": "t_address", "label": "mapping(address => struct AggregatorRouter.Config)", "numberOfBytes": "32", "value": "t_struct(Config)9_storage"},
+    "t_struct(Config)9_storage": {"encoding": "inplace", "label": "struct AggregatorRouter.Config", "members": [
+      {"astId": 5, "contract": "src/router/AggregatorRouter.sol:AggregatorRouter", "label": "fee", "offset": 0, "slot": "0", "type": "t_uint96"},
+      {"astId": 8, "contract": "src/router/AggregatorRouter.sol:AggregatorRouter", "label": "paused", "offset": 12, "slot": "0", "type": "t_bool"}
     ], "numberOfBytes": "32"},
     "t_uint96": {"encoding": "inplace", "label": "uint96", "numberOfBytes": "12"}
   }
@@ -119,8 +121,8 @@ LAYOUT
 # The reviewed fixture a developer commits for that layout: no astId/contract, no AST ids in type ids.
 cat >"$test_dir/stateful-fixture.json" <<'FIXTURE'
 {
-  "contract": "MantleAggregator",
-  "source": "src/MantleAggregator.sol",
+  "contract": "AggregatorRouter",
+  "source": "src/router/AggregatorRouter.sol",
   "storage": [
     {"label": "_owner", "offset": 0, "slot": "0", "type": "t_address"},
     {"label": "_config", "offset": 0, "slot": "1", "type": "t_struct(Config)_storage"},
@@ -129,8 +131,8 @@ cat >"$test_dir/stateful-fixture.json" <<'FIXTURE'
   "types": {
     "t_address": {"encoding": "inplace", "label": "address", "numberOfBytes": "20"},
     "t_bool": {"encoding": "inplace", "label": "bool", "numberOfBytes": "1"},
-    "t_mapping(t_address,t_struct(Config)_storage)": {"encoding": "mapping", "key": "t_address", "label": "mapping(address => struct MantleAggregator.Config)", "numberOfBytes": "32", "value": "t_struct(Config)_storage"},
-    "t_struct(Config)_storage": {"encoding": "inplace", "label": "struct MantleAggregator.Config", "members": [
+    "t_mapping(t_address,t_struct(Config)_storage)": {"encoding": "mapping", "key": "t_address", "label": "mapping(address => struct AggregatorRouter.Config)", "numberOfBytes": "32", "value": "t_struct(Config)_storage"},
+    "t_struct(Config)_storage": {"encoding": "inplace", "label": "struct AggregatorRouter.Config", "members": [
       {"label": "fee", "offset": 0, "slot": "0", "type": "t_uint96"},
       {"label": "paused", "offset": 12, "slot": "0", "type": "t_bool"}
     ], "numberOfBytes": "32"},
@@ -150,23 +152,22 @@ jq '.types["t_struct(Config)9_storage"].members |= [(.[1] | .offset = 0), (.[0] 
   "$test_dir/layouts/stateful.json" >"$test_dir/layouts/members-swapped.json"
 jq '.storage[2].slot = "3"' "$test_dir/layouts/stateful.json" >"$test_dir/layouts/slot-moved.json"
 jq '.types["t_struct(Config)40_storage"] = .types["t_struct(Config)9_storage"]
-  | .storage += [{astId: 44, contract: "src/MantleAggregator.sol:MantleAggregator", label: "_shadow",
+  | .storage += [{astId: 44, contract: "src/router/AggregatorRouter.sol:AggregatorRouter", label: "_shadow",
       offset: 0, slot: "3", type: "t_struct(Config)40_storage"}]' \
   "$test_dir/layouts/stateful.json" >"$test_dir/layouts/same-name-types.json"
 
 gate="$repo_root/tools/check-storage-layout.sh"
 
 run_gate "$gate" "$test_dir/layouts/empty.json" >"$test_dir/gate.out" \
-  || { printf 'storage-layout gate rejected the committed empty MantleAggregator layout\n' >&2; exit 1; }
-grep -Fx 'inspect src/MantleAggregator.sol:MantleAggregator storage-layout --json --offline --no-cache FOUNDRY_PROFILE=production' \
+  || { printf 'storage-layout gate rejected the committed empty AggregatorRouter layout\n' >&2; exit 1; }
+grep -Fx 'inspect src/router/AggregatorRouter.sol:AggregatorRouter storage-layout --json --offline --no-cache FOUNDRY_PROFILE=production' \
   "$test_dir/forge-calls.log" >/dev/null \
-  || { printf 'storage-layout gate did not inspect the production MantleAggregator layout\n' >&2; exit 1; }
+  || { printf 'storage-layout gate did not inspect the production AggregatorRouter layout\n' >&2; exit 1; }
 grep -Fx 'inspect src/adapter/AdapterRegistry.sol:AdapterRegistry storage-layout --json --offline --no-cache FOUNDRY_PROFILE=production' \
   "$test_dir/forge-calls.log" >/dev/null \
   || { printf 'storage-layout gate did not inspect the production AdapterRegistry layout\n' >&2; exit 1; }
 # Every pinned target must report, so a check_layout line dropped from the gate fails here.
-for target in MantleAggregator AggregatorRouter RouterEngine AdapterRegistry \
-  RouterLayoutProbe RegistryLayoutProbe; do
+for target in AggregatorRouter RouterEngine AdapterRegistry RouterLayoutProbe RegistryLayoutProbe; do
   grep -Fq "storage-layout gate: $target OK (" "$test_dir/gate.out" \
     || { printf 'storage-layout gate did not check %s\n' "$target" >&2; exit 1; }
 done
@@ -178,32 +179,30 @@ MOCK_REGISTRY_STATE=1 expect_gate_failure "a plain state variable added to Adapt
 MOCK_REGISTRY_DRIFT=1 expect_gate_failure "a repacked AdapterEntry in the registry namespace" \
   "RegistryLayoutProbe storage layout changed" run_gate "$gate" "$test_dir/layouts/empty.json"
 
-expect_gate_failure "a state variable added to MantleAggregator" \
-  "MantleAggregator storage layout changed" run_gate "$gate" "$test_dir/layouts/stateful.json"
+expect_gate_failure "a plain state variable added to AggregatorRouter" \
+  "AggregatorRouter storage layout changed" run_gate "$gate" "$test_dir/layouts/stateful.json"
 printf '%s\n' 'Error: Compiler run failed' >"$test_dir/layouts/not-json.txt"
 expect_gate_failure "a non-JSON storage layout" \
-  "unreadable storage layout for MantleAggregator" run_gate "$gate" "$test_dir/layouts/not-json.txt"
+  "unreadable storage layout for AggregatorRouter" run_gate "$gate" "$test_dir/layouts/not-json.txt"
 printf '%s\n' '{"storage":null,"types":{}}' >"$test_dir/layouts/no-storage.json"
 expect_gate_failure "a layout without a storage array" \
-  "unreadable storage layout for MantleAggregator" run_gate "$gate" "$test_dir/layouts/no-storage.json"
+  "unreadable storage layout for AggregatorRouter" run_gate "$gate" "$test_dir/layouts/no-storage.json"
 expect_gate_failure "a failed storage-layout inspection" \
   "mock forge: compilation failed" run_gate "$gate" "$test_dir/layouts/empty.json" 1
 
 # The remaining cases edit fixtures, so they run against a copy of the gate in a scratch repository.
 fixture_root="$test_dir/repo"
 fixture_gate="$fixture_root/tools/check-storage-layout.sh"
-fixture="$fixture_root/test/fixtures/storage-layout/MantleAggregator.json"
+fixture="$fixture_root/test/fixtures/storage-layout/AggregatorRouter.json"
 mkdir -p "$fixture_root/tools" "$fixture_root/src" "$(dirname "$fixture")"
 cp "$gate" "$fixture_gate"
-cp "$repo_root/src/MantleAggregator.sol" "$fixture_root/src/MantleAggregator.sol"
 for module in router engine interfaces adapter; do
   cp -R "$repo_root/src/$module" "$fixture_root/src/$module"
 done
 mkdir -p "$fixture_root/test/fixtures/router-storage" "$fixture_root/test/fixtures/adapter-storage"
 cp "$repo_root/test/fixtures/router-storage/LayoutProbes.sol" "$fixture_root/test/fixtures/router-storage/"
 cp "$repo_root/test/fixtures/adapter-storage/RegistryLayoutProbe.sol" "$fixture_root/test/fixtures/adapter-storage/"
-for contract in MantleAggregator AggregatorRouter RouterEngine AdapterRegistry RouterLayoutProbe \
-  RegistryLayoutProbe; do
+for contract in AggregatorRouter RouterEngine AdapterRegistry RouterLayoutProbe RegistryLayoutProbe; do
   cp "$repo_root/test/fixtures/storage-layout/$contract.json" "$fixture_root/test/fixtures/storage-layout/"
 done
 
@@ -237,20 +236,20 @@ cp "$repo_root/test/fixtures/storage-layout/RegistryLayoutProbe.json" "$probe_fi
 # Editing the fixture alone, without the reviewed hash in the gate, must not accept new state.
 cp "$test_dir/stateful-fixture.json" "$fixture"
 expect_gate_failure "a fixture edited without its pinned hash" \
-  "reviewed fixture changed for MantleAggregator" run_gate "$fixture_gate" "$test_dir/layouts/stateful.json"
+  "reviewed fixture changed for AggregatorRouter" run_gate "$fixture_gate" "$test_dir/layouts/stateful.json"
 
-jq '.storage = {}' "$repo_root/test/fixtures/storage-layout/MantleAggregator.json" >"$fixture"
+jq '.storage = {}' "$repo_root/test/fixtures/storage-layout/AggregatorRouter.json" >"$fixture"
 expect_gate_failure "a malformed fixture" "malformed fixture" \
   run_gate "$fixture_gate" "$test_dir/layouts/empty.json"
 
-cp "$repo_root/test/fixtures/storage-layout/MantleAggregator.json" "$fixture"
-rm "$fixture_root/src/MantleAggregator.sol"
-expect_gate_failure "a fixture whose source is gone" "missing source src/MantleAggregator.sol" \
+cp "$repo_root/test/fixtures/storage-layout/AggregatorRouter.json" "$fixture"
+rm "$fixture_root/src/router/AggregatorRouter.sol"
+expect_gate_failure "a fixture whose source is gone" "missing source src/router/AggregatorRouter.sol" \
   run_gate "$fixture_gate" "$test_dir/layouts/empty.json"
-cp "$repo_root/src/MantleAggregator.sol" "$fixture_root/src/MantleAggregator.sol"
+cp "$repo_root/src/router/AggregatorRouter.sol" "$fixture_root/src/router/AggregatorRouter.sol"
 
 # A reviewed layout change updates the fixture and the pinned hash together and is accepted.
-committed_hash="$(jq -cS . "$repo_root/test/fixtures/storage-layout/MantleAggregator.json" | cast keccak)"
+committed_hash="$(jq -cS . "$repo_root/test/fixtures/storage-layout/AggregatorRouter.json" | cast keccak)"
 reviewed_hash="$(jq -cS . "$test_dir/stateful-fixture.json" | cast keccak)"
 sed "s/$committed_hash/$reviewed_hash/" "$gate" >"$fixture_gate"
 grep -Fq "\"$reviewed_hash\"" "$fixture_gate" \
@@ -263,9 +262,9 @@ run_gate "$fixture_gate" "$test_dir/layouts/stateful.json" >/dev/null \
 run_gate "$fixture_gate" "$test_dir/layouts/renumbered.json" >/dev/null \
   || { printf 'storage-layout gate rejected a layout whose AST ids were only renumbered\n' >&2; exit 1; }
 
-expect_gate_failure "swapped struct fields" "MantleAggregator storage layout changed" \
+expect_gate_failure "swapped struct fields" "AggregatorRouter storage layout changed" \
   run_gate "$fixture_gate" "$test_dir/layouts/members-swapped.json"
-expect_gate_failure "a variable moved to another slot" "MantleAggregator storage layout changed" \
+expect_gate_failure "a variable moved to another slot" "AggregatorRouter storage layout changed" \
   run_gate "$fixture_gate" "$test_dir/layouts/slot-moved.json"
 expect_gate_failure "two struct types with the same name" "two user-defined types with the same name" \
   run_gate "$fixture_gate" "$test_dir/layouts/same-name-types.json"

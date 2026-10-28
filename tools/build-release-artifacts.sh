@@ -107,8 +107,6 @@ check_target_list_complete() {
 
 # Exact production source/contract pairs, as in tools/check-contract-sizes.sh. Add every new
 # production contract to both; check_target_list_complete rejects any that is missing.
-check_release_artifact src/MantleAggregator.sol MantleAggregator
-
 check_release_artifact src/router/AggregatorRouter.sol AggregatorRouter
 check_release_artifact src/engine/RouterEngine.sol RouterEngine
 
