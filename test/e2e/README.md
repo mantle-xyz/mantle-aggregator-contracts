@@ -215,9 +215,12 @@ The maximum-byte fixture uses a zero-sized 1 bps branch to carry opaque padding 
 nonzero remainder for real settlement. Its first branch must not emit a hop. This is
 not an adapter large-data capability or combined worst-case gas qualification.
 
-Two one-million-gas transactions prove InsufficientQuoteGas at baseline and optional
-candidate admission. The optional case requires a completed Classic baseline quote,
-no Agni quote, and no swap dispatch. Recovery uses the normal transaction budget.
+A one-million-gas transaction proves InsufficientQuoteGas at optional candidate
+admission: it requires a completed Classic baseline quote, no Agni quote, and no swap
+dispatch. Recovery uses the normal transaction budget. A second one-million-gas
+transaction settles an Agni-only JIT route although Agni's registered quote budget is
+20,000,000: the baseline quote is not capped, and its trace must show a successful
+quote forwarded less than that budget.
 Mined transaction gas is bound to the requested gas limit. Child-quoter OOG and adjacent parent admission are covered below; a universal
 settlement reserve threshold remains separate work. Evidence replay checks the packed boundary,
 quote trace and gas witness and injects corresponding missing/incorrect observations.
@@ -226,13 +229,15 @@ quote trace and gas witness and injects corresponding missing/incorrect observat
 
 Test-only adapters 8 and 9 share the production Classic executor and independently
 deployed controllable quoters. When disarmed they forward to the real Classic quoter.
-When armed they consume all 100,000 forwarded gas. They are admitted via the actual
-delayed governance path in STATIC and SANDBOX_CALL modes. Trace assertions distinguish
-child OOG from an ordinary revert or an underfunded parent, and verify optional
-skip, baseline rejection and disarmed recovery.
+When armed they consume all forwarded gas: exactly the registered 100,000 as an optional
+candidate, and the uncapped remainder of the transaction as a baseline, which then
+reverts with exact InsufficientQuoteGas. They are admitted via the actual delayed
+governance path in STATIC and SANDBOX_CALL modes. Trace assertions distinguish child
+OOG from an ordinary revert or an underfunded parent, and verify optional skip,
+baseline rejection and disarmed recovery.
 
-Two additional cases search the parent-budget boundary for production Agni and
-Classic/Agni requests. Probes accept only a complete successful receipt result or
+One additional case searches the parent-budget boundary for a Classic baseline with
+optional Agni. Probes accept only a complete successful receipt result or
 exact InsufficientQuoteGas. Two consecutive mined transactions then prove failure
 and success with identical calldata and gas limits differing by exactly one.
 Every probe is retained; their state is checked unchanged. These are local EVM

@@ -25,6 +25,12 @@ contract BoundedOutcomeFixture {
         }
     }
 
+    function burn(uint256 amount) external view returns (uint256) {
+        uint256 started = gasleft();
+        while (started - gasleft() < amount) {}
+        return 42;
+    }
+
     function exhaust() external pure {
         assembly ("memory-safe") { for {} 1 {} {} }
     }
@@ -70,6 +76,15 @@ contract BoundedCallHarness {
         uint256[3] memory canary = [uint256(0x1234), uint256(0x5678), type(uint256).max];
         (ok, value) = BoundedCall.sandbox(target, data, limit, selector, reserve);
         require(canary[0] == 0x1234 && canary[1] == 0x5678 && canary[2] == type(uint256).max, "memory clobbered");
+    }
+
+    function unbounded(address target, bytes memory data, bool readOnly, uint256 reserve)
+        external
+        returns (bool ok, uint256 value, bool exhausted)
+    {
+        uint256 gasBefore = gasleft();
+        (ok, value) = BoundedCall.word(target, data, BoundedCall.UNBOUNDED, readOnly, reserve);
+        exhausted = !ok && BoundedCall.exhausted(gasBefore, reserve);
     }
 
     function delegated(address target, bytes memory data) external returns (bool) {
@@ -262,6 +277,56 @@ contract BoundedCallTest is Test {
         );
         assertEq(harness.delegatedValue(), 77);
         assertEq(target.counter(), 0);
+    }
+
+    function testUnboundedWordForwardsBeyondAnyFixedBudget() public {
+        for (uint256 mode; mode < 2; ++mode) {
+            (bool ok, uint256 value, bool exhausted) =
+                harness.unbounded(address(target), abi.encodeCall(target.burn, (BUDGET * 4)), mode == 0, 50_000);
+            assertTrue(ok);
+            assertEq(value, 42);
+            assertFalse(exhausted);
+        }
+    }
+
+    function testUnboundedExhaustionIsDetectedAndParentKeepsReserve() public {
+        for (uint256 mode; mode < 2; ++mode) {
+            (bool ok, uint256 value, bool exhausted) = harness.unbounded{gas: 1_000_000}(
+                address(target), abi.encodeCall(target.exhaust, ()), mode == 0, 50_000
+            );
+            assertFalse(ok);
+            assertEq(value, 0);
+            assertTrue(exhausted);
+        }
+    }
+
+    function testUnboundedEarlyRevertIsNotExhaustion() public {
+        for (uint256 mode; mode < 2; ++mode) {
+            (bool ok, uint256 value, bool exhausted) = harness.unbounded{gas: 1_000_000}(
+                address(target), _data(abi.encode(uint256(1)), true, false), mode == 0, 50_000
+            );
+            assertFalse(ok);
+            assertEq(value, 0);
+            assertFalse(exhausted);
+        }
+    }
+
+    function testUnboundedGuardRejectsWhenOnlyTheReserveRemains() public {
+        bytes memory data = _data(abi.encode(uint256(1)), false, true);
+        vm.expectCall(address(target), data, uint64(0));
+        (bool ok, bytes memory reason) = address(harness).call{gas: 50_000}(
+            abi.encodeCall(harness.unbounded, (address(target), data, false, uint256(50_000)))
+        );
+        assertFalse(ok);
+        assertEq(reason, abi.encodeWithSelector(BoundedCall.InsufficientQuoteGas.selector));
+        assertEq(target.counter(), 0);
+    }
+
+    function testUnboundedReturndataBombCannotConsumeReservedParentGas() public {
+        (bool ok, uint256 value,) =
+            harness.unbounded{gas: 620_000}(address(target), abi.encodeCall(target.bomb, (false)), true, 50_000);
+        assertFalse(ok);
+        assertEq(value, 0);
     }
 
     function testFuzzGasRequirementUsesCeilingEip150Headroom(uint32 rawLimit, uint32 rawReserve) public pure {

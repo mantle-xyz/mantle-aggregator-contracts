@@ -174,6 +174,13 @@ a matching envelope; pool implementation and supported token behavior are trust
 inputs. Engine independently measures actual execution balances and Router enforces
 net output. Neither a quote nor an Executor return is an output guarantee.
 
+A Quoter's result must not depend on the gas it receives. The JIT baseline quote is not capped,
+so its forward grows with the transaction gas limit: with enough gas a Quoter must return the
+same deterministic quote, and otherwise revert. It must not catch an inner failure and return a
+fallback, or branch on `gasleft()`. The V3 Quoter re-raises every revert other than its own typed
+result, including an out-of-gas pool call; the Moe and PropAMM Quoters make no guarded calls.
+Review this property, including the venue's own quote path, before registering a new adapter.
+
 V3 swap callbacks arrive at Engine, which checks phase and sender before forwarding
 to the active Executor. The Executor checks its configured selector and positive
 input-side/nonpositive output-side delta, then uses StepContext's cumulative budget.
@@ -192,7 +199,8 @@ checks every balance delta, so Engine dust is never exposed. A quote can succeed
 reverts, for example when a token blocks the pool; once the winner is fixed there is no fallback
 to the baseline, so the whole route reverts. PropAMM's upgradeable Factory (active-pool pointer)
 and PricingTarget (publication freshness) are governed outside this repository: the user's minimum
-output bounds the exposure, and GUARDIAN can disable the entry. Quote gas is not yet calibrated.
+output bounds the exposure, and GUARDIAN can disable the entry. The registered quote gas (300,000)
+bounds its quote as an optional JIT candidate; as a baseline the quote is not capped.
 
 ## Verification
 

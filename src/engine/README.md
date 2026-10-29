@@ -148,26 +148,62 @@ boundaries and the shared transient storage layout are unchanged by positional e
 
 ## JIT quote gas budgets
 
-The Registry's `quoteGasLimit` caps gas forwarded to the Quoter itself in both STATIC and
-SANDBOX_CALL modes. Sandbox framing does not consume that allowance. Engine calls its sandbox
-directly, then the sandbox calls the Quoter. The gas formula accounts for the inner Quoter call's
-EIP-150 cap, payload-sized memory/copy cost, and fixed framing overhead. The outer self-call
-separately checks its EIP-150 cap and retains `QUOTE_GAS_RESERVE`.
+A JIT instruction quotes its baseline (candidate 0) first and its optional candidates after it.
+The two are budgeted differently because their failures have different consequences.
+
+**Baseline: not capped.** A failed baseline quote always reverts the whole transaction, so a gas
+cap cannot change which route executes; it can only make the transaction need more gas than the
+quote uses. The baseline quote therefore forwards all remaining gas except `QUOTE_GAS_RESERVE`
+and the call overhead (EIP-150 may keep 1/64 more). In SANDBOX_CALL mode the sandbox forwards
+its own remaining gas to the Quoter the same way. A baseline that reverts quickly or returns
+malformed data reverts with `QuoteFailed`. A baseline that consumes its whole forward ran out
+of transaction gas and reverts with `InsufficientQuoteGas()`: Engine compares the gas left after
+the call with what remains when a child uses everything it was given, and the sandbox reports
+the same condition through its exact four-byte error. An `INVALID` opcode consumes all gas and
+is reported the same way. The baseline's registered `quoteGasLimit` is still validated at use
+(nonzero and at most `MAX_QUOTE_GAS`) but does not bound its quote.
+
+**Optional candidates: capped.** The Registry's `quoteGasLimit` caps gas forwarded to the Quoter
+itself in both STATIC and SANDBOX_CALL modes. Sandbox framing does not consume that allowance.
+Engine calls its sandbox directly, then the sandbox calls the Quoter. The gas formula accounts
+for the inner Quoter call's EIP-150 cap, payload-sized memory/copy cost, and fixed framing
+overhead. The outer self-call separately checks its EIP-150 cap and retains `QUOTE_GAS_RESERVE`.
 These allowances reserve gas; unused gas returns to the caller, rather than being charged as a fee.
 
-Each bounded quote call checks available gas **after** calldata encoding. Insufficient transaction
+Each capped quote call checks available gas **after** calldata encoding. Insufficient transaction
 gas reverts with `InsufficientQuoteGas()` instead of silently skipping a viable candidate. The
-sandbox checks again before calling the Quoter and propagates its own budget error. A Quoter
-that actually reverts, exhausts its configured cap or returns malformed data remains a failed quote:
-a baseline failure reverts, while an optional candidate is skipped. Quoter revert data cannot spoof
-the Engine's budget error or the sandbox result. All sandbox state changes still roll back.
-This distinguishes the design's Section 8.1 candidate "over gas" case from a transaction that
-cannot provide the registered evaluation budget; the latter must not silently exclude a candidate.
+sandbox checks again before calling the Quoter and propagates its own budget error. A candidate
+Quoter that actually reverts, exhausts its configured cap or returns malformed data is skipped.
+Quoter revert data cannot spoof the Engine's budget error or the sandbox result. All sandbox
+state changes still roll back. This distinguishes the design's Section 8.1 candidate "over gas"
+case from a transaction that cannot provide the registered evaluation budget; the latter must
+not silently exclude a candidate.
+
+The exhaustion check is diagnostic and recognizes only a Quoter that consumes its forward in its
+own frame (or in the sandbox's). If a pool called by the Quoter runs out of gas and the Quoter
+bubbles that revert, the Quoter frame returns its EIP-150 share and the failure reports as
+`QuoteFailed`. Conversely a Quoter that halts exceptionally (`INVALID`, a state write under
+STATICCALL) consumes all gas at every limit and always reports `InsufficientQuoteGas`. Both
+errors revert; off-chain callers should re-simulate at the block gas limit to tell them apart.
+
+**Admission requirement.** Because the baseline's forward now grows with the transaction gas
+limit, a baseline Quoter's result must not depend on the gas it receives: with enough gas it
+returns the deterministic quote, otherwise it reverts. A Quoter that catches an inner failure
+and returns a fallback, or that branches on `gasleft()`, would let whoever sets the gas limit
+change the baseline and therefore the winner. The current Quoters satisfy this: V3 re-raises
+every revert other than its own `QuoteResult`, and the others make no guarded calls. New
+adapters must be reviewed for it before registration (see the adapter README).
+
+Together these keep the outcome independent of the transaction gas limit: below the gas a route
+needs, it reverts; at or above it, the same candidates are compared. A gas estimate found by
+binary search therefore never lands on a cheaper, degraded execution, and it is driven by the
+gas the baseline actually uses, not by its registered cap.
 
 The framing allowance targets the direct Engine sandbox ABI and Prague compiler pipeline.
 Changes to that path require rechecking its gas bounds. `test/engine/QuoteGas.t.sol` exercises
 direct Engine calls near the 2,000,000-gas configured maximum, the largest allowed route payload,
-underfunded transactions, over-budget Quoters and spoofed budget errors.
+uncapped and exhausted baselines, underfunded transactions, over-budget Quoters and spoofed
+budget errors.
 
 ## Per-hop execution events
 

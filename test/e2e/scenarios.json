@@ -2151,10 +2151,9 @@
       "amountIn": "1000000",
       "nativeIn": false,
       "nativeOut": false,
-      "mutation": "quote_gas",
-      "quoteGas": {
-        "gasLimit": 1000000,
-        "quoted": []
+      "mutation": "baseline_uncapped",
+      "uncappedBaseline": {
+        "transactionGas": 1000000
       }
     },
     {
@@ -2217,18 +2216,6 @@
       "childOog": {
         "adapter": "gasMutable",
         "optional": true
-      }
-    },
-    {
-      "id": "gas-adjacent-baseline",
-      "recipe": "gas-baseline-budget",
-      "amountIn": "1000000",
-      "nativeIn": false,
-      "nativeOut": false,
-      "mutation": "gas_adjacent",
-      "quoteGas": {
-        "gasLimit": 1000000,
-        "quoted": []
       }
     },
     {

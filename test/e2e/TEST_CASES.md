@@ -1,6 +1,6 @@
 # Deployment-to-settlement E2E test cases
 
-This catalog specifies executable acceptance cases and their evidence. All 106 current cases execute against real pools on an owned local Mantle fork. It also records unimplemented acceptance cases separately so a pass cannot be mistaken for complete production release acceptance.
+This catalog specifies executable acceptance cases and their evidence. All 105 current cases execute against real pools on an owned local Mantle fork. It also records unimplemented acceptance cases separately so a pass cannot be mistaken for complete production release acceptance.
 
 ## Test baseline and common prerequisites
 
@@ -595,9 +595,9 @@ All cases inherit the prerequisites and shared assertions above. Each run's repo
 
 **Evidence:** Mined transaction identity and gas limit, exact submitted bytes, pre/post accounting, complete error data for rejection, and same-case successful recovery where applicable. Resource counts are independently read from packed bytes and checked against the live Engine getter. Gas cases retain the failed call trace and expected quote prefix.
 
-## E2E-63 — Insufficient baseline evaluation budget (`gas-baseline-budget`)
+## E2E-63 — Uncapped baseline evaluation budget (`gas-baseline-budget`)
 
-**Procedure and expected result:** A real Agni JIT route is first simulated with sufficient gas. Submit with 1,000,000 transaction gas against its registered 20,000,000 quote budget. Exact InsufficientQuoteGas(), no quoter or swap dispatch, rollback and normal-budget recovery are required.
+**Procedure and expected result:** Submit a real Agni-only JIT route with 1,000,000 transaction gas against Agni's registered 20,000,000 quote budget, read from the live Registry. The baseline quote is not capped, so the route must settle. The trace must show exactly one successful Agni quote that was forwarded less than the registered budget. (Before the uncapped baseline, this case required exact InsufficientQuoteGas().)
 
 **Evidence:** Mined transaction identity and gas limit, exact submitted bytes, pre/post accounting, complete error data for rejection, and same-case successful recovery where applicable. Resource counts are independently read from packed bytes and checked against the live Engine getter. Gas cases retain the failed call trace and expected quote prefix.
 
@@ -611,39 +611,37 @@ All cases inherit the prerequisites and shared assertions above. Each run's repo
 
 ### E2E-65: `child-oog-static-baseline`
 
-**Procedure and expected result:** A test-only quoter exhausts the registered 100,000 gas STATICCALL budget. Exact QuoteFailed(0,8), no swap dispatch, full observed rollback, and disarmed real-pool recovery are required.
+**Procedure and expected result:** As the uncapped baseline, a test-only quoter exhausts all gas forwarded by STATICCALL, more than its registered 100,000. Exact InsufficientQuoteGas(), no swap dispatch, full observed rollback, and disarmed real-pool recovery are required.
 
-**Evidence:** Exact mined request/receipt, observed token/native/allowance/pool state, guard reset, complete error data, and call traces where applicable. Child OOG requires gas == gasUsed == registered budget and the expected CALL/STATICCALL mode; an ordinary revert cannot pass. Adjacent cases retain all bounded search probes, bind them to the unchanged calldata, and require both mined endpoints.
+**Evidence:** Exact mined request/receipt, observed token/native/allowance/pool state, guard reset, complete error data, and call traces where applicable. Child OOG requires gas == gasUsed (the registered budget for an optional candidate, more than it for an uncapped baseline) and the expected CALL/STATICCALL mode; an ordinary revert cannot pass. Adjacent cases retain all bounded search probes, bind them to the unchanged calldata, and require both mined endpoints.
 
 ### E2E-66: `child-oog-static-optional`
 
 **Procedure and expected result:** A real Classic baseline quote succeeds before the test quoter exhausts its 100,000 gas STATICCALL budget. The Router must settle through candidate zero, with full accounting. A second disarmed transaction proves the fixture recovers.
 
-**Evidence:** Exact mined request/receipt, observed token/native/allowance/pool state, guard reset, complete error data, and call traces where applicable. Child OOG requires gas == gasUsed == registered budget and the expected CALL/STATICCALL mode; an ordinary revert cannot pass. Adjacent cases retain all bounded search probes, bind them to the unchanged calldata, and require both mined endpoints.
+**Evidence:** Exact mined request/receipt, observed token/native/allowance/pool state, guard reset, complete error data, and call traces where applicable. Child OOG requires gas == gasUsed (the registered budget for an optional candidate, more than it for an uncapped baseline) and the expected CALL/STATICCALL mode; an ordinary revert cannot pass. Adjacent cases retain all bounded search probes, bind them to the unchanged calldata, and require both mined endpoints.
 
 ### E2E-67: `child-oog-mutable-baseline`
 
-**Procedure and expected result:** The Engine sandbox CALL forwards exactly 100,000 gas to test adapter 9. Child OOG becomes exact QuoteFailed(0,9), with no dispatch and full rollback. Disarmed recovery quotes and executes the real Classic pool.
+**Procedure and expected result:** As the uncapped baseline, the Engine sandbox CALL forwards its remaining gas, more than the registered 100,000, to test adapter 9. Child OOG becomes exact InsufficientQuoteGas() reported by the sandbox, with no dispatch and full rollback. Disarmed recovery quotes and executes the real Classic pool.
 
-**Evidence:** Exact mined request/receipt, observed token/native/allowance/pool state, guard reset, complete error data, and call traces where applicable. Child OOG requires gas == gasUsed == registered budget and the expected CALL/STATICCALL mode; an ordinary revert cannot pass. Adjacent cases retain all bounded search probes, bind them to the unchanged calldata, and require both mined endpoints.
+**Evidence:** Exact mined request/receipt, observed token/native/allowance/pool state, guard reset, complete error data, and call traces where applicable. Child OOG requires gas == gasUsed (the registered budget for an optional candidate, more than it for an uncapped baseline) and the expected CALL/STATICCALL mode; an ordinary revert cannot pass. Adjacent cases retain all bounded search probes, bind them to the unchanged calldata, and require both mined endpoints.
 
 ### E2E-68: `child-oog-mutable-optional`
 
 **Procedure and expected result:** A real Classic baseline precedes the sandbox-mode test candidate. The inner CALL must consume its entire registered budget with an out-of-gas trace error. The optional failure is skipped, baseline settlement succeeds, and the disarmed fixture recovers.
 
-**Evidence:** Exact mined request/receipt, observed token/native/allowance/pool state, guard reset, complete error data, and call traces where applicable. Child OOG requires gas == gasUsed == registered budget and the expected CALL/STATICCALL mode; an ordinary revert cannot pass. Adjacent cases retain all bounded search probes, bind them to the unchanged calldata, and require both mined endpoints.
+**Evidence:** Exact mined request/receipt, observed token/native/allowance/pool state, guard reset, complete error data, and call traces where applicable. Child OOG requires gas == gasUsed (the registered budget for an optional candidate, more than it for an uncapped baseline) and the expected CALL/STATICCALL mode; an ordinary revert cannot pass. Adjacent cases retain all bounded search probes, bind them to the unchanged calldata, and require both mined endpoints.
 
-### E2E-69: `gas-adjacent-baseline`
+### E2E-69: `gas-adjacent-baseline` (retired)
 
-**Procedure and expected result:** Binary-search an unchanged Agni request on the same state between 1,000,000 and 29,000,000 gas. Every failed probe must return exact InsufficientQuoteGas, not OOG or another revert. Mine the lower endpoint as a failure and, without changing calldata or approvals, mine the upper endpoint exactly one gas higher as a success.
-
-**Evidence:** Exact mined request/receipt, observed token/native/allowance/pool state, guard reset, complete error data, and call traces where applicable. Child OOG requires gas == gasUsed == registered budget and the expected CALL/STATICCALL mode; an ordinary revert cannot pass. Adjacent cases retain all bounded search probes, bind them to the unchanged calldata, and require both mined endpoints.
+Retired with the uncapped baseline quote. There is no baseline admission threshold left to bracket: below the gas a baseline-only route needs, the transaction may fail inside the quote (InsufficientQuoteGas) or later in execution (plain out of gas), and both revert. The number is kept so later case numbers stay stable.
 
 ### E2E-70: `gas-adjacent-optional`
 
 **Procedure and expected result:** Search the same adjacent endpoints for Classic baseline plus optional Agni. The failed mined trace must show the completed Classic quote, no Agni quote and no swap dispatch. The next nonce uses identical calldata and one more gas, and settles with independent winner/accounting checks.
 
-**Evidence:** Exact mined request/receipt, observed token/native/allowance/pool state, guard reset, complete error data, and call traces where applicable. Child OOG requires gas == gasUsed == registered budget and the expected CALL/STATICCALL mode; an ordinary revert cannot pass. Adjacent cases retain all bounded search probes, bind them to the unchanged calldata, and require both mined endpoints.
+**Evidence:** Exact mined request/receipt, observed token/native/allowance/pool state, guard reset, complete error data, and call traces where applicable. Child OOG requires gas == gasUsed (the registered budget for an optional candidate, more than it for an uncapped baseline) and the expected CALL/STATICCALL mode; an ordinary revert cannot pass. Adjacent cases retain all bounded search probes, bind them to the unchanged calldata, and require both mined endpoints.
 
 
 ## Malformed route and authorization RPC cases
@@ -815,7 +813,7 @@ Items marked implemented have executable cases above. Remaining and partial item
 | NEXT-07 / high (implemented: E2E-35) | Merge two WMNT outputs, split the merged slot at 4000 bps plus remainder, settle two USDT terminals with a 25 bps policy | Frozen merged base, remainders, repeated LB pool deltas, terminal sum and one final fee reconcile |
 | NEXT-08 / high (partial: E2E-51..62) | Submit zero/one/max/max+1 instruction, candidate, merge-member, route-byte and quote-gas limits | Legal boundaries execute; illegal limits fail at the intended validation boundary with exact errors and rollback |
 | NEXT-09 / high (partial: E2E-71..84) | Exercise malformed token indices, overlapping/consumed slots, invalid bps, missing terminal output and noncanonical payloads | Intended decoder/semantic error per corruption; funds and allowances revert; valid follow-up succeeds |
-| NEXT-10 / high (partial: E2E-63..70 child OOG and parent-budget boundaries) | Force quote gas exhaustion/reserve boundary for baseline and optional candidates | Baseline failure and optional skip follow spec; settlement reserve remains sufficient; no successful pass caused by unexercised failure |
+| NEXT-10 / high (partial: E2E-63..70 child OOG and parent-budget boundaries; E2E-69 retired) | Force quote gas exhaustion/reserve boundary for baseline and optional candidates | Baseline failure and optional skip follow spec; settlement reserve remains sufficient; no successful pass caused by unexercised failure |
 | NEXT-11 / high (partial: E2E-85..96) | Exercise authorized and unauthorized entrypoints for governance, operator, guardian and registry guardian | Unauthorized role/state changes fail; authorized lifecycle remains usable; permissions verified across replacement operations |
 | NEXT-12 / high (implemented: E2E-42/43/44/45) | Deadline equality/+1 second and net-minimum equality/+1 unit under a 25 bps policy | Exact mined timestamps, exact revert arguments, rollback and same-case recovery |
 | NEXT-13 / medium | Submit native underpayment, zero value for native input, and account balance below input+gas | Contract-level failures distinguished from RPC pre-mining rejection; unmined request consumes no nonce/state |
@@ -837,7 +835,7 @@ Passing this catalog supports deployment-to-settlement compatibility at the stat
 
 ## Resource and gas scope limits
 
-The maximum-byte route proves decoder admission and successful real settlement with a zero-sized opaque-data branch. It does not prove that an adapter accepts 65 KiB of nonzero-call protocol data, or that maximum counts, payloads and quote costs can all execute together. The one-instruction and two-member merge success paths also appear in earlier cases. One optional candidate has earlier JIT tie/threshold cases. Zero/one-byte route truncations and general settlement-reserve qualification remain future RPC work; child-quoter OOG and adjacent parent admission are covered by E2E-65..70. E2E-63/64 test clearly insufficient parent gas with real production quoters; they do not artificially exhaust the child quote call or locate the minimum executable transaction gas.
+The maximum-byte route proves decoder admission and successful real settlement with a zero-sized opaque-data branch. It does not prove that an adapter accepts 65 KiB of nonzero-call protocol data, or that maximum counts, payloads and quote costs can all execute together. The one-instruction and two-member merge success paths also appear in earlier cases. One optional candidate has earlier JIT tie/threshold cases. Zero/one-byte route truncations and general settlement-reserve qualification remain future RPC work; child-quoter OOG and adjacent parent admission are covered by E2E-65..70. E2E-64 tests clearly insufficient parent gas for an optional candidate, and E2E-63 shows an uncapped baseline settling with less transaction gas than its registered budget, both with real production quoters; they do not artificially exhaust the child quote call or locate the minimum executable transaction gas.
 
 The child-OOG fixtures (adapters 8/9) are explicitly test-only and admitted through delayed governance after normal production bootstrap. Healthy reads forward to the real Classic quoter and executions use the production Classic executor. They do not demonstrate spontaneous OOG at a real venue. The adjacent gas thresholds qualify only the pinned request, state, bytecode, EVM and gas schedule. They are not portable production gas recommendations or a proof of minimum settlement reserve under every route.
 

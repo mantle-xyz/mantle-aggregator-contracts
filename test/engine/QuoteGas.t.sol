@@ -70,7 +70,7 @@ contract EngineQuoteGasTest is RouterTestBase {
         v2.configure(11_000, 11_000);
     }
 
-    function testSandboxAndStaticBaselineReceiveConfiguredGas() public {
+    function testSandboxAndStaticBaselineReceiveAtLeastConfiguredGas() public {
         bytes memory data = abi.encode(address(v), uint8(0));
         assertDirectQuoteFits(data);
         ExecutionReceipt memory sandbox = run(baselineRoute(2, data), 1000, 1100);
@@ -102,12 +102,88 @@ contract EngineQuoteGasTest is RouterTestBase {
         assertEq(v.calls(), 2);
     }
 
-    function testConfiguredBudgetStillCapsSandboxAndStaticBaseline() public {
+    function testBaselineQuoteIsNotCappedByRegisteredBudget() public {
         setGasQuoter(address(new GasBudgetQuoter(QUOTE_GAS + 10_000)));
+        bytes memory data = abi.encode(address(v), uint8(0));
+        for (uint16 id = 2; id <= 3; ++id) {
+            ExecutionReceipt memory result = run(baselineRoute(id, data), 1000, 1100);
+            assertEq(result.netAmountOut, 1100);
+        }
+        assertEq(v.calls(), 2);
+    }
+
+    function testBaselineNeedsOnlyTheGasItUses() public {
+        // The registered cap is the Engine maximum; the old precheck needed more than this transaction.
+        setGasQuoter(address(new GasBudgetQuoter(50_000)));
+        bytes memory data = abi.encode(address(v), uint8(0));
+        for (uint16 id = 2; id <= 3; ++id) {
+            (bool ok, bytes memory reason) = swapWithGas(baselineRoute(id, data), 1_000_000);
+            assertTrue(ok, string(reason));
+        }
+        assertLt(1_000_000, BoundedCall.gasRequired(QUOTE_GAS, engine.QUOTE_GAS_RESERVE()));
+        assertEq(v.calls(), 2);
+    }
+
+    function testBaselineExhaustingTransactionGasRevertsAsInsufficientGas() public {
+        bytes memory data = abi.encode(address(v), uint8(0));
+        for (uint16 id = 2; id <= 3; ++id) {
+            assertTransactionGasRejected(baselineRoute(id, data), 1_500_000);
+        }
+        assertEq(v.calls(), 0);
+    }
+
+    function testQuoterCannotSpoofInsufficientGasAsBaseline() public {
+        setGasQuoter(address(new GasErrorQuoter()));
         bytes memory data = abi.encode(address(v), uint8(0));
         for (uint16 id = 2; id <= 3; ++id) {
             vm.expectRevert(abi.encodeWithSelector(RouterEngine.QuoteFailed.selector, uint16(0), id));
             run(baselineRoute(id, data), 1000, 1);
+        }
+        assertEq(v.calls(), 0);
+    }
+
+    function testMaximumPayloadOptionalSandboxCandidateKeepsItsBudget() public {
+        // Baseline (Classic mock, 68 bytes) plus a sandbox candidate padded to the maximum route size.
+        v.configure(10_000, 10_000);
+        bytes memory base = abi.encode(address(v), uint8(0));
+        bytes memory data = bytes.concat(abi.encode(address(v2), uint8(0)), new bytes(65_473 - 68 - 64));
+        bytes memory payload = abi.encodePacked(
+            uint16(1), uint16(base.length), base, uint8(1), uint16(2), uint16(data.length), data, uint16(0)
+        );
+        bytes memory route = routeFor(address(a), address(b), payload, 1);
+        assertEq(route.length, engine.MAX_ROUTE_BYTES());
+        ExecutionReceipt memory result = run(route, 1000, 1100);
+        assertEq(result.netAmountOut, 1100);
+        assertEq(v2.calls(), 1);
+        assertEq(v.calls(), 0);
+    }
+
+    function testHeavyBaselineCannotStarveOptionalCandidate() public {
+        // The uncapped baseline uses 1.98M; what remains cannot fund the candidate's 2M cap.
+        for (uint16 baselineId = 2; baselineId <= 3; ++baselineId) {
+            bytes memory data = abi.encode(address(v), uint8(0));
+            bytes memory payload = abi.encodePacked(
+                baselineId,
+                uint16(data.length),
+                data,
+                uint8(1),
+                uint16(5 - baselineId),
+                uint16(data.length),
+                data,
+                uint16(0)
+            );
+            assertTransactionGasRejected(routeFor(address(a), address(b), payload, 1), 3_500_000);
+        }
+        assertEq(v.calls(), 0);
+    }
+
+    function testBaselineExhaustionAtLargeGasLimitReportsInsufficientGas() public {
+        // Above ~3.5M, EIP-150 retains more than the reserve; the sandbox must report exhaustion
+        // itself, or the outer frame would keep two 1/64 shares and classify it as QuoteFailed.
+        setGasQuoter(address(new GasBudgetQuoter(100_000_000)));
+        bytes memory data = abi.encode(address(v), uint8(0));
+        for (uint16 id = 2; id <= 3; ++id) {
+            assertTransactionGasRejected(baselineRoute(id, data), 10_000_000);
         }
         assertEq(v.calls(), 0);
     }
@@ -179,11 +255,14 @@ contract EngineQuoteGasTest is RouterTestBase {
         assertEq(abi.decode(result, (uint256)), 1100);
     }
 
-    function assertTransactionGasRejected(bytes memory route, uint256 gasLimit) private {
+    function swapWithGas(bytes memory route, uint256 gasLimit) private returns (bool ok, bytes memory reason) {
         SwapRequest memory request = swapReq(address(a), address(b), 1000, 1);
         vm.prank(user);
-        (bool ok, bytes memory reason) =
-            address(router).call{gas: gasLimit}(abi.encodeCall(AggregatorRouter.swap, (request, route)));
+        (ok, reason) = address(router).call{gas: gasLimit}(abi.encodeCall(AggregatorRouter.swap, (request, route)));
+    }
+
+    function assertTransactionGasRejected(bytes memory route, uint256 gasLimit) private {
+        (bool ok, bytes memory reason) = swapWithGas(route, gasLimit);
         assertFalse(ok);
         assertEq(reason, abi.encodeWithSelector(BoundedCall.InsufficientQuoteGas.selector));
     }

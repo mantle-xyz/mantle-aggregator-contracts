@@ -145,6 +145,10 @@ class Archive:
             require(len(case_swaps) == 2, 'child OOG recovery missing')
             key = 'childOog' if s['transactionHash'] == case_swaps[0]['transactionHash'] else 'childOogRecovery'
             require(s.get('expectations', {}).get(key) == case['childOog'], 'required child OOG witness missing')
+        if case and case['mutation'] == 'baseline_uncapped':
+            witness = s.get('expectations', {}).get('uncappedBaseline') or {}
+            require(witness.get('transactionGas') == case['uncappedBaseline']['transactionGas'],
+                    'required uncapped baseline witness missing or changed')
         if case and case['mutation'] == 'gas_adjacent':
             require(s.get('expectations', {}).get('gasAdjacent') is not None, 'required gas threshold witness missing')
             if s['expectedError']:
@@ -378,11 +382,21 @@ def mutations(archive):
     add('gas-budget-witness-missing', 'gas-optional-budget',
         lambda c: c['swap']['expectations'].pop('quoteGas'), 'required gas witness', True)
     add('gas-budget-baseline-not-quoted', 'gas-optional-budget', missing_quote, 'gas budget quote prefix', True)
-    add('gas-budget-mined-with-different-limit', 'gas-baseline-budget',
+    add('gas-budget-mined-with-different-limit', 'gas-optional-budget',
         lambda c: c['tx']['transaction'].__setitem__('gas', hex(29000000)), 'transaction identity', True)
-    add('gas-budget-wrong-failure-kind', 'gas-baseline-budget',
+    add('gas-budget-wrong-failure-kind', 'gas-optional-budget',
         lambda c: c['tx']['trace'].__setitem__('output', cast('calldata', 'QuoteFailed(uint16,uint16)', '0', '3')),
         'revert selector', True)
+    add('uncapped-baseline-witness-removed', 'gas-baseline-budget',
+        lambda c: c['swap']['expectations'].pop('uncappedBaseline'), 'required uncapped baseline witness')
+    add('uncapped-baseline-mined-with-different-limit', 'gas-baseline-budget',
+        lambda c: c['tx']['transaction'].__setitem__('gas', hex(29000000)), 'transaction identity')
+    def uncapped_quote(c):
+        target = archive.report['deployment']['adapters']['agni']['quoter']
+        return next(n for n in flatten(c['tx']['trace']) if n.get('to', '').lower() == target)
+    add('uncapped-baseline-funded-at-cap', 'gas-baseline-budget',
+        lambda c: uncapped_quote(c).__setitem__('gas', hex(30_000_000)),
+        'funded at its registered budget')
     def child_node(c):
         name = archive.case[c['swap']['scenario']]['childOog']['adapter']
         target = archive.report['deployment']['adapters'][name]['quoter']
@@ -398,11 +412,11 @@ def mutations(archive):
     add('child-oog-witness-removed', 'child-oog-static-optional',
         lambda c: c['swap']['expectations'].pop('childOog'), 'required child OOG witness')
     add('child-oog-optional-wrong-winner', 'child-oog-mutable-optional', wrong_winner, 'child OOG winner')
-    add('gas-threshold-not-adjacent', 'gas-adjacent-baseline',
+    add('gas-threshold-not-adjacent', 'gas-adjacent-optional',
         lambda c: c['swap']['expectations']['gasAdjacent'].__setitem__('lower', 1_000_000), 'not adjacent')
     add('gas-threshold-witness-removed', 'gas-adjacent-optional',
         lambda c: c['swap']['expectations'].pop('gasAdjacent'), 'required gas threshold witness')
-    add('gas-threshold-missing-probes', 'gas-adjacent-baseline',
+    add('gas-threshold-missing-probes', 'gas-adjacent-optional',
         lambda c: c['swap']['expectations']['gasAdjacent'].__setitem__('probes', []), 'probe endpoints missing')
     add('gas-threshold-wrong-request', 'gas-adjacent-optional',
         lambda c: c['swap']['expectations']['gasAdjacent']['call'].__setitem__('data', '0x'), 'request binding')

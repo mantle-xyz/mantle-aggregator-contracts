@@ -15,6 +15,8 @@ contract EngineErrorPositionsTest is RouterTestBase {
         _expectPrefix(skipFirst);
         vm.expectCall(address(v3), abi.encodeWithSelector(v3.quote.selector), uint64(0));
         vm.expectCall(address(v), abi.encodeWithSelector(v.swap.selector), uint64(0));
+        // Failure 4 halts in the venue, one frame below the quoter, which bubbles the revert while
+        // keeping its own 1/64 share; the uncapped baseline therefore still reports QuoteFailed.
         vm.expectRevert(abi.encodeWithSelector(QUOTE_FAILED, uint16(2), id));
         run(_routeWithPrefix(1, payload, skipFirst), 100, 1);
         _assertRollback();

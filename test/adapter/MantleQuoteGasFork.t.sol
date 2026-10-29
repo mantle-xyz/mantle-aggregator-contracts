@@ -289,7 +289,9 @@ contract MantleQuoteGasForkTest is AdapterTestBase {
         }
         _cool(accesses);
         uint256 beforeGas = gasleft();
-        if (s.cappedSuccess) {
+        // The JIT baseline quote is not capped, so its outcome follows the diagnostic quote. The cap
+        // above only decides whether this source could be quoted as an optional candidate.
+        if (s.success) {
             uint256 beforeOut = IERC20(s.output).balanceOf(RECIPIENT);
             ExecutionReceipt memory receipt =
                 _swap(s.input, s.output, s.amount, s.amountOut, _route(s.input, s.output, id, v.data, true));
@@ -297,10 +299,14 @@ contract MantleQuoteGasForkTest is AdapterTestBase {
             assertEq(receipt.grossAmountOut, s.amountOut, "JIT quote and execution disagree");
             assertEq(IERC20(s.output).balanceOf(RECIPIENT) - beforeOut, s.amountOut);
         } else {
-            (bool ok, bytes memory reason) =
-                address(this).call(abi.encodeCall(this.runFailedBaseline, (s.input, s.output, s.amount, id, v.data)));
+            // Bound the transaction to the diagnostic budget so a gas-limited quote exhausts it.
+            (bool ok, bytes memory reason) = address(this).call{gas: RETRY_GAS}(
+                abi.encodeCall(this.runFailedBaseline, (s.input, s.output, s.amount, id, v.data))
+            );
             s.jitGas = beforeGas - gasleft();
-            assertFalse(ok, "A baseline unavailable at the configured cap unexpectedly executed");
+            assertFalse(ok, "A baseline that failed its diagnostic quote unexpectedly executed");
+            // A gas-limited sample exhausts gas inside the venue; the Quoter bubbles that revert while
+            // keeping its own 1/64 share, so the uncapped baseline still reports QuoteFailed.
             assertEq(bytes4(reason), RouterEngine.QuoteFailed.selector, "Unexpected baseline failure");
             assertEq(IERC20(s.input).balanceOf(USER), s.amount, "Failed baseline must roll back funding");
         }
@@ -362,7 +368,7 @@ contract MantleQuoteGasForkTest is AdapterTestBase {
         vm.serializeString(
             k,
             "measurement",
-            "Existing pool/factory/dependency accounts and storage are cooled before measurement. The freshly deployed local quoter may remain warm; the fixed 50k headroom includes a 2,600-gas target-access allowance before applying the operational ceiling. Gas is the observed external-call cost including caller setup/return-copy overhead, with no refunds subtracted. Each measurement and JIT verification uses an independent guarded self-call frame to release recorder-array memory; that self-call overhead is outside measured gas. 2M probe, 30M diagnostic retry on failure. Empty diagnostic failures consuming at least 95% of the retry budget are gasLimited and excluded from semantic-revert maxima. Suggested cap adds 25% plus 50k headroom rounded up to 50k, subject to a 20M operational ceiling; any gasLimited sample selects that ceiling. This is a bounded operating budget, not a guarantee that all sampled quotes are available or a protocol-wide upper bound. Every sample is re-quoted at the chosen cap and verified through a real Router JIT baseline: available quotes execute; unavailable quotes revert with QuoteFailed and roll back input funding. JIT gas covers the local swap harness including approval and metadata reads; excludes fixture deployment and funding; not a cold user-transaction gas estimate."
+            "Existing pool/factory/dependency accounts and storage are cooled before measurement. The freshly deployed local quoter may remain warm; the fixed 50k headroom includes a 2,600-gas target-access allowance before applying the operational ceiling. Gas is the observed external-call cost including caller setup/return-copy overhead, with no refunds subtracted. Each measurement and JIT verification uses an independent guarded self-call frame to release recorder-array memory; that self-call overhead is outside measured gas. 2M probe, 30M diagnostic retry on failure. Empty diagnostic failures consuming at least 95% of the retry budget are gasLimited and excluded from semantic-revert maxima. Suggested cap adds 25% plus 50k headroom rounded up to 50k, subject to a 20M operational ceiling; any gasLimited sample selects that ceiling. This is a bounded operating budget, not a guarantee that all sampled quotes are available or a protocol-wide upper bound. Every sample is re-quoted at the chosen cap, which decides availability as an optional JIT candidate, and verified through a real Router JIT baseline, whose quote is not capped: diagnostic successes execute; diagnostic failures, including gas-limited samples whose venue exhausts the gas inside a 30M call budget, revert with QuoteFailed and roll back input funding. JIT gas covers the local swap harness including approval and metadata reads; excludes fixture deployment and funding; not a cold user-transaction gas estimate."
         );
         vm.serializeUint(k, "chainId", block.chainid);
         vm.serializeUint(k, "blockNumber", block.number);

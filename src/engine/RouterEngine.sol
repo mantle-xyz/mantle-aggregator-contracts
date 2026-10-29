@@ -53,7 +53,8 @@ contract RouterEngine is IRouterEngine, ReentrancyGuardTransient {
     error InvalidRuntimeSlot(uint256 slot);
     error BalanceMismatch(address token);
     error InexactInput();
-    /// @notice The JIT baseline quote failed at a zero-based route instruction index.
+    /// @notice The JIT baseline quote reverted or returned no word at a zero-based route instruction index.
+    /// @dev A baseline that runs out of transaction gas reverts with `InsufficientQuoteGas()` instead.
     error QuoteFailed(uint16 instructionIndex, uint16 adapterId);
     error QuoteResult(uint256 amountOut);
     error InvalidSandbox();
@@ -215,11 +216,18 @@ contract RouterEngine is IRouterEngine, ReentrancyGuardTransient {
         uint256 amount
     ) private returns (uint256 winner) {
         StepContext.beginQuote();
-        (bool ok, uint256 baseline) = _quote(ins.candidates[0], tokenIn, tokenOut, amount);
-        if (!ok) revert QuoteFailed(instructionIndex, ins.candidates[0].adapterId);
+        // A baseline failure always reverts, so its quote is not capped: a gas limit cannot turn it
+        // into a different outcome. Running out of transaction gas is reported as such.
+        uint256 gasBefore = gasleft();
+        (bool ok, uint256 baseline) = _quote(ins.candidates[0], tokenIn, tokenOut, amount, false);
+        if (!ok) {
+            if (BoundedCall.exhausted(gasBefore, QUOTE_GAS_RESERVE)) revert BoundedCall.InsufficientQuoteGas();
+            revert QuoteFailed(instructionIndex, ins.candidates[0].adapterId);
+        }
         uint256 best = baseline;
+        // Optional candidates keep their registered cap so a gas limit cannot silently skip one.
         for (uint256 i = 1; i < ins.candidates.length; ++i) {
-            (bool candidateOk, uint256 candidateOut) = _quote(ins.candidates[i], tokenIn, tokenOut, amount);
+            (bool candidateOk, uint256 candidateOut) = _quote(ins.candidates[i], tokenIn, tokenOut, amount, true);
             if (candidateOk && candidateOut > best && _eligible(baseline, candidateOut, ins.minImprovementBps)) {
                 best = candidateOut;
                 winner = i;
@@ -233,24 +241,25 @@ contract RouterEngine is IRouterEngine, ReentrancyGuardTransient {
         return candidate > baseline && Math.mulDiv(candidate, 10_000, uint256(10_000) + threshold) >= baseline;
     }
 
-    function _quote(T.Candidate memory c, address input, address output, uint256 amount)
+    function _quote(T.Candidate memory c, address input, address output, uint256 amount, bool bounded)
         private
         returns (bool ok, uint256 value)
     {
         IAdapterRegistry.AdapterEntry memory e = c.entry;
+        uint256 quoteGas = bounded ? e.quoteGasLimit : BoundedCall.UNBOUNDED;
         if (e.quoteMode == IAdapterRegistry.QuoteMode.STATIC) {
             return BoundedCall.word(
                 e.quoter,
                 abi.encodeCall(IProtocolQuoter.quoteExactIn, (input, output, amount, c.data)),
-                e.quoteGasLimit,
+                quoteGas,
                 true,
                 QUOTE_GAS_RESERVE
             );
         }
         return BoundedCall.sandbox(
             address(this),
-            abi.encodeCall(this.quoteSandbox, (e.quoter, input, output, amount, c.data, e.quoteGasLimit)),
-            _sandboxGas(e.quoteGasLimit, c.data.length),
+            abi.encodeCall(this.quoteSandbox, (e.quoter, input, output, amount, c.data, quoteGas)),
+            bounded ? _sandboxGas(quoteGas, c.data.length) : BoundedCall.UNBOUNDED,
             QuoteResult.selector,
             QUOTE_GAS_RESERVE
         );
@@ -275,10 +284,18 @@ contract RouterEngine is IRouterEngine, ReentrancyGuardTransient {
         uint256 gasLimit
     ) external {
         if (msg.sender != address(this) || StepContext.phase() != StepContext.QUOTE || !_reentrancyGuardEntered()) revert InvalidSandbox();
+        uint256 gasBefore = gasleft();
         (bool ok, uint256 out) = BoundedCall.word(
             quoter, abi.encodeCall(IProtocolQuoter.quoteExactIn, (input, output, amount, data)), gasLimit, false, 0
         );
-        if (!ok) revert InvalidSandbox();
+        if (!ok) {
+            // An uncapped baseline that used this frame's whole forward ran out of transaction gas.
+            // BoundedCall.sandbox bubbles this exact error, so the outer frame does not re-classify it.
+            if (gasLimit == BoundedCall.UNBOUNDED && BoundedCall.exhausted(gasBefore, 0)) {
+                revert BoundedCall.InsufficientQuoteGas();
+            }
+            revert InvalidSandbox();
+        }
         revert QuoteResult(out); // revert only this child frame, rolling back quoter/pool effects
     }
 

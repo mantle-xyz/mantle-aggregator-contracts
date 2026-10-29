@@ -324,15 +324,32 @@ class E2ETest(unittest.TestCase):
     def test_child_oog_requires_real_exhaustion_mode_and_full_quote_input(self):
         q, e = '0x'+'11'*20, '0x'+'22'*20
         adapters = {'gasStatic': {'quoter': q, 'executor': e, 'quoteMode': 1, 'quoteGasLimit': 100000}}
-        node = {'to': q, 'type': 'STATICCALL', 'input': '0x12345678', 'gas': hex(100000),
-                'gasUsed': hex(100000), 'output': '0x', 'error': 'out of gas'}
+        # The baseline quote is uncapped: it exhausts a forward larger than the registered budget.
+        node = {'to': q, 'type': 'STATICCALL', 'input': '0x12345678', 'gas': hex(5000000),
+                'gasUsed': hex(5000000), 'output': '0x', 'error': 'out of gas'}
         spec = {'adapter': 'gasStatic', 'optional': False}
         quote_gas.child_trace({'calls': [node]}, spec, adapters, ['0x12345678'], '0x87654321', '0x12345678', '0x87654321')
-        for field, value in [('error', 'execution reverted'), ('gasUsed', hex(99999)),
-                             ('gas', hex(99999)), ('type', 'CALL'), ('input', '0x12345678ff')]:
+        for field, value in [('error', 'execution reverted'), ('gasUsed', hex(4999999)),
+                             ('type', 'CALL'), ('input', '0x12345678ff')]:
             with self.subTest(field=field), self.assertRaises(RuntimeError):
                 quote_gas.child_trace({'calls': [dict(node, **{field: value})]}, spec, adapters,
                                       ['0x12345678'], '0x87654321', '0x12345678', '0x87654321')
+        capped = dict(node, gas=hex(100000), gasUsed=hex(100000))
+        with self.assertRaisesRegex(RuntimeError, 'uncapped baseline forward'):
+            quote_gas.child_trace({'calls': [capped]}, spec, adapters,
+                                  ['0x12345678'], '0x87654321', '0x12345678', '0x87654321')
+
+    def test_uncapped_baseline_requires_successful_quote_below_registered_budget(self):
+        q = '0x' + '11' * 20
+        node = {'to': q, 'type': 'STATICCALL', 'input': '0x12345678', 'gas': hex(900000),
+                'gasUsed': hex(150000), 'output': '0x' + (7).to_bytes(32, 'big').hex()}
+        quote_gas.uncapped_trace({'calls': [node]}, q, '0x12345678', 20000000)
+        for bad, message in [({'calls': []}, 'missing'), ({'calls': [node, node]}, 'missing or repeated'),
+                             ({'calls': [dict(node, error='out of gas')]}, 'did not succeed'),
+                             ({'calls': [dict(node, output='0x' + '00' * 32)]}, 'did not succeed'),
+                             ({'calls': [dict(node, gas=hex(20000000))]}, 'registered budget')]:
+            with self.subTest(message=message), self.assertRaisesRegex(RuntimeError, message):
+                quote_gas.uncapped_trace(bad, q, '0x12345678', 20000000)
 
     def setUp(self):
         self.config = json.loads((ROOT / 'test/e2e/scenarios.json').read_text())
@@ -401,6 +418,17 @@ class E2ETest(unittest.TestCase):
             config = copy.deepcopy(self.config)
             config['scenarios'] = [dict(original, quoteGas=gas)]
             with self.assertRaises(RuntimeError):
+                runner.validate_scenarios(config, None)
+
+    def test_uncapped_baseline_catalog_fails_closed(self):
+        original = next(c for c in self.config['scenarios'] if c['id'] == 'gas-baseline-budget')
+        self.assertEqual(original['mutation'], 'baseline_uncapped')
+        for fields in [{'uncappedBaseline': {}}, {'uncappedBaseline': {'transactionGas': 29000000}},
+                       {'uncappedBaseline': {'transactionGas': 1000000, 'quoted': []}},
+                       {'recipe': 'gas-optional-budget'}, {'nativeIn': True}, {'mutation': None}]:
+            config = copy.deepcopy(self.config)
+            config['scenarios'] = [dict(original, **fields)]
+            with self.subTest(fields=fields), self.assertRaises(RuntimeError):
                 runner.validate_scenarios(config, None)
 
     def test_single_route_matches_published_packed_fields(self):

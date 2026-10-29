@@ -7,6 +7,7 @@ import {MantleForkOracleBase, IAdapterRegistry} from "./MantleForkOracleBase.sol
 import {V3Executor, V3Quoter} from "../../src/adapter/V3Adapter.sol";
 import {AdapterBase} from "../../src/adapter/AdapterBase.sol";
 import {RouterEngine} from "../../src/engine/RouterEngine.sol";
+import {BoundedCall} from "../../src/engine/libraries/BoundedCall.sol";
 import {SwapRequest} from "../../src/interfaces/RouterTypes.sol";
 
 /// @dev Uniswap v3-periphery QuoterV2 ABI, shared by the PancakeSwap-v3 style forks.
@@ -265,6 +266,8 @@ contract AdapterMantleForkV3OracleTest is MantleForkOracleBase {
 
     /// @dev V3Quoter writes transient state, so a STATIC registration makes the JIT quote fail closed. The
     ///      SANDBOX_CALL registration of the same pair first pays the official quote on the same JIT route.
+    ///      The write halts the STATICCALL, which consumes the whole uncapped baseline forward, so the
+    ///      failure reports as InsufficientQuoteGas rather than QuoteFailed.
     function testForkV3StaticRegistrationFailsClosed() public {
         _setup(_agni());
         bytes memory data = abi.encodePacked(uint24(500));
@@ -282,7 +285,7 @@ contract AdapterMantleForkV3OracleTest is MantleForkOracleBase {
             WMNT,
             1e6,
             _route(USDC, WMNT, staticId, data, true),
-            abi.encodeWithSelector(RouterEngine.QuoteFailed.selector, 0, staticId)
+            abi.encodeWithSelector(BoundedCall.InsufficientQuoteGas.selector)
         );
     }
 

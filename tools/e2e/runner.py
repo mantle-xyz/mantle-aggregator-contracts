@@ -46,7 +46,7 @@ ERRORS = {'minimum': 'MinOutNotMet(uint256,uint256)', 'expired': 'DeadlineExpire
           'malformed': 'MalformedRoute(uint256)', 'quote_baseline': 'QuoteFailed(uint16,uint16)',
           'minimum_one_above': 'MinOutNotMet(uint256,uint256)', 'deadline_one_late': 'DeadlineExpired()',
           'winner_failure': 'ExecutorFailed(uint16,uint8,uint16)',
-          'child_oog_baseline': 'QuoteFailed(uint16,uint16)', 'gas_adjacent': 'InsufficientQuoteGas()',
+          'child_oog_baseline': 'InsufficientQuoteGas()', 'gas_adjacent': 'InsufficientQuoteGas()',
           'quote_gas': 'InsufficientQuoteGas()', 'resource_limit': 'ResourceLimit()', 'resource_malformed': 'MalformedRoute(uint256)'}
 
 
@@ -138,7 +138,7 @@ def validate_scenarios(config, selection):
     require(all(re.fullmatch(r'[a-z][a-z0-9-]*', i) for i in ids), 'invalid scenario ID')
     for c in cases:
         require(c['recipe'] in config['recipes'] and 0 < int(c['amountIn']) < 2**256, 'invalid recipe or amount')
-        require(c['mutation'] in set(ERRORS) | {None, 'fee', 'sequence', 'minimum_exact', 'deadline_equal', 'child_oog_optional', 'route_corruption', 'authorization', 'upgrade', 'delay', 'safe'}, 'unknown mutation')
+        require(c['mutation'] in set(ERRORS) | {None, 'fee', 'sequence', 'minimum_exact', 'deadline_equal', 'child_oog_optional', 'baseline_uncapped', 'route_corruption', 'authorization', 'upgrade', 'delay', 'safe'}, 'unknown mutation')
         require(type(c['nativeIn']) is bool and type(c['nativeOut']) is bool, 'invalid native flags')
         if 'feeBps' in c:
             require(type(c['feeBps']) is int and 1 <= c['feeBps'] <= 9999
@@ -197,6 +197,15 @@ def validate_scenarios(config, selection):
                     and not c['nativeIn'] and not c['nativeOut'], 'invalid child OOG route')
         else:
             require('childOog' not in c, 'unexpected child OOG witness')
+        if c['mutation'] == 'baseline_uncapped':
+            spec = c.get('uncappedBaseline', {})
+            instructions = config['recipes'][c['recipe']]['instructions']
+            require(set(spec) == {'transactionGas'} and type(spec['transactionGas']) is int
+                    and 100000 <= spec['transactionGas'] < 29000000 and len(instructions) == 1
+                    and instructions[0].get('jit') and len(candidates(instructions[0])) == 1
+                    and not c['nativeIn'] and not c['nativeOut'], 'invalid uncapped baseline scenario')
+        else:
+            require('uncappedBaseline' not in c, 'unexpected uncapped baseline witness')
         boundary = c.get('resourceBoundary')
         if boundary is not None:
             require(isinstance(boundary, dict) and boundary.get('dimension') in resources.GETTERS
@@ -782,6 +791,16 @@ class Runner:
                     and all(not n.get('error') and len(words(n.get('output', '0x'))) == 1
                             and words(n['output'])[0] > 0 for n in calls),
                     'resource candidate quote trace incomplete or failed')
+        uncapped = expectations.get('uncappedBaseline')
+        if uncapped:
+            require(expected_error is None and req.get('transactionGas') == uncapped['transactionGas']
+                    and uncapped['transactionGas'] < uncapped['quoteGasLimit'], 'uncapped baseline budget was not exercised')
+            trace = self.rpc('debug_traceTransaction', [receipt['transactionHash'], {'tracer': 'callTracer'}])
+            self.report['transactions'][-1]['trace'] = trace
+            quote_input = self.abi('quoteExactIn(address,address,uint256,bytes)', req['tokenIn'], req['tokenOut'],
+                                   req['amountIn'], '0x' + self.adapters[uncapped['adapter']]['data'])
+            quote_gas.uncapped_trace(trace, self.adapters[uncapped['adapter']]['quoter'], quote_input,
+                                     uncapped['quoteGasLimit'])
         child = expectations.get('childOog')
         if child:
             if expected_error is None:
@@ -952,12 +971,22 @@ class Runner:
             recipe, req, route = self.prepare(case)
             self.send(self.accounts[0], self.gas_control, self.abi('setArmed(bool)', 'true'), label='arm-child-oog')
             spec = case['childOog']
+            # An optional candidate is skipped at its registered cap; the uncapped baseline
+            # consumes the whole forward and reverts the transaction as out of quote gas.
             self.swap(recipe, req, route, None if spec['optional'] else ERRORS[mutation],
-                      None if spec['optional'] else [0, self.adapters[spec['adapter']]['id']],
-                      expectations={'childOog': spec})
+                      None if spec['optional'] else [], expectations={'childOog': spec})
             self.send(self.accounts[0], self.gas_control, self.abi('setArmed(bool)', 'false'), label='disarm-child-oog')
             recipe, req, route = self.prepare(case)
             self.swap(recipe, req, route, expectations={'childOogRecovery': spec})
+            return
+        if mutation == 'baseline_uncapped':
+            recipe, req, route = self.prepare(case)
+            name = candidates(recipe['instructions'][0])[0]
+            registered = words(self.view(self.registry, 'getAdapter(uint16)', self.adapters[name]['id']))[3]
+            spec = dict(case['uncappedBaseline'], adapter=name, quoteGasLimit=registered)
+            require(spec['transactionGas'] < registered, 'uncapped baseline must run below its registered quote budget')
+            req['transactionGas'] = spec['transactionGas']
+            self.swap(recipe, req, route, expectations={'uncappedBaseline': spec})
             return
         if mutation == 'gas_adjacent':
             recipe, req, route = self.prepare(case)

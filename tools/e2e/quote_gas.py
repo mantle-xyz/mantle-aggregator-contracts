@@ -22,9 +22,16 @@ def child_trace(trace, spec, adapters, quote_inputs, swap_input, quote_selector,
             'child OOG quote mode mismatch')
     require('out of gas' in exhausted.get('error', '').lower()
             and exhausted.get('output', '0x') == '0x'
-            and int(exhausted['gas'], 16) == fixture['quoteGasLimit']
-            and int(exhausted['gasUsed'], 16) == fixture['quoteGasLimit'],
-            'child quoter did not exhaust its registered gas budget')
+            and int(exhausted['gasUsed'], 16) == int(exhausted['gas'], 16),
+            'child quoter did not exhaust its forwarded gas')
+    if spec['optional']:
+        # Optional candidates are quoted with exactly their registered budget.
+        require(int(exhausted['gas'], 16) == fixture['quoteGasLimit'],
+                'child quoter did not exhaust its registered gas budget')
+    else:
+        # The baseline quote is not capped; it receives the transaction's remaining gas.
+        require(int(exhausted['gas'], 16) > fixture['quoteGasLimit'],
+                'child quoter did not exhaust an uncapped baseline forward')
     if spec['optional']:
         require(not quotes[0].get('error') and len(words(quotes[0].get('output', '0x'))) == 1
                 and words(quotes[0]['output'])[0] > 0, 'child OOG baseline quote did not succeed')
@@ -36,6 +43,16 @@ def child_trace(trace, spec, adapters, quote_inputs, swap_input, quote_selector,
         require(dispatch[0]['to'].lower() == adapters['moeClassic']['executor']
                 and dispatch[0]['input'] == swap_input and not dispatch[0].get('error'),
                 'child OOG did not execute healthy baseline')
+
+
+def uncapped_trace(trace, quoter, quote_input, registered):
+    """The baseline quote succeeded although the transaction could not fund its registered budget."""
+    quotes = [n for n in flatten(trace) if n.get('to', '').lower() == quoter.lower() and n.get('input') == quote_input]
+    require(len(quotes) == 1, 'uncapped baseline quote missing or repeated')
+    quote = quotes[0]
+    require(not quote.get('error') and len(words(quote.get('output', '0x'))) == 1 and words(quote['output'])[0] > 0,
+            'uncapped baseline quote did not succeed')
+    require(int(quote['gas'], 16) < registered, 'uncapped baseline quote was funded at its registered budget')
 
 
 def adjacent(witness, gas_limit, failed):

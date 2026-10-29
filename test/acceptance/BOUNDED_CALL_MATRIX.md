@@ -33,6 +33,26 @@ production Router. BoundedCall.sandbox trusts its target; the fixture's four-byt
 gas error does not establish that an arbitrary untrusted quoter may impersonate
 the Engine's gas error.
 
+## Uncapped baseline forward (2026-10-28)
+
+The JIT baseline quote passes the `UNBOUNDED` sentinel instead of its registered cap.
+`_budget` then forwards all gas except the reserve and call overhead, and `exhausted`
+classifies a failed call that left no more than a child consuming its whole forward
+would. Capped calls take the unchanged `_requireGas` path.
+
+| Decision | True-path evidence | False-path evidence |
+|---|---|---|
+| `_budget`: limit is not `UNBOUNDED` | Every capped test above | `testUnboundedWordForwardsBeyondAnyFixedBudget` succeeds with four times the capped budget |
+| `_budget`: only the reserve remains | `testUnboundedGuardRejectsWhenOnlyTheReserveRemains` reverts with InsufficientQuoteGas before calling the child | Unbounded success and exhaustion tests reach the child |
+| `exhausted` | `testUnboundedExhaustionIsDetectedAndParentKeepsReserve` (both call modes) | `testUnboundedEarlyRevertIsNotExhaustion` |
+
+`testUnboundedReturndataBombCannotConsumeReservedParentGas` repeats the 620000-gas
+returndata bomb with an unbounded forward. Engine-level coverage is in
+`test/engine/QuoteGas.t.sol` (uncapped STATIC and SANDBOX_CALL baselines, exhaustion in
+both modes, and a quoter's spoofed gas error remaining `QuoteFailed`) and in
+`test/engine/ErrorPositions.t.sol`, where a baseline `INVALID` one frame below the
+Quoter, bubbled by it, is still reported as `QuoteFailed`.
+
 ## Independent measurement
 
 Both measurements use Solidity 0.8.28 and exactly the same BoundedCall and direct-test
