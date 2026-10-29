@@ -10,10 +10,8 @@ deployments/**/*.log
 deployments/e2e/
 deployments/coverage/
 deployments/live-e2e/
-tools/e2e/__pycache__/
-tools/live-e2e/__pycache__/
-tools/coverage/__pycache__/
-test/e2e/__pycache__/
+# Python bytecode caches written whenever a tool or its regression test is imported.
+__pycache__/
 !deployments/.gitkeep
 # Operator-local deployment profiles carry per-operator signer material and endpoints.
 deploy-config/*/local-*.yaml
