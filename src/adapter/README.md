@@ -201,6 +201,9 @@ to the baseline, so the whole route reverts. PropAMM's upgradeable Factory (acti
 and PricingTarget (publication freshness) are governed outside this repository: the user's minimum
 output bounds the exposure, and GUARDIAN can disable the entry. The registered quote gas (300,000)
 bounds its quote as an optional JIT candidate; as a baseline the quote is not capped.
+On Sepolia the PricingTarget accepts a publication for only 4 seconds. A stale publication only
+drops PropAMM as an optional JIT candidate, but a fixed PropAMM hop or a PropAMM baseline reverts
+the whole route if no fresh publication lands before the transaction is included.
 
 ## Verification
 
@@ -241,7 +244,9 @@ The Mantle PropAMM adapter has fixture unit tests (both directions, quote parity
 paused/stale/depth/zero output, residual and excess allowance, callbacks, context checks), Router
 integration (exact Venue call, split routes, JIT selection and exclusion, failure surfacing), and
 `MantleSepoliaPropAmmFork.t.sol`, which runs only under `task CheckSepoliaFork` against the real
-Sepolia Venue at block 45733124. There is no mainnet PropAMM fork coverage.
+Sepolia Venue at block 45859048, after the PUR migration (a 4-second publication freshness window).
+It also checks that a full-depth quote in either direction fits the registered 300,000 quote gas.
+There is no mainnet PropAMM fork coverage.
 
 | Source | Fork factory | Pair / payload |
 | --- | --- | --- |

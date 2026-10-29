@@ -135,8 +135,9 @@ deployment:
 SEPOLIA_RPC_URL=https://rpc.sepolia.mantle.xyz task CheckSepoliaFork
 ```
 
-This runs `test/adapter/MantleSepoliaPropAmmFork.t.sol` against Mantle Sepolia block **45733124**,
-the block after the WETH/USDT pool opened, while its opening publication is still fresh. The suite
+This runs `test/adapter/MantleSepoliaPropAmmFork.t.sol` against Mantle Sepolia block **45859048**,
+after the PUR migration moved WETH/USDT to its current pool and cut the publication freshness window
+to 4 seconds; that block carries a fresh publication. The suite
 asserts the chain ID and block number and needs an RPC that still serves that block. `task Check`
 and `task CheckFork` both exclude it; run directly with `forge test`, it skips unless
 `PROPAMM_FORK=true` is set. Like `task CheckFork`, `task CheckSepoliaFork` clears inherited

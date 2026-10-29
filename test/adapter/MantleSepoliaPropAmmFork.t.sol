@@ -13,19 +13,23 @@ interface IMantlePricingTargetAge {
     function maxParameterAge() external view returns (uint32);
 }
 
-/// @dev Opt-in (PROPAMM_FORK=true, set by task CheckSepoliaFork) fork of the Mantle Sepolia PropAMM deployment,
-///      pinned to the block after the WETH/USDT pool opened, while its opening publication is still fresh. All
-///      writes and deployments stay inside the local fork EVM; nothing is broadcast.
+/// @dev Opt-in (PROPAMM_FORK=true, set by task CheckSepoliaFork) fork of the Mantle Sepolia PropAMM deployment.
+///      Pinned after the PUR migration: the Venue resolves WETH/USDT to pool 0x4054…040F (active since block
+///      45816083) and the PricingTarget accepts a publication for only 4 s. The pinned block carries a fresh
+///      publication, the first after a 1 h 39 min publisher outage. All writes and deployments stay inside the
+///      local fork EVM; nothing is broadcast.
 contract MantleSepoliaPropAmmForkTest is AdapterTestBase {
-    uint256 private constant FORK_BLOCK = 45733124;
+    uint256 private constant FORK_BLOCK = 45859048;
     address private constant VENUE = 0xA6A55433ab418bb13ef577ccA134eE3F0D5b96a5;
-    address private constant POOL = 0x0a8e960288858a48Fac4F614640A066a266a3263;
+    address private constant POOL = 0x4054AbAAd2B0945093C9013f925C51457031040F;
     address private constant WETH = 0xC2F9Fa71584CE6f45a3F4e4dbe1D9386a776fB2f;
     address private constant USDT = 0x086b0627e9A8cE9cfD9e76e917954284097B2A94;
     address private constant PRICING_TARGET = 0x5902Ed77100b693506dB996aa4b277BB3445C68e;
     // Selectors computed independently with `cast sig`.
     bytes4 private constant STALE_UPDATE = 0x666a2814;
     bytes4 private constant INSUFFICIENT_QUOTED_DEPTH = 0xdc5ebeb3;
+    // Quote gas limit of adapter 13 in the live Sepolia Registry.
+    uint256 private constant SEPOLIA_QUOTE_GAS = 300_000;
     address private constant PAYER = address(0x30001);
     address private constant PAYER_RECIPIENT = address(0x30002);
 
@@ -35,8 +39,8 @@ contract MantleSepoliaPropAmmForkTest is AdapterTestBase {
     function testForkQuoterMatchesTheVenueInBothDirections() public {
         _fork();
         // Values read with `cast call` at the pinned block.
-        assertEq(quoter.quoteExactIn(WETH, USDT, 1e17, ""), 231730037);
-        assertEq(quoter.quoteExactIn(USDT, WETH, 1e8, ""), 43127621586603741);
+        assertEq(quoter.quoteExactIn(WETH, USDT, 1e17, ""), 231496524);
+        assertEq(quoter.quoteExactIn(USDT, WETH, 1e8, ""), 43171095801283048);
         uint256[4] memory weth = [uint256(1e16), 1e17, 5e17, 5e18];
         uint256[4] memory usdt = [uint256(1e7), 1e8, 5e8, 1e9];
         for (uint256 i; i < 4; ++i) {
@@ -103,8 +107,8 @@ contract MantleSepoliaPropAmmForkTest is AdapterTestBase {
         assertEq(_routerSwap(WETH, USDT, 1e17, route), fresh);
         vm.revertToState(snapshot);
 
-        // The freshness window at the pinned block is the PricingTarget's maxParameterAge (7200 s there; later
-        // lowered). Moving one second past it makes the latest publication stale whatever its exact timestamp.
+        // The freshness window is the PricingTarget's maxParameterAge (4 s at the pinned block, 7200 s before the
+        // PUR migration). Moving one second past it makes the latest publication stale whatever its exact timestamp.
         vm.warp(block.timestamp + IMantlePricingTargetAge(PRICING_TARGET).maxParameterAge() + 1);
         vm.expectRevert(abi.encodeWithSelector(STALE_UPDATE));
         quoter.quoteExactIn(WETH, USDT, 1e17, "");
@@ -127,15 +131,25 @@ contract MantleSepoliaPropAmmForkTest is AdapterTestBase {
 
     function testForkQuoteGasFitsTheRegisteredLimit() public {
         _fork();
-        bytes memory data = abi.encodeCall(MantlePropAmmQuoter.quoteExactIn, (WETH, USDT, 1e18, ""));
-        // "cold" is the first call: pool and PricingTarget storage are cold, but the Venue address is already
-        // warm because the quoter constructor checked its code in this same transaction.
-        uint256 cold = _staticGas(data);
-        uint256 warm = _staticGas(data);
-        emit log_named_uint("mantle_propamm_quote_gas_cold", cold);
-        emit log_named_uint("mantle_propamm_quote_gas_warm", warm);
-        assertLt(cold, 1_000_000); // AdapterTestBase registers every adapter with this quote gas limit
-        assertLe(warm, cold);
+        // Each amount sits just inside the curve's depth at the pinned block, so the quote walks every step.
+        uint256[2] memory amounts = [uint256(44.89e18), 104_000e6];
+        address[2] memory tokens = [WETH, USDT];
+        for (uint256 i; i < 2; ++i) {
+            bytes memory data =
+                abi.encodeCall(MantlePropAmmQuoter.quoteExactIn, (tokens[i], tokens[1 - i], amounts[i], ""));
+            // "cold" is the first call: pool and PricingTarget storage are cold, but the Venue address is already
+            // warm because the quoter constructor checked its code in this same transaction.
+            uint256 cold = _staticGas(data);
+            uint256 warm = _staticGas(data);
+            emit log_named_uint(
+                i == 0
+                    ? "mantle_propamm_full_depth_sell_weth_gas_cold"
+                    : "mantle_propamm_full_depth_sell_usdt_gas_cold",
+                cold
+            );
+            assertLt(cold, SEPOLIA_QUOTE_GAS, "full-depth quote exceeds the registered Sepolia limit");
+            assertLe(warm, cold);
+        }
     }
 
     function externalFixedSwap(uint256 amount) external {
