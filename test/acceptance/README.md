@@ -6,10 +6,10 @@ Source coverage and acceptance coverage are separate measures.
 
 | Stage | Deliverable | Completion rule | Status |
 |---|---|---|---|
-| 1. Coverage baseline | Reproducible source inventory, per-file line/statement/function/branch counts, uncovered locations, compiler caveats and test inventory | Every `src/**/*.sol` file accounted for; failed/incomplete runs cannot produce a passing report | Complete: 23 sources inventoried; 13 executable and 10 declaration-only/empty sources |
-| 2. Contract gaps | Targeted boundary, authorization, callback, funding, fee and route tests; fuzz and state invariants | Behavior asserted under normal compilation and source coverage; remaining gaps explained without source exclusions | In progress: 50 tests added across four batches; BoundedCall, V3Adapter and AdapterRegistry have independent complete legacy attribution while canonical minimum-IR gaps remain |
-| 3. E2E requirements | Implement and map the outstanding cases in `test/e2e/TEST_CASES.md` | Each applicable requirement has an executed case and retained evidence; unavailable components remain explicitly unaccepted | In progress: 106 scenarios pass; official SafeL2 1.5.0 post-bootstrap governance is covered at 60-second and 48-hour delays; linear multi-hop JIT has a sequential real-pool reference; selected-executor failure/no-fallback behavior is covered with an explicit test-only fixture; external integrations and other scenarios remain pending |
-| 4. Assertion quality | Isolated production-contract mutation experiments | Intended semantic mutations are rejected by tests; survivors, timeouts and compilation failures are classified separately | Started: five sampled production mutants detected across two increments, with passing controls; broader mutation inventory pending |
+| 1. Coverage baseline | Reproducible source inventory, per-file line/statement/function/branch counts, uncovered locations, compiler caveats and test inventory | Every `src/**/*.sol` file accounted for; failed/incomplete runs cannot produce a passing report | Complete: 24 sources inventoried; 14 executable and 10 declaration-only sources (Mantle PropAMM adapter and interface added, empty `MantleAggregator.sol` placeholder removed) |
+| 2. Contract gaps | Targeted boundary, authorization, callback, funding, fee and route tests; fuzz and state invariants | Behavior asserted under normal compilation and source coverage; remaining gaps explained without source exclusions | In progress: 50 tests added across four batches, then 18 more on 2026-10-30 (12 promoted review-evidence tests, 4 payer-as-recipient tests, 2 random route-graph property tests); BoundedCall, V3Adapter and AdapterRegistry have independent complete legacy attribution while canonical minimum-IR gaps remain |
+| 3. E2E requirements | Implement and map the outstanding cases in `test/e2e/TEST_CASES.md` | Each applicable requirement has an executed case and retained evidence; unavailable components remain explicitly unaccepted | In progress: the current catalog of 103 scenarios passes (two delay-migration cases removed with `d0747a0`, `gas-adjacent-baseline` retired with `68943dc`); official SafeL2 1.5.0 post-bootstrap governance is covered at 60-second and 48-hour delays; linear multi-hop JIT has a sequential real-pool reference; selected-executor failure/no-fallback behavior is covered with an explicit test-only fixture; external integrations and other scenarios remain pending |
+| 4. Assertion quality | Isolated production-contract mutation experiments | Intended semantic mutations are rejected by tests; survivors, timeouts and compilation failures are classified separately | Started: 17 sampled production mutants detected across three increments (12 added on 2026-10-30 for the uncapped baseline, Router settlement guards and route-graph accounting), with passing controls; broader mutation inventory pending |
 | 5. Unified release gate | Local checks, pinned forks, E2E, coverage and requirement evidence | All required components pass against the same reviewed source identity; no missing, skipped or stale evidence | Pending |
 
 ## Fixed measurement scope
@@ -315,3 +315,35 @@ installed through a recorded subsequent handoff. Fresh Safe bootstrap, owner
 rotation, modules/guards, ERC-1271, full historical state migration and external
 service integration remain unaccepted. This increment changes no production
 contract sources and does not update the Solidity coverage measurement.
+
+## Review evidence, actor overlap, random graphs and mutants (2026-10-30)
+
+Canonical coverage on `68943dc` (run `20261030T061500Z-a3b59048`): 835/883 lines (94.56%),
+1266/1333 statements (94.97%), 233/262 branch paths (88.93%) and 142/142 functions. Every
+remaining item is one of the categories above: an assembly or inlined-guard line that minimum-IR
+does not credit, or a defensive check downstream of validation (see
+[reachability notes](REACHABILITY.md), whose line references were updated for `68943dc`). The
+uncapped-baseline change added no uncovered line.
+
+Twelve tests that previously existed only as local review evidence now run in the suite:
+token hooks that try to use guardian authority or reenter during funding and every settlement
+transfer, a forced native donation during funding, the full 255-candidate index range and its
+configured limit, a split fuzz up to `type(uint256).max / 16`, a quoter whose result depends on
+gas in the baseline and optional slots, a zero governance floor that locks Router and Registry
+governance while emergency roles stay usable, and a Mantle PropAMM Venue that inflates its quote
+or pulls less than it was approved.
+
+`test/router/ActorOverlap.t.sol` settles ERC20, same-asset round-trip, native-output and native
+round-trip swaps back to the payer under a 25 bps fee; the payer's balance moves by exactly one
+combined delta and only the treasury receives the fee. `test/engine/RandomRouteGraphs.t.sol`
+generates single swaps, 2-3 way BPS/REMAINDER splits and two-member merges with fixed or JIT hops,
+both quote modes and all payment modes; every valid graph must deliver exactly its input through
+1:1 venues, and the same graph without its last instruction must revert with no balance change.
+
+Twelve isolated production mutants, each run against unchanged passing controls, were all
+detected: restoring the baseline cap, uncapping optional candidates, never or always reporting
+exhaustion, dropping the unbounded-forward reserve, dropping sandbox exhaustion reporting,
+keeping the outer sandbox cap for the baseline, removing the payer debit check, removing the
+residual balance check, dropping a merge member, shortening a remainder by one unit and crediting
+skipped zero-amount hops. These remain sampled mutants, not a mutation score.
+
