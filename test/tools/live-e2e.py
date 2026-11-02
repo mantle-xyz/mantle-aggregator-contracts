@@ -126,6 +126,12 @@ class AddedSources(unittest.TestCase):
         self.assertNotIn('mantle-propamm', fixed['constraints']['excludedSources'])
         self.assertEqual(next(c for c in cases if c['name'] == 'mantle-propamm-erc20-back')['amountFrom'],
                          ('mantle-propamm-erc20-fixed', 0.5))
+        # A JIT leg needs a same-pair AMM baseline: the JIT cases exclude nothing and only check the candidate source.
+        jit = next(c for c in cases if c['name'] == 'mantle-propamm-erc20-jit')
+        self.assertEqual(jit['constraints'], {'allowJit': True})
+        self.assertEqual((jit['jitSourceIfAny'], jit['kind']), ('mantle-propamm', 'swap-or-noroute'))
+        large = next(c for c in cases if c['name'] == 'mantle-propamm-jit-large-quote')
+        self.assertEqual((large['kind'], large['amountIn'], large['jitSourceIfAny']), ('quote-only', live.JIT_QUOTE_AMOUNT, 'mantle-propamm'))
         # The stablecoin it spends comes from the native cases, so those run first.
         self.assertLess(names.index('agni-erc20-to-erc20'), names.index('mantle-propamm-erc20-fixed'))
 
@@ -190,6 +196,66 @@ class Bookkeeping(unittest.TestCase):
         live.run_case({'name': 'z', 'kind': 'concurrent'}, {'sender': PAYER, 'key': 'k', 'mode': 'dry'}, report, results)
         live.run_case({'name': 'g', 'kind': 'governance-pause'}, {'sender': PAYER, 'key': 'k', 'mode': 'dry'}, report, results)
         self.assertEqual([r['status'] for r in report], ['SKIP', 'SKIP', 'SKIP', 'SKIP'])
+
+
+class Transport(unittest.TestCase):
+    def setUp(self):
+        self.saved = (live.urllib.request.urlopen, live.time.sleep, live.api)
+        live.time.sleep = lambda s: None
+        live.API_RETRIES.clear()
+
+    def tearDown(self):
+        live.urllib.request.urlopen, live.time.sleep, live.api = self.saved
+        live.API_RETRIES.clear()
+        live.LAST_CALL.clear()
+
+    def test_a_retried_call_is_logged_with_its_delay(self):
+        class Response:
+            status, headers = 200, {'Cache-Control': 'no-store'}
+            def read(self): return b'{"ok": true}'
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        calls = []
+
+        def urlopen(req, timeout):
+            calls.append(req.get_header('X-request-id'))
+            if len(calls) == 1:
+                raise live.urllib.error.URLError('EOF occurred in violation of protocol')
+            return Response()
+        live.urllib.request.urlopen = urlopen
+        self.assertEqual(live.api('POST', '/v1/prepare/swap', {'quoteId': 'q'}), (200, {'ok': True}))
+        self.assertEqual(live.LAST_CALL['attempts'], 2)
+        self.assertEqual(len(live.API_RETRIES), 1)
+        retry = live.API_RETRIES[0]
+        self.assertEqual((retry['path'], retry['attempt'], retry['nextInSeconds'], retry['requestId']), ('/v1/prepare/swap', 1, 10, calls[0]))
+        self.assertIn('URLError', retry['reason'])
+
+    def test_past_reads_nanosecond_api_timestamps(self):
+        self.assertTrue(live.past('2000-01-01T00:00:00.123456789Z'))
+        self.assertFalse(live.past('2999-01-01T00:00:00.5Z'))
+        self.assertFalse(live.past(None))
+        self.assertFalse(live.past('not a time'))
+
+    def test_a_prepare_held_past_the_quote_expiry_requotes_once_then_errors(self):
+        quotes = []
+
+        def api(method, path, body=None):
+            if path == '/v1/quote':
+                quotes.append(body)
+                return 200, {'quote': {'quoteId': f'q{len(quotes)}', 'routeHash': '0x', 'expiresAt': '2000-01-01T00:00:00Z',
+                                       'amounts': {'netOut': '5', 'protocolFee': '0', 'grossOut': '5'}, 'solve': {'blockNumber': '1'},
+                                       'legs': [], 'fee': {'policyHash': '0xfee'}}}
+            live.LAST_CALL.update({'attempts': 4, 'seconds': 250.0})
+            return 404, {'reason': 'QUOTE_NOT_FOUND'}
+        live.api = api
+        report = []
+        ctx = {'sender': PAYER, 'key': 'k', 'mode': 'dry', 'chainId': '5003', 'feePolicyHash': '0xfee'}
+        live.run_case({'name': 'p', 'kind': 'prepare-error', 'tokenIn': live.NATIVE, 'tokenOut': PAYER, 'amountIn': '1',
+                       'expectStatus': [400], 'expectReason': ['VALIDATOR']}, ctx, report, {})
+        self.assertEqual(len(quotes), 2, 'one re-quote')
+        self.assertEqual(len(report), 1, 'the delayed attempt is replaced, not reported')
+        self.assertEqual(report[0]['status'], 'ERROR')
+        self.assertIn('transport retries', report[0]['error'])
 
 
 if __name__ == '__main__':

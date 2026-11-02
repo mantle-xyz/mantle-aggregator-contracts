@@ -25,9 +25,13 @@ mirror as pools come and go. Per active source: a fixed route, the same with JIT
 sizes (ten in `dry` mode, up to 10 MNT, quote only), the round trip back to native MNT funded by the
 fixed case, and an ERC20→ERC20 pair; sizes and pairs the solver cannot route are accepted as `NO_ROUTE`.
 A source without an MNT market, such as Mantle PropAMM (WETH/USDT on Sepolia), is tested from 0.1 USDT or
-USDC instead: a fixed and a JIT-allowed swap to a token it routes alone, and half of the output swapped
-back. These run after the native cases, which leave the signer holding the stablecoin. PropAMM legs carry
-an empty payload; while its price publication is stale its quotes revert and it shows as `no-pair`.
+USDC instead: a fixed swap with JIT off and every other source excluded (the solver then uses it as an
+ordinary pool), a JIT-allowed swap with no source excluded, a 100-unit JIT-allowed quote, and half of the
+fixed output swapped back. A JIT leg needs a same-pair AMM baseline, and whether the solver emits one
+depends on the maker's price and on its extra gas against the gain, so the JIT cases only assert that any
+JIT leg names this source as its candidate. These run after the native cases, which leave the signer
+holding the stablecoin. PropAMM legs carry an empty payload; while its price publication is stale its
+quotes revert and it shows as `no-pair`.
 Cross-source: best route, aggregated 2 MNT with JIT, `maxHops: 1`, ERC20 input with the API's approve
 flow, native payout, a distinct recipient, preparing one quote twice, a forced two-hop pair (USDC→MOE).
 Error paths: no route, same asset, zero amount, unknown token, unknown quote, floor above the quote,
@@ -68,8 +72,9 @@ error, then watches how the API reacts and how fast:
 
 - `pause`: `setPaused(true)` through the Timelock. The pre-pause transaction reverts with
   `EntryPaused`; any transaction the API still prepares while paused must be refused by `estimateGas`,
-  and the API is expected (as `WARN`) to refuse quote or prepare within two minutes. Unpause through the
-  operator Safe, then a swap must settle again.
+  and the API is expected (as `WARN`) to refuse quote or prepare within two minutes and `GET /v1/status`
+  to report `paused: true, swapAvailable: false`. Unpause through the operator Safe; `/v1/status` must
+  recover and a swap must settle again.
 - `fee`: register (or re-enable) a 5 bps SPOT policy with the current recipient and make it current.
   The pre-switch transaction reverts with `FeePolicyMismatch`, preparing the pre-switch quote must be
   refused, a swap under the new policy pays `gross * 5 / 10000` to the recipient (balance checked) and
@@ -87,7 +92,14 @@ re-enables every adapter the API lists as active, then exits. Engine replacement
 needs a new Engine deployment and belongs to the release runbook.
 
 Reports go to `deployments/live-e2e/report-<mode>-<time>.json` (git-ignored) with every quote,
-prepared transaction, receipt, projection, governance transaction and check. The exit status is
+prepared transaction, receipt, projection, governance transaction and check.
+
+API calls retry transport errors (TLS EOF, reset) and 429/502/503/504 with backoff. Every retry is printed
+as a `RETRY` line and kept under `apiRetries` with its reason, attempt, delay since the first send, the
+`X-Request-ID` of the failed attempt and any `req-cost-time` / `x-envoy-upstream-service-time` header, so a
+delay can be located on the API side. A prepare that retries hold past its quote's expiry gets a 409/404
+from the API by design; the case is then re-quoted once, and a second such delay is reported as `ERROR`,
+not as an API failure. The exit status is
 non-zero on any `FAIL` or `ERROR`; `WARN`, `SKIP` and accepted `NO_ROUTE` do not fail the run.
 
 ## Automation

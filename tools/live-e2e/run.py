@@ -53,6 +53,8 @@ ZERO_WORD = '0x' + '0' * 64
 GOVERNANCE_SCENARIOS = ('pause', 'fee', 'adapter')
 DEADLINE_SEC = 900  # the API refuses prepare deadlines more than 20 minutes out
 LAST_HEADERS = {}   # response headers of the last api() call
+LAST_CALL = {}      # attempts, elapsed seconds and request id of the last api() call
+API_RETRIES = []    # every retried api() call of the run, with its reason and delay-locating headers
 # Pairs known to route on the Sepolia mirror for a single source at 0.001 MNT; the matrix probes these first and
 # falls back to any catalog token that routes for the source.
 PREFERRED_OUT = {
@@ -63,6 +65,7 @@ PREFERRED_OUT = {
 # signer holds after the native cases: 0.1 of a 6-decimal token.
 ERC20_INPUTS = ['USDT', 'USDC']
 ERC20_AMOUNT = '100000'
+JIT_QUOTE_AMOUNT = '100000000'  # 100 of a 6-decimal stablecoin, where a JIT leg usually pays for its extra gas
 SIZES_FULL = ['100000000000000', '1000000000000000', '10000000000000000']          # 0.0001, 0.001, 0.01 MNT
 SIZES_DRY = ['100000000000000', '1000000000000000', '1000000000000000000', '10000000000000000000']  # up to 10 MNT
 
@@ -74,12 +77,27 @@ class Fail(Exception):
 # ---------------------------------------------------------------- transport
 
 
+def _retry(method, path, attempt, reason, started, wait, request_id):
+    """Log a retried API call: a silent retry once delayed a quote-bound request past the quote's expiry."""
+    located = {h: LAST_HEADERS.get(h) for h in ('req-cost-time', 'x-envoy-upstream-service-time') if LAST_HEADERS.get(h)}
+    entry = {'method': method, 'path': path.split('?')[0], 'attempt': attempt + 1, 'reason': reason, 'requestId': request_id,
+             'secondsSinceFirstSend': round(time.time() - started, 1), 'nextInSeconds': wait,
+             'at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), **located}
+    API_RETRIES.append(entry)
+    print(f'    RETRY {method} {entry["path"]} attempt {entry["attempt"]}: {reason}; {entry["secondsSinceFirstSend"]}s since '
+          f'the first send, next in {wait}s (X-Request-ID {request_id}{"".join(f", {k} {v}" for k, v in located.items())})',
+          flush=True)
+
+
 def api(method, path, body=None):
-    """One API call with Retry-After aware retries; a non-JSON body (gateway page, empty 429) is reported, not raised."""
+    """One API call with Retry-After aware retries; a non-JSON body (gateway page, empty 429) is reported, not raised.
+    Every retry is logged and kept in API_RETRIES; LAST_CALL records the attempts and elapsed time of the last call."""
     data = json.dumps(body).encode() if body is not None else None
+    started = time.time()
     for attempt in range(6):
+        request_id = f'live-e2e-{int(time.time() * 1000)}'
         req = urllib.request.Request(API + path, data=data, method=method, headers={
-            'content-type': 'application/json', 'X-Request-ID': f'live-e2e-{int(time.time() * 1000)}'})
+            'content-type': 'application/json', 'X-Request-ID': request_id})
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 status, raw, retry_after = r.status, r.read().decode(), None
@@ -88,8 +106,10 @@ def api(method, path, body=None):
             status, raw, retry_after = e.code, e.read().decode(), e.headers.get('Retry-After')
             LAST_HEADERS.clear(); LAST_HEADERS.update({k.lower(): v for k, v in e.headers.items()})
         except (urllib.error.URLError, OSError) as e:  # TLS EOF, reset, DNS hiccup: transient, retry
+            LAST_HEADERS.clear()
             if attempt == 5:
                 raise
+            _retry(method, path, attempt, f'{type(e).__name__}: {str(e)[:120]}', started, 10 * (attempt + 1), request_id)
             time.sleep(10 * (attempt + 1))
             continue
         try:
@@ -97,9 +117,14 @@ def api(method, path, body=None):
         except json.JSONDecodeError:
             parsed = {'reason': 'NON_JSON', 'message': raw[:200]}
         if status in (429, 502, 503, 504) and attempt < 5:
-            time.sleep(min(60, int(retry_after or 10)))
+            wait = min(60, int(retry_after or 10))
+            _retry(method, path, attempt, f'HTTP {status} {parsed.get("reason") or ("empty body" if not raw.strip() else "")}'.strip(),
+                   started, wait, request_id)
+            time.sleep(wait)
             continue
-        return status, parsed
+        break
+    LAST_CALL.clear()
+    LAST_CALL.update({'attempts': attempt + 1, 'seconds': round(time.time() - started, 1), 'requestId': request_id})
     return status, parsed
 
 
@@ -282,6 +307,18 @@ def as_list(v):
     return v if isinstance(v, list) else [v]
 
 
+def past(rfc3339):
+    """Whether an API timestamp such as 2026-10-30T07:21:10.777453755Z is already behind the local clock."""
+    if not rfc3339:
+        return False
+    m = re.match(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?Z$', rfc3339)
+    if not m:
+        return False
+    at = datetime.fromisoformat(m.group(1)).replace(tzinfo=timezone.utc)
+    at += timedelta(microseconds=int((m.group(2) or '0')[:6].ljust(6, '0')))
+    return datetime.now(timezone.utc) > at
+
+
 def expect(cond, msg, checks):
     checks.append(('PASS' if cond else 'FAIL', msg))
     if not cond:
@@ -344,10 +381,18 @@ def build_matrix(ctx, mode):
                       'constraints': {'allowJit': False, 'excludedSources': [s for s in sources if s != source]}, 'expectSources': [source]})
     for source, tag, (token_in, token_out) in deferred:
         only = [s for s in sources if s != source]
-        for jit in (False, True):
-            cases.append({'name': f'{tag}-erc20-{"jit" if jit else "fixed"}', 'tokenIn': sym[token_in], 'tokenOut': sym[token_out],
-                          'amountIn': ERC20_AMOUNT, 'source': source, 'constraints': {'allowJit': jit, 'excludedSources': only},
-                          'expectSources': [source]})
+        # Fixed: with JIT off the solver uses the source as an ordinary pool, so it can route alone.
+        cases.append({'name': f'{tag}-erc20-fixed', 'tokenIn': sym[token_in], 'tokenOut': sym[token_out],
+                      'amountIn': ERC20_AMOUNT, 'source': source, 'constraints': {'allowJit': False, 'excludedSources': only},
+                      'expectSources': [source]})
+        # JIT allowed: a JIT leg needs a same-pair AMM baseline, so no source is excluded. Whether the solver emits a JIT
+        # leg depends on the maker's price and on gas against the gain, so only its candidate source is asserted.
+        cases.append({'name': f'{tag}-erc20-jit', 'tokenIn': sym[token_in], 'tokenOut': sym[token_out], 'amountIn': ERC20_AMOUNT,
+                      'source': source, 'kind': 'swap-or-noroute', 'constraints': {'allowJit': True}, 'jitSourceIfAny': source})
+        # At 100 units the JIT gain usually pays for its extra quotes; quoted only, as the signer holds a few units.
+        cases.append({'name': f'{tag}-jit-large-quote', 'tokenIn': sym[token_in], 'tokenOut': sym[token_out],
+                      'amountIn': JIT_QUOTE_AMOUNT, 'source': source, 'kind': 'quote-only', 'constraints': {'allowJit': True},
+                      'jitSourceIfAny': source})
         cases.append({'name': f'{tag}-erc20-back', 'tokenIn': sym[token_out], 'tokenOut': sym[token_in],
                       'amountFrom': (f'{tag}-erc20-fixed', 0.5), 'source': source, 'kind': 'swap-or-noroute',
                       'constraints': {'allowJit': False, 'excludedSources': only}, 'expectSources': [source]})
@@ -513,6 +558,9 @@ def wait_projection(ctx, tx, log_index, timeout=420):
 def run_case(c, ctx, report, results):
     checks, rec = [], {'case': c['name'], 'kind': c.get('kind', 'swap')}
     report.append(rec)
+    if c.get('requotedAfter'):
+        info(f're-quoted: the first prepare reached the API after {c["requotedAfter"]}s of transport retries, past the quote expiry',
+             checks)
     sender, key, mode = ctx['sender'], ctx['key'], ctx['mode']
     try:
         if c.get('kind') == 'skip':
@@ -563,6 +611,9 @@ def run_case(c, ctx, report, results):
             warn(len(q['legs']) >= c['expectMinLegs'], f'route has at least {c["expectMinLegs"]} legs ({len(q["legs"])})', checks)
         if c.get('constraints', {}).get('allowJit'):
             info(f'JIT legs emitted by the solver: {sum(1 for l in q["legs"] if l.get("jit"))}', checks)
+        if c.get('jitSourceIfAny'):
+            jit_sources = sorted({l.get('jitSource') for l in q['legs'] if l.get('jit')})
+            expect(set(jit_sources) <= {c['jitSourceIfAny']}, f'every JIT leg names {c["jitSourceIfAny"]} as its candidate ({jit_sources})', checks)
         expect(q['fee']['policyHash'] == ctx['feePolicyHash'], 'quote fee policy = on-chain SPOT policy', checks)
         expect(int(q['amounts']['netOut']) + int(q['amounts']['protocolFee']) == int(q['amounts']['grossOut']), 'quote gross = fee + net', checks)
         # Single-leg quotes: the solver's pool model must agree with the registered on-chain Quoter at the snapshot block.
@@ -591,6 +642,17 @@ def run_case(c, ctx, report, results):
             time.sleep(c['sleepBeforePrepare'])
         st, pb = api('POST', '/v1/prepare/swap', prep)
         rec['prepareStatus'] = st
+        if LAST_CALL.get('attempts', 1) > 1 and not c.get('sleepBeforePrepare') and past(q.get('expiresAt')):
+            # Transport retries held the prepare until after the quote expired: the API then rightly answers 409/404.
+            # That is a client-side delay, not an API result, so re-quote once; a second delay is an ERROR, not a FAIL.
+            delay = LAST_CALL['seconds']
+            if not c.get('requotedAfter'):
+                report.pop()
+                run_case({**c, 'requotedAfter': delay}, ctx, report, results)
+                return
+            rec['status'] = 'ERROR'
+            rec['error'] = f'prepare held {delay}s by transport retries past the quote expiry, twice; see apiRetries'
+            return
         if c.get('kind') == 'prepare-error':
             expect(st in as_list(c['expectStatus']) and pb.get('reason') in as_list(c['expectReason']),
                    f'prepare error {st} {pb.get("reason")} {pb.get("message", "")[:100]} (want {c["expectStatus"]} {c["expectReason"]})', checks)
@@ -928,6 +990,12 @@ def wait_for_api(predicate, timeout, step=10):
     return None
 
 
+def status_shows_paused(ctx, paused):
+    """GET /v1/status agrees with the Router's paused flag: paused means no swap can be prepared."""
+    st, s = api('GET', f'/v1/status?chain_id={ctx["chainId"]}')
+    return st == 200 and s.get('paused') is paused and s.get('swapAvailable') is (not paused)
+
+
 def governance_pause(c, ctx, report, results, rec, checks):
     """Pause through the Timelock, unpause through the operator Safe. The API must never hand out an executable
     transaction while paused, and a transaction prepared before the pause must be refused by the node."""
@@ -953,11 +1021,15 @@ def governance_pause(c, ctx, report, results, rec, checks):
         lag = wait_for_api(refused, 120)
         rec['pausedOutcome'] = outcome
         warn(lag is not None, f'API refuses quote/prepare while paused (after {lag}s): {outcome}', checks)
-        st, si = api('GET', '/v1/system/info')
-        info(f'/v1/system/info while paused: paused={si.get("paused")} status={si.get("status")}', checks)
+        lag = wait_for_api(lambda: status_shows_paused(ctx, True), 120, step=2)
+        rec['statusPausedSeconds'] = lag
+        warn(lag is not None, f'/v1/status reports paused and swapAvailable=false (within {lag}s of the checks above)', checks)
     finally:
         rec['unpauseTx'] = safe_exec(ctx, ctx['operatorSafe'], router, cast('calldata', 'setPaused(bool)', 'false'), 'unpause via operator Safe', checks)
     expect(call(router, 'paused()(bool)') == 'false', 'Router unpaused on-chain', checks)
+    lag = wait_for_api(lambda: status_shows_paused(ctx, False), 180, step=2)
+    rec['statusResumedSeconds'] = lag
+    warn(lag is not None, f'/v1/status reports unpaused and swapAvailable=true (after {lag}s)', checks)
     lag = wait_for_api(lambda: quote_and_prepare(ctx, ctx['symbols']['USDC'])[2] == 200, 180)
     warn(lag is not None, f'API prepares again after the unpause (after {lag}s)', checks)
     if lag is not None:
@@ -1254,9 +1326,10 @@ def main():
     out = a.out or 'deployments/live-e2e/report-%s-%s.json' % (a.mode, time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()))
     os.makedirs(os.path.dirname(out), exist_ok=True)
     json.dump({'api': API, 'rpc': RPC, 'mode': a.mode, 'context': summary, 'ranAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
-               'cases': report}, open(out, 'w'), indent=2)
+               'cases': report, 'apiRetries': API_RETRIES}, open(out, 'w'), indent=2)
     counts = {s: sum(1 for r in report if r['status'] == s) for s in ('PASS', 'FAIL', 'ERROR', 'SKIP')}
     counts['WARN'] = sum(1 for r in report for st, _ in r.get('checks', []) if st == 'WARN')
+    counts['API_RETRIES'] = len(API_RETRIES)
     print(f'\n{counts}; report {out}')
     sys.exit(0 if counts['FAIL'] == 0 and counts['ERROR'] == 0 else 1)
 
