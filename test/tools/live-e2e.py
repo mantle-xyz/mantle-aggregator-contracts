@@ -135,6 +135,16 @@ class AddedSources(unittest.TestCase):
         # The stablecoin it spends comes from the native cases, so those run first.
         self.assertLess(names.index('agni-erc20-to-erc20'), names.index('mantle-propamm-erc20-fixed'))
 
+    def test_backend_jit_case_needs_a_jit_capable_source_and_weth(self):
+        ctx = self.ctx()
+        ctx['models'] = {'mantle-propamm': 'propamm', 'agni-v3': 'univ3'}
+        case = next(c for c in live.build_matrix(ctx, 'full') if c['name'] == 'backend-jit-native-weth')
+        self.assertEqual((case['tokenIn'], case['tokenOut'], case['amountIn']), (live.NATIVE, self.WETH, live.JIT_NATIVE_AMOUNT))
+        self.assertEqual((case['constraints'], case['jitSourceIfAny']), ({'allowJit': True}, ['mantle-propamm']))
+        self.assertTrue(case['warnWithoutJit'])
+        ctx['models'] = {'agni-v3': 'univ3'}
+        self.assertNotIn('backend-jit-native-weth', [c['name'] for c in live.build_matrix(ctx, 'full')])
+
     def test_without_any_pair_the_source_is_skipped(self):
         ctx = self.ctx()
         ctx['erc20Pairs'] = {}

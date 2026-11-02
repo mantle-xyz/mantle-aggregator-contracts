@@ -15,8 +15,8 @@ python3 test/tools/live-e2e.py                        # offline unit tests of th
 
 Inputs: `LIVE_E2E_API` (default: the Sepolia QA deployment), `LIVE_E2E_RPC`, `LIVE_E2E_PRIVATE_KEY`
 (a Sepolia test signer; without it the deployer of `LIVE_E2E_PROFILE`, default
-`deploy-config/mantle-sepolia/local-launch-v2.yaml`, is used). The signer must hold a few MNT; `full`
-mode spends well under 1 MNT per run. The API never sees the key, and `/v1/internal/*` is never called.
+`deploy-config/mantle-sepolia/local-launch-v2.yaml`, is used). The signer must hold MNT; `full` mode
+spends about 50 MNT per run, almost all of it on the backend-JIT case below, and well under 1 MNT on the rest. The API never sees the key, and `/v1/internal/*` is never called.
 
 ## What a run covers
 
@@ -34,6 +34,12 @@ holding the stablecoin. PropAMM legs carry an empty payload; while its price pub
 quotes revert and it shows as `no-pair`.
 Cross-source: best route, aggregated 2 MNT with JIT, `maxHops: 1`, ERC20 input with the API's approve
 flow, native payout, a distinct recipient, preparing one quote twice, a forced two-hop pair (USDC→MOE).
+Backend JIT: when the API serves a JIT-capable source (PropAMM), 50 MNT → WETH with JIT allowed, sized so the
+solver itself usually builds a multi-hop route whose last hop is a PropAMM JIT instruction; it is prepared,
+sent and projected like any swap, every JIT leg must name a JIT-capable source as its candidate, and the
+`HopExecuted` winners (instruction, candidate, adapter) are recorded. Whether the JIT leg appears follows
+the maker's price, so its presence is reported, not required. Every settled swap records its `HopExecuted`
+events under `hops`.
 Error paths: no route, same asset, zero amount, unknown token, unknown quote, floor above the quote,
 floor and slippage together, past deadline, deadline beyond the API's 20-minute cap, Router as recipient,
 missing allowance, expired quote. `GET /v1/quote` must agree with `POST` and every public response must
@@ -42,7 +48,7 @@ Timing: a send after `preparedUntil` (must still settle) and after the on-chain 
 refused by `estimateGas`). Concurrency: three prepared swaps broadcast back to back with consecutive
 nonces must all settle and all be projected.
 
-The Engine's JIT path is exercised directly, since the solver has not emitted a JIT leg so far: the
+The Engine's JIT selection is also exercised with a hand-encoded route, independent of the solver: the
 runner quotes the same pair through every source alone, encodes a `JIT_SWAP` instruction by hand
 (route format v1, the second-best source as baseline, the others as candidates), sends it straight to
 the Router and reads `HopExecuted` to see which candidate the Engine chose and that its output is the

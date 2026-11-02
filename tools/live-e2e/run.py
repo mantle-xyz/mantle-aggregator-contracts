@@ -66,6 +66,7 @@ PREFERRED_OUT = {
 ERC20_INPUTS = ['USDT', 'USDC']
 ERC20_AMOUNT = '100000'
 JIT_QUOTE_AMOUNT = '100000000'  # 100 of a 6-decimal stablecoin, where a JIT leg usually pays for its extra gas
+JIT_NATIVE_AMOUNT = '50000000000000000000'  # 50 MNT: large enough that the solver routes WETH through a JIT candidate
 SIZES_FULL = ['100000000000000', '1000000000000000', '10000000000000000']          # 0.0001, 0.001, 0.01 MNT
 SIZES_DRY = ['100000000000000', '1000000000000000', '1000000000000000000', '10000000000000000000']  # up to 10 MNT
 
@@ -397,6 +398,12 @@ def build_matrix(ctx, mode):
         cases.append({'name': f'{tag}-erc20-back', 'tokenIn': sym[token_out], 'tokenOut': sym[token_in],
                       'amountFrom': (f'{tag}-erc20-fixed', 0.5), 'source': source, 'kind': 'swap-or-noroute',
                       'constraints': {'allowJit': False, 'excludedSources': only}, 'expectSources': [source]})
+    # A route the solver itself builds with a JIT instruction, executed end to end. Only JIT-capable sources (PropAMM)
+    # are candidates; whether the solver emits the JIT leg depends on the maker's price, so only its candidate is asserted.
+    jit_sources = [s for s in sources if 'propamm' in ctx.get('models', {}).get(s, '').lower().replace('-', '').replace('_', '')]
+    if jit_sources and 'WETH' in sym:
+        cases.append({'name': 'backend-jit-native-weth', 'tokenIn': NATIVE, 'tokenOut': sym['WETH'], 'amountIn': JIT_NATIVE_AMOUNT,
+                      'constraints': {'allowJit': True}, 'jitSourceIfAny': jit_sources, 'warnWithoutJit': True})
     cases += [
         {'name': 'multi-source-jit-native-usdc', 'tokenIn': NATIVE, 'tokenOut': sym['USDC'], 'amountIn': '2000000000000000000',
          'constraints': {'allowJit': True}},
@@ -614,7 +621,11 @@ def run_case(c, ctx, report, results):
             info(f'JIT legs emitted by the solver: {sum(1 for l in q["legs"] if l.get("jit"))}', checks)
         if c.get('jitSourceIfAny'):
             jit_sources = sorted({l.get('jitSource') for l in q['legs'] if l.get('jit')})
-            expect(set(jit_sources) <= {c['jitSourceIfAny']}, f'every JIT leg names {c["jitSourceIfAny"]} as its candidate ({jit_sources})', checks)
+            allowed = set(as_list(c['jitSourceIfAny']))
+            expect(set(jit_sources) <= allowed, f'every JIT leg names one of {sorted(allowed)} as its candidate ({jit_sources})', checks)
+        if c.get('warnWithoutJit'):
+            # Not a failure: the maker's price decides. A WARN keeps a run without any JIT execution visible.
+            warn(any(l.get('jit') for l in q['legs']), 'the solver emitted a JIT leg, so this run executes one', checks)
         expect(q['fee']['policyHash'] == ctx['feePolicyHash'], 'quote fee policy = on-chain SPOT policy', checks)
         expect(int(q['amounts']['netOut']) + int(q['amounts']['protocolFee']) == int(q['amounts']['grossOut']), 'quote gross = fee + net', checks)
         # Single-leg quotes: the solver's pool model must agree with the registered on-chain Quoter at the snapshot block.
@@ -694,6 +705,10 @@ def run_case(c, ctx, report, results):
         expect(rc['status'] == '0x1', f'swap mined status 1 {rec.get("revert", "")}', checks)
         s = decode_settled(rc, ctx['settledTopic'])
         rec['settled'] = s
+        rec['hops'] = decode_hops(rc, ctx['hopTopic'])
+        if any(l.get('jit') for l in q['legs']):
+            info('Engine winners (instruction, candidate, adapter): '
+                 f'{[(h["instruction"], h["candidate"], h["adapterId"]) for h in rec["hops"]]}', checks)
         expect(s['routeHash'] == p['routeHash'], 'SwapSettled.routeHash = prepared', checks)
         expect(s['executionVersion'] == p['executionVersion'], 'SwapSettled.executionVersion = prepared', checks)
         expect(s['feePolicyHash'] == p['fee']['policyHash'], 'SwapSettled.feePolicyHash = prepared', checks)
