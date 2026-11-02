@@ -230,6 +230,20 @@ class Transport(unittest.TestCase):
         self.assertEqual((retry['path'], retry['attempt'], retry['nextInSeconds'], retry['requestId']), ('/v1/prepare/swap', 1, 10, calls[0]))
         self.assertIn('URLError', retry['reason'])
 
+    def test_a_paused_router_answer_is_not_retried_but_overload_is(self):
+        def responder(bodies):
+            def urlopen(req, timeout):
+                body = bodies.pop(0)
+                raise live.urllib.error.HTTPError(req.full_url, 503, 'unavailable', {'Retry-After': '1'},
+                                                  __import__('io').BytesIO(json.dumps(body).encode()))
+            return urlopen
+        live.urllib.request.urlopen = responder([{'reason': 'ENTRY_UNAVAILABLE'}])
+        self.assertEqual(live.api('POST', '/v1/quote', {})[0], 503)
+        self.assertEqual((live.LAST_CALL['attempts'], len(live.API_RETRIES)), (1, 0))
+        live.urllib.request.urlopen = responder([{'reason': 'OVERLOADED'}, {'reason': 'ENTRY_UNAVAILABLE'}])
+        self.assertEqual(live.api('POST', '/v1/quote', {})[1]['reason'], 'ENTRY_UNAVAILABLE')
+        self.assertEqual((live.LAST_CALL['attempts'], len(live.API_RETRIES)), (2, 1))
+
     def test_past_reads_nanosecond_api_timestamps(self):
         self.assertTrue(live.past('2000-01-01T00:00:00.123456789Z'))
         self.assertFalse(live.past('2999-01-01T00:00:00.5Z'))

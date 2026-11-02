@@ -116,7 +116,8 @@ def api(method, path, body=None):
             parsed = json.loads(raw) if raw.strip() else {}
         except json.JSONDecodeError:
             parsed = {'reason': 'NON_JSON', 'message': raw[:200]}
-        if status in (429, 502, 503, 504) and attempt < 5:
+        # 503 ENTRY_UNAVAILABLE is the API's answer while the Router is paused, not a transient fault: never retry it.
+        if status in (429, 502, 503, 504) and attempt < 5 and parsed.get('reason') != 'ENTRY_UNAVAILABLE':
             wait = min(60, int(retry_after or 10))
             _retry(method, path, attempt, f'HTTP {status} {parsed.get("reason") or ("empty body" if not raw.strip() else "")}'.strip(),
                    started, wait, request_id)
