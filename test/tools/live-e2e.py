@@ -145,6 +145,26 @@ class AddedSources(unittest.TestCase):
         ctx['models'] = {'agni-v3': 'univ3'}
         self.assertNotIn('backend-jit-native-weth', [c['name'] for c in live.build_matrix(ctx, 'full')])
 
+    def test_single_hop_backend_jit_is_funded_and_waits_for_a_one_leg_jit_route(self):
+        ctx = self.ctx()
+        ctx['models'] = {'mantle-propamm': 'propamm'}
+        cases = live.build_matrix(ctx, 'full')
+        names = [c['name'] for c in cases]
+        fund = next(c for c in cases if c['name'] == 'backend-jit-fund-single')
+        hop = next(c for c in cases if c['name'] == 'backend-jit-single-hop')
+        self.assertLess(names.index('backend-jit-fund-single'), names.index('backend-jit-single-hop'))
+        self.assertEqual((fund['tokenIn'], fund['tokenOut'], fund['amountIn']), (live.NATIVE, context()['symbols']['USDT'], live.JIT_FUND_NATIVE))
+        self.assertEqual((hop['tokenIn'], hop['tokenOut'], hop['amountFrom']), (context()['symbols']['USDT'], self.WETH, ('backend-jit-fund-single', 1.0)))
+        self.assertEqual((hop['constraints'], hop['jitSourceIfAny'], hop['awaitSingleJit']['attempts']), ({'allowJit': True}, ['mantle-propamm'], 30))
+        ctx['erc20Pairs'] = {}
+        self.assertNotIn('backend-jit-single-hop', [c['name'] for c in live.build_matrix(ctx, 'full')])
+
+    def test_single_jit_route_shape(self):
+        self.assertTrue(live.is_single_jit({'legs': [{'jit': True}]}))
+        self.assertFalse(live.is_single_jit({'legs': [{'jit': False}]}))
+        self.assertFalse(live.is_single_jit({'legs': [{'jit': True}, {'jit': False}]}))
+        self.assertFalse(live.is_single_jit({'legs': []}))
+
     def test_without_any_pair_the_source_is_skipped(self):
         ctx = self.ctx()
         ctx['erc20Pairs'] = {}
@@ -253,6 +273,23 @@ class Transport(unittest.TestCase):
         live.urllib.request.urlopen = responder([{'reason': 'OVERLOADED'}, {'reason': 'ENTRY_UNAVAILABLE'}])
         self.assertEqual(live.api('POST', '/v1/quote', {})[1]['reason'], 'ENTRY_UNAVAILABLE')
         self.assertEqual((live.LAST_CALL['attempts'], len(live.API_RETRIES)), (2, 1))
+
+    def test_await_single_jit_requotes_until_the_route_is_one_jit_leg(self):
+        legs = [[{'source': 'fusionx-v3', 'jit': False, 'pool': '0x00'}],
+                [{'source': 'mantle-propamm', 'jit': True, 'jitSource': 'mantle-propamm', 'pool': '0x01'}]]
+
+        def api(method, path, body=None):
+            return 200, {'quote': {'quoteId': 'q', 'routeHash': '0x', 'expiresAt': '2999-01-01T00:00:00Z',
+                                   'amounts': {'netOut': '5', 'protocolFee': '0', 'grossOut': '5'}, 'solve': {'blockNumber': '1'},
+                                   'legs': legs.pop(0), 'fee': {'policyHash': '0xfee'}}}
+        live.api = api
+        report = []
+        ctx = {'sender': PAYER, 'key': 'k', 'mode': 'dry', 'chainId': '5003', 'feePolicyHash': '0xfee'}
+        live.run_case({'name': 'j', 'kind': 'quote-only', 'tokenIn': live.NATIVE, 'tokenOut': PAYER, 'amountIn': '1',
+                       'constraints': {'allowJit': True}, 'jitSourceIfAny': ['mantle-propamm'],
+                       'awaitSingleJit': {'attempts': 5, 'intervalSeconds': 0}}, ctx, report, {})
+        self.assertEqual((report[0]['status'], report[0]['quoteAttempts']), ('PASS', 2))
+        self.assertEqual(report[0]['legs'], ['mantle-propamm:0x01:jit'])
 
     def test_past_reads_nanosecond_api_timestamps(self):
         self.assertTrue(live.past('2000-01-01T00:00:00.123456789Z'))

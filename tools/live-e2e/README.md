@@ -16,7 +16,7 @@ python3 test/tools/live-e2e.py                        # offline unit tests of th
 Inputs: `LIVE_E2E_API` (default: the Sepolia QA deployment), `LIVE_E2E_RPC`, `LIVE_E2E_PRIVATE_KEY`
 (a Sepolia test signer; without it the deployer of `LIVE_E2E_PROFILE`, default
 `deploy-config/mantle-sepolia/local-launch-v2.yaml`, is used). The signer must hold MNT; `full` mode
-spends about 50 MNT per run, almost all of it on the backend-JIT case below, and well under 1 MNT on the rest. The API never sees the key, and `/v1/internal/*` is never called.
+spends about 65 MNT per run, almost all of it on the two backend-JIT cases below, and well under 1 MNT on the rest. The API never sees the key, and `/v1/internal/*` is never called.
 
 ## What a run covers
 
@@ -38,7 +38,10 @@ Backend JIT: when the API serves a JIT-capable source (PropAMM), 50 MNT → WETH
 solver itself usually builds a multi-hop route whose last hop is a PropAMM JIT instruction; it is prepared,
 sent and projected like any swap, every JIT leg must name a JIT-capable source as its candidate, and the
 `HopExecuted` winners (instruction, candidate, adapter) are recorded. Whether the JIT leg appears follows
-the maker's price, so its presence is reported, not required. Every settled swap records its `HopExecuted`
+the maker's price, so its presence is reported, not required. The single-hop form funds itself with 15 MNT of the JIT
+source's stablecoin, then re-quotes that stablecoin into the source's other token every 10 seconds, up to 30 times,
+until the route is exactly one JIT leg, and prepares and sends that quote; without one it settles the AMM route and
+reports a `WARN`. Every settled swap records its `HopExecuted`
 events under `hops`.
 Error paths: no route, same asset, zero amount, unknown token, unknown quote, floor above the quote,
 floor and slippage together, past deadline, deadline beyond the API's 20-minute cap, Router as recipient,

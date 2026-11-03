@@ -67,6 +67,7 @@ ERC20_INPUTS = ['USDT', 'USDC']
 ERC20_AMOUNT = '100000'
 JIT_QUOTE_AMOUNT = '100000000'  # 100 of a 6-decimal stablecoin, where a JIT leg usually pays for its extra gas
 JIT_NATIVE_AMOUNT = '50000000000000000000'  # 50 MNT: large enough that the solver routes WETH through a JIT candidate
+JIT_FUND_NATIVE = '15000000000000000000'  # 15 MNT of stablecoin, above the ~5 units where a one-leg JIT route appears
 SIZES_FULL = ['100000000000000', '1000000000000000', '10000000000000000']          # 0.0001, 0.001, 0.01 MNT
 SIZES_DRY = ['100000000000000', '1000000000000000', '1000000000000000000', '10000000000000000000']  # up to 10 MNT
 
@@ -309,6 +310,12 @@ def as_list(v):
     return v if isinstance(v, list) else [v]
 
 
+def is_single_jit(quote):
+    """The solver's route is exactly one leg, and that leg is a JIT instruction."""
+    legs = quote.get('legs', [])
+    return len(legs) == 1 and bool(legs[0].get('jit'))
+
+
 def past(rfc3339):
     """Whether an API timestamp such as 2026-10-30T07:21:10.777453755Z is already behind the local clock."""
     if not rfc3339:
@@ -404,6 +411,15 @@ def build_matrix(ctx, mode):
     if jit_sources and 'WETH' in sym:
         cases.append({'name': 'backend-jit-native-weth', 'tokenIn': NATIVE, 'tokenOut': sym['WETH'], 'amountIn': JIT_NATIVE_AMOUNT,
                       'constraints': {'allowJit': True}, 'jitSourceIfAny': jit_sources, 'warnWithoutJit': True})
+    # The single-hop form: the JIT source's own pair, re-quoted until the route is exactly one JIT leg, then settled.
+    single = next(((src, ctx['erc20Pairs'][src]) for src in jit_sources if src in ctx.get('erc20Pairs', {})), None)
+    if single:
+        src, (token_in, token_out) = single
+        cases.append({'name': 'backend-jit-fund-single', 'tokenIn': NATIVE, 'tokenOut': sym[token_in], 'amountIn': JIT_FUND_NATIVE,
+                      'constraints': {'allowJit': False}})
+        cases.append({'name': 'backend-jit-single-hop', 'tokenIn': sym[token_in], 'tokenOut': sym[token_out],
+                      'amountFrom': ('backend-jit-fund-single', 1.0), 'constraints': {'allowJit': True}, 'jitSourceIfAny': [src],
+                      'awaitSingleJit': {'attempts': 30, 'intervalSeconds': 10}})
     cases += [
         {'name': 'multi-source-jit-native-usdc', 'tokenIn': NATIVE, 'tokenOut': sym['USDC'], 'amountIn': '2000000000000000000',
          'constraints': {'allowJit': True}},
@@ -599,6 +615,18 @@ def run_case(c, ctx, report, results):
         intent = {'chainId': ctx['chainId'], 'tokenIn': c['tokenIn'], 'tokenOut': c['tokenOut'], 'amountIn': amount,
                   'constraints': c.get('constraints', {})}
         st, qb = api('POST', '/v1/quote', {'intent': intent, 'slippageBps': c.get('quoteSlippageBps', 0)})
+        # A JIT leg appears only while the maker's price beats the AMMs by more than the JIT gas, which changes every
+        # block. awaitSingleJit re-quotes until the route is one JIT leg, then prepares and sends that same quote.
+        wait = c.get('awaitSingleJit')
+        if wait:
+            used = 1
+            while used < wait['attempts'] and st == 200 and not is_single_jit(qb['quote']):
+                time.sleep(wait['intervalSeconds'])
+                st, qb = api('POST', '/v1/quote', {'intent': intent, 'slippageBps': c.get('quoteSlippageBps', 0)})
+                used += 1
+            rec['quoteAttempts'] = used
+            if st == 200 and not is_single_jit(qb['quote']):
+                warn(False, f'no single-leg JIT route within {wait["attempts"]} quotes; settling the AMM route instead', checks)
         rec['quoteStatus'] = st
         if c.get('kind') == 'quote-error':
             expect(st in as_list(c['expectStatus']) and qb.get('reason') in as_list(c['expectReason']),
