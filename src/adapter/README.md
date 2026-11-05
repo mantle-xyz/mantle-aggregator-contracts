@@ -55,6 +55,9 @@ or upgrade the Registry.
 ID 0 is invalid. IDs 1 through 65535 are allocated once; exhaustion reverts without
 wrapping. Entry metadata cannot be edited or deleted. Registration requires code
 at both addresses, a non-NONE quote mode, positive gas limit, and nonzero revision.
+Neither address may be an EIP-7702 delegated account (code `0xef0100 || target`): its code hash
+covers only the designator, while a call into it runs the target's code, which could change later
+without changing the recorded hash.
 Runtime code hashes are recorded directly from the deployed implementations.
 Availability changes emit events even if the requested state already holds.
 
@@ -111,7 +114,8 @@ To upgrade, deploy a compatible new implementation, then have the governance
 multisig schedule a TimelockController call to the Registry proxy containing
 `upgradeToAndCall(newImplementation, migrationData)`. Execute only after the
 timelock delay; use empty migrationData when no migration is needed. Registry also
-rejects governance calls if the timelock's configured delay drops below the stored floor.
+rejects governance calls while the timelock's configured delay is below the stored floor (a batch that
+restores the delay first is not blocked; see deploy-config/README.md).
 The proxy address remains unchanged, so existing Engine bindings continue working.
 A failed migration atomically rolls back the implementation switch and state.
 

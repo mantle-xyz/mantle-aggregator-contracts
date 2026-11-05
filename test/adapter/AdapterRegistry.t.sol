@@ -239,6 +239,26 @@ contract AdapterRegistryTest is Test {
         assertEq(registry.adapterCount(), 0);
     }
 
+    /// An EIP-7702 delegated account has code, but its code hash covers only the 23-byte designator, not the code that a
+    /// delegatecall runs, which can be deployed later at the delegation target. Such an account cannot be admitted.
+    function testRegistrationRejectsEip7702DelegatedAccounts() public {
+        address delegated = address(0x7702);
+        vm.etch(delegated, abi.encodePacked(hex"ef0100", executor));
+        assertEq(delegated.code.length, 23);
+        vm.startPrank(address(timelock));
+        vm.expectRevert(IAdapterRegistryManagement.InvalidExecutor.selector);
+        registry.registerAdapter(delegated, quoter, IAdapterRegistry.QuoteMode.STATIC, 1, REVISION);
+        vm.expectRevert(IAdapterRegistryManagement.InvalidQuoter.selector);
+        registry.registerAdapter(executor, delegated, IAdapterRegistry.QuoteMode.STATIC, 1, REVISION);
+        vm.stopPrank();
+        assertEq(registry.adapterCount(), 0);
+        // Ordinary 23-byte contracts that do not start with the designator prefix remain admissible.
+        address plain = address(0x2323);
+        vm.etch(plain, abi.encodePacked(hex"60006000f3", bytes18(0)));
+        vm.prank(address(timelock));
+        assertEq(registry.registerAdapter(plain, quoter, IAdapterRegistry.QuoteMode.STATIC, 1, REVISION), 1);
+    }
+
     function testRegistrationRejectsNoneZeroGasAndZeroRevision() public {
         vm.startPrank(address(timelock));
         vm.expectRevert(IAdapterRegistryManagement.InvalidQuoteMode.selector);

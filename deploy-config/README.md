@@ -12,7 +12,13 @@ initializers capture that Timelock's current delay in their own namespaced stora
 Deployment and operational scripts require it to match the selected profile and
 check both captured floors. `MIN_GOVERNANCE_DELAY()` retains its existing ABI.
 A later Timelock delay reduction below the stored floor blocks governance actions;
-the floor does not silently follow the weakened live value. Increasing Timelock
+the floor does not silently follow the weakened live value. The check reads the
+Timelock's delay when a call executes, not the delay its operation was scheduled
+with: once the delay is lowered, a zero-delay batch that first restores the delay
+and then calls the Router or Registry executes in one block and passes. The floor
+therefore holds only while the delay stays reduced; lowering the delay is itself a
+full-delay Timelock operation, so monitoring for scheduled calls that target the
+Timelock itself is required, not optional. Increasing Timelock
 delay does not lower the saved floor. Profiles are deployment/check inputs, not
 remote-control configuration: editing YAML never changes live contracts.
 

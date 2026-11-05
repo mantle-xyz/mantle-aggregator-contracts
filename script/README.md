@@ -516,8 +516,11 @@ until the Router is paused again.
 ## Pending decisions
 
 - **Delay floor.** Governance can lower the timelock's delay through a 48-hour operation. The
-  proposed default is to accept this and monitor for any scheduled call that targets the timelock
-  itself. The alternative is a timelock subclass that cannot go below its configured floor.
+  stored floor does not stop a later zero-delay batch that restores the delay and then calls the
+  Router or Registry in the same block (see deploy-config/README.md). The adopted default is to
+  accept this and require monitoring of every scheduled call that targets the timelock itself;
+  such a call is the 48-hour warning. The alternative is a timelock subclass that cannot go below
+  its configured floor.
 - **Guardians.** Whether the Router and the registry share one guardian. The proposed default is
   yes, with both rotated in one batch.
 - **Sepolia.** Whether to deploy adapters there. The proposed default is no, because the adapters

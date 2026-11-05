@@ -69,8 +69,8 @@ contract AdapterRegistry is Initializable, UUPSUpgradeable, IAdapterRegistryMana
         bytes32 revision
     ) external returns (uint16 adapterId) {
         _requireGovernance();
-        if (executor.code.length == 0) revert InvalidExecutor();
-        if (quoter.code.length == 0) revert InvalidQuoter();
+        if (!_isAdmissibleCode(executor)) revert InvalidExecutor();
+        if (!_isAdmissibleCode(quoter)) revert InvalidQuoter();
         if (quoteMode == QuoteMode.NONE) revert InvalidQuoteMode();
         if (quoteGasLimit == 0) revert InvalidQuoteGasLimit();
         if (revision == bytes32(0)) revert InvalidRevision();
@@ -125,6 +125,14 @@ contract AdapterRegistry is Initializable, UUPSUpgradeable, IAdapterRegistryMana
     function _adapter(uint16 adapterId) private view returns (AdapterEntry storage entry) {
         entry = _registryStorage().adapters[adapterId];
         if (entry.executor == address(0)) revert AdapterNotFound(adapterId);
+    }
+
+    /// @dev Code present and not an EIP-7702 delegation designator (0xef0100 || target). A delegated account's code hash
+    ///      covers only the 23-byte designator, while a call into it runs the target's code, which can change without
+    ///      changing the recorded hash; the code-hash binding would no longer pin the code that executes.
+    function _isAdmissibleCode(address account) private view returns (bool) {
+        uint256 length = account.code.length;
+        return length != 0 && !(length == 23 && bytes3(account.code) == 0xef0100);
     }
 
     function _requireGovernance() internal view {
