@@ -1,0 +1,30 @@
+out/
+cache/
+out-production/
+cache-production/
+broadcast/
+snapshots/
+.worktrees/
+deployments/**/*.json
+deployments/**/*.log
+deployments/e2e/
+deployments/coverage/
+deployments/live-e2e/
+# Python bytecode caches written whenever a tool or its regression test is imported.
+__pycache__/
+!deployments/.gitkeep
+# Operator-local deployment profiles carry per-operator signer material and endpoints.
+deploy-config/*/local-*.yaml
+# Local design notes and implementation plans stay out of the repository.
+docs/
+
+# Local audit scratch files are never published.
+.audit/
+
+# Isolated chain-5003 deployment build and private local profile.
+deployments/sepolia-60s/
+deployments/sepolia-handoff/
+
+# macOS Finder metadata.
+.DS_Store
+deployments/sepolia-v2/

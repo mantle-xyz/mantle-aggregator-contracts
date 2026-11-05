@@ -1,0 +1,169 @@
+version: "3"
+
+tasks:
+  _script:
+    internal: true
+    silent: true
+    requires:
+      vars: [NETWORK, SCRIPT_TARGET, ROLE]
+    cmd: >-
+      bash -euo pipefail -c
+      'source "$1/tools/deploy/config.sh"; source "$1/tools/deploy/wallet.sh"; run_deploy_script "$@"'
+      _
+      {{ .ROOT_DIR | shellQuote }}
+      {{ .NETWORK | shellQuote }}
+      {{ default "default" .PROFILE | shellQuote }}
+      mutating
+      {{ .ROLE | shellQuote }}
+      {{ .SCRIPT_TARGET | shellQuote }}
+      {{ range .CLI_ARGS_LIST }}{{ . | shellQuote }} {{ end }}
+
+  _read_only_script:
+    internal: true
+    silent: true
+    requires:
+      vars: [NETWORK, SCRIPT_TARGET]
+    cmd: >-
+      bash -euo pipefail -c
+      'source "$1/tools/deploy/config.sh"; source "$1/tools/deploy/wallet.sh"; run_deploy_script "$@"'
+      _
+      {{ .ROOT_DIR | shellQuote }}
+      {{ .NETWORK | shellQuote }}
+      {{ default "default" .PROFILE | shellQuote }}
+      read-only
+      NONE
+      {{ .SCRIPT_TARGET | shellQuote }}
+      {{ range .CLI_ARGS_LIST }}{{ . | shellQuote }} {{ end }}
+
+  DeployAdapterRegistry:
+    desc: Deploy the AdapterRegistry UUPS proxy bound to the shared governance timelock
+    cmds:
+      - task: _script
+        vars: {ROLE: deployer, SCRIPT_TARGET: script/adapter/DeployAdapterRegistry.s.sol:DeployAdapterRegistry}
+
+  DeployAdapters:
+    desc: Deploy the six protocol Executor/Quoter pairs; a timelock batch registers them later
+    cmds:
+      - task: _script
+        vars: {ROLE: deployer, SCRIPT_TARGET: script/adapter/DeployAdapters.s.sol:DeployAdapters}
+
+  DeployPropAmmAdapter:
+    desc: Deploy the Mantle PropAMM Executor/Quoter pair bound to one Venue; a timelock batch registers it later
+    cmds:
+      - task: _script
+        vars: {ROLE: deployer, SCRIPT_TARGET: script/adapter/DeployPropAmmAdapter.s.sol:DeployPropAmmAdapter}
+
+  PrepareAdapterRegistrationBatch:
+    desc: Prepare or recheck the timelock batch that registers one deployed Executor/Quoter pair on the live registry without broadcasting
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/adapter/PrepareAdapterRegistrationBatch.s.sol:PrepareAdapterRegistrationBatch}
+
+  VerifyAdapterRegistration:
+    desc: Verify a completed adapter registration against its frozen plan and canonical execution receipt
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/adapter/VerifyAdapterRegistration.s.sol:VerifyAdapterRegistration}
+
+  DeployRouter:
+    desc: Deploy the paused Router UUPS proxy and immutable Engine, pending timelock configuration
+    cmds:
+      - task: _script
+        vars: {ROLE: deployer, SCRIPT_TARGET: script/router/DeployRouter.s.sol:DeployRouter}
+
+  DeployEngine:
+    desc: Deploy a replacement immutable Engine for an existing Router; activation is a timelock setEngine
+    cmds:
+      - task: _script
+        vars: {ROLE: deployer, SCRIPT_TARGET: script/router/DeployEngine.s.sol:DeployEngine}
+
+  PrepareEngineSwitchBatch:
+    desc: Prepare or recheck the timelock setEngine batch for a deployed replacement Engine without broadcasting
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/router/PrepareEngineSwitchBatch.s.sol:PrepareEngineSwitchBatch}
+
+  VerifyEngineSwitch:
+    desc: Verify a completed Engine switch against its frozen plan and canonical execution receipt
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/router/VerifyEngineSwitch.s.sol:VerifyEngineSwitch}
+
+  PrepareBootstrapBatch:
+    desc: Validate and prepare the shared atomic bootstrap batch without broadcasting
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/router/PrepareBootstrapBatch.s.sol:PrepareBootstrapBatch}
+
+  VerifyRouterDeployment:
+    desc: Verify the executed bootstrap and current Router/Engine configuration without broadcasting
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/router/VerifyRouterDeployment.s.sol:VerifyRouterDeployment}
+
+  Check:
+    desc: Run local contract tests, deployment-script regressions and release gates without network access
+    cmds:
+      - bash "{{ .ROOT_DIR }}/tools/verify-local.sh"
+
+  CheckFork:
+    desc: Verify real Mantle pool swaps on a pinned local fork using read-only RPC
+    cmds:
+      - bash "{{ .ROOT_DIR }}/tools/verify-mantle-fork.sh"
+
+  CheckSepoliaFork:
+    desc: Verify the Mantle PropAMM adapter against the real Sepolia deployment on a pinned local fork using read-only RPC
+    cmds:
+      - bash "{{ .ROOT_DIR }}/tools/verify-sepolia-fork.sh"
+
+  CheckE2E:
+    desc: Deploy, bootstrap and transact against real pools on an owned local Anvil fork
+    cmds:
+      - >-
+        python3 {{ .ROOT_DIR | shellQuote }}/tools/e2e/runner.py
+        {{ range .CLI_ARGS_LIST }}{{ . | shellQuote }} {{ end }}
+
+  Coverage:
+    desc: Measure all owned production sources and publish explicit coverage gaps
+    cmds:
+      - python3 "{{ .ROOT_DIR }}/tools/coverage/run.py"
+
+  CheckCoverage:
+    desc: Require 100 percent of measured lines, statements, functions and branches
+    cmds:
+      - python3 "{{ .ROOT_DIR }}/tools/coverage/run.py" --require-full
+
+  CalibrateGas:
+    desc: Measure quote and Engine resource gas on local EVMs and pinned Mantle forks without broadcasting
+    cmds:
+      - bash "{{ .ROOT_DIR }}/tools/calibrate-gas.sh"
+
+  DeployGovernance:
+    desc: Deploy the shared 48-hour governance timelock
+    cmds:
+      - task: _script
+        vars: {ROLE: deployer, SCRIPT_TARGET: script/governance/DeployGovernance.s.sol:DeployGovernance}
+
+  VerifyGovernance:
+    desc: Verify timelock creation provenance and current known governance roles
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/governance/VerifyGovernance.s.sol:VerifyGovernance}
+
+  PrepareFeePolicyBatch:
+    desc: Prepare or recheck a governed fee policy change without broadcasting
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/router/PrepareFeePolicyBatch.s.sol:PrepareFeePolicyBatch}
+
+  VerifyFeePolicy:
+    desc: Verify the executed fee change against its frozen plan and receipt
+    cmds:
+      - task: _read_only_script
+        vars: {SCRIPT_TARGET: script/router/VerifyFeePolicy.s.sol:VerifyFeePolicy}
+
+  SwapSmoke:
+    desc: Simulate an explicitly reviewed caller-funded swap; broadcast only with --broadcast
+    cmds:
+      - task: _script
+        vars: {ROLE: deployer, SCRIPT_TARGET: script/router/SwapSmoke.s.sol:SwapSmoke}

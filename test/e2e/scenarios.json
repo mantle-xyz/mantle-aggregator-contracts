@@ -1,0 +1,2542 @@
+{
+  "schemaVersion": 1,
+  "recipes": {
+    "classic": {
+      "tokens": [
+        "WMNT",
+        "USDC"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "moeClassic"
+        }
+      ]
+    },
+    "agni": {
+      "tokens": [
+        "WMNT",
+        "USDC"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "agni"
+        }
+      ]
+    },
+    "lb": {
+      "tokens": [
+        "WMNT",
+        "USDT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "moeLB"
+        }
+      ]
+    },
+    "reverse": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "agni"
+        }
+      ]
+    },
+    "multihop": {
+      "tokens": [
+        "USDC",
+        "WMNT",
+        "USDT"
+      ],
+      "slots": [
+        0,
+        1,
+        2
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "agni"
+        },
+        {
+          "input": 1,
+          "output": 2,
+          "adapter": "moeLB"
+        }
+      ]
+    },
+    "split_merge": {
+      "tokens": [
+        "USDC",
+        "WMNT",
+        "USDT"
+      ],
+      "slots": [
+        0,
+        1,
+        1,
+        1,
+        2
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "agni",
+          "amount": "bps",
+          "bps": 3750
+        },
+        {
+          "input": 0,
+          "output": 2,
+          "adapter": "moeClassic",
+          "amount": "remainder"
+        },
+        {
+          "input": 3,
+          "members": [
+            1,
+            2
+          ],
+          "output": 4,
+          "adapter": "moeLB"
+        }
+      ]
+    },
+    "jit": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "candidates": [
+            "moeClassic",
+            "agni",
+            "fluxion",
+            "fusionX"
+          ],
+          "threshold": 0
+        }
+      ]
+    },
+    "roundtrip": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1,
+        0
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "agni"
+        },
+        {
+          "input": 1,
+          "output": 2,
+          "adapter": "moeClassic"
+        }
+      ]
+    },
+    "fluxion-fixed": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "fluxion"
+        }
+      ]
+    },
+    "oku-fixed": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "oku"
+        }
+      ]
+    },
+    "fusionx-fixed": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "fusionX"
+        }
+      ]
+    },
+    "lb-reverse": {
+      "tokens": [
+        "USDT",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "moeLB"
+        }
+      ]
+    },
+    "fluxion-reverse": {
+      "tokens": [
+        "WMNT",
+        "USDC"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "fluxion"
+        }
+      ]
+    },
+    "oku-reverse": {
+      "tokens": [
+        "WMNT",
+        "USDC"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "oku"
+        }
+      ]
+    },
+    "fusionx-reverse": {
+      "tokens": [
+        "WMNT",
+        "USDC"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "fusionX"
+        }
+      ]
+    },
+    "lb-jit": {
+      "tokens": [
+        "WMNT",
+        "USDT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "moeLB",
+          "jit": true
+        }
+      ]
+    },
+    "jit-unavailable": {
+      "tokens": [
+        "WMNT",
+        "USDC"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "candidates": [
+            "agni",
+            "oku"
+          ],
+          "threshold": 0
+        }
+      ]
+    },
+    "shared-pool-split": {
+      "tokens": [
+        "USDC",
+        "WMNT",
+        "USDT"
+      ],
+      "slots": [
+        0,
+        1,
+        1,
+        1,
+        2
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "agni",
+          "amount": "bps",
+          "bps": 3750
+        },
+        {
+          "input": 0,
+          "output": 2,
+          "adapter": "agni",
+          "amount": "remainder"
+        },
+        {
+          "input": 3,
+          "members": [
+            1,
+            2
+          ],
+          "output": 4,
+          "adapter": "moeLB"
+        }
+      ]
+    },
+    "shared-pool-split-reversed": {
+      "tokens": [
+        "USDC",
+        "WMNT",
+        "USDT"
+      ],
+      "slots": [
+        0,
+        1,
+        1,
+        1,
+        2
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "agni",
+          "amount": "bps",
+          "bps": 6250
+        },
+        {
+          "input": 0,
+          "output": 2,
+          "adapter": "agni",
+          "amount": "remainder"
+        },
+        {
+          "input": 3,
+          "members": [
+            1,
+            2
+          ],
+          "output": 4,
+          "adapter": "moeLB"
+        }
+      ]
+    },
+    "merge-then-split": {
+      "tokens": [
+        "USDC",
+        "WMNT",
+        "USDT"
+      ],
+      "slots": [
+        0,
+        1,
+        1,
+        1,
+        2,
+        2
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "agni",
+          "amount": "bps",
+          "bps": 3750
+        },
+        {
+          "input": 0,
+          "output": 2,
+          "adapter": "moeClassic",
+          "amount": "remainder"
+        },
+        {
+          "input": 3,
+          "members": [
+            1,
+            2
+          ],
+          "output": 4,
+          "adapter": "moeLB",
+          "amount": "bps",
+          "bps": 4000
+        },
+        {
+          "input": 3,
+          "output": 5,
+          "adapter": "moeLB",
+          "amount": "remainder"
+        }
+      ]
+    },
+    "jit-equal-quotes": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "candidates": [
+            "agni",
+            "agni"
+          ],
+          "threshold": 0
+        }
+      ]
+    },
+    "jit-threshold-blocked": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "candidates": [
+            "agni",
+            "moeClassic"
+          ],
+          "threshold": 2000
+        }
+      ]
+    },
+    "jit-threshold-met": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "candidates": [
+            "agni",
+            "moeClassic"
+          ],
+          "threshold": 500
+        }
+      ]
+    },
+    "jit-two-hop-roundtrip": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1,
+        0
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "candidates": [
+            "agni",
+            "moeClassic",
+            "fusionX"
+          ],
+          "threshold": 0
+        },
+        {
+          "input": 1,
+          "output": 2,
+          "candidates": [
+            "moeClassic",
+            "agni",
+            "fusionX"
+          ],
+          "threshold": 0
+        }
+      ]
+    },
+    "jit-three-hop-shared-pools": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1,
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "candidates": [
+            "agni",
+            "moeClassic",
+            "fusionX"
+          ],
+          "threshold": 0
+        },
+        {
+          "input": 1,
+          "output": 2,
+          "candidates": [
+            "moeClassic",
+            "agni",
+            "fusionX"
+          ],
+          "threshold": 0
+        },
+        {
+          "input": 2,
+          "output": 3,
+          "candidates": [
+            "agni",
+            "moeClassic",
+            "fusionX"
+          ],
+          "threshold": 500
+        }
+      ]
+    },
+    "jit-two-hop-thresholds": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1,
+        0
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "candidates": [
+            "agni",
+            "moeClassic",
+            "fusionX"
+          ],
+          "threshold": 2000
+        },
+        {
+          "input": 1,
+          "output": 2,
+          "candidates": [
+            "moeClassic",
+            "agni",
+            "fusionX"
+          ],
+          "threshold": 500
+        }
+      ]
+    },
+    "jit-winner-execution-failure": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "candidates": [
+            "agni",
+            "failingClassic"
+          ],
+          "threshold": 0
+        }
+      ]
+    },
+    "jit-later-winner-execution-failure": {
+      "tokens": [
+        "WMNT",
+        "USDC"
+      ],
+      "slots": [
+        0,
+        1,
+        0
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "agni"
+        },
+        {
+          "input": 1,
+          "output": 2,
+          "candidates": [
+            "agni",
+            "failingClassic"
+          ],
+          "threshold": 0
+        }
+      ]
+    },
+    "instructions-32": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 2,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 3,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 4,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 5,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 6,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 7,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 8,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 9,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 10,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 11,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 12,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 13,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 14,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 15,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 16,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 17,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 18,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 19,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 20,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 21,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 22,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 23,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 24,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 25,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 26,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 27,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 28,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 29,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 30,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 31,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 312
+        },
+        {
+          "input": 0,
+          "output": 32,
+          "adapter": "moeClassic",
+          "amount": "remainder"
+        }
+      ]
+    },
+    "instructions-33": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 2,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 3,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 4,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 5,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 6,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 7,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 8,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 9,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 10,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 11,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 12,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 13,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 14,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 15,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 16,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 17,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 18,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 19,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 20,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 21,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 22,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 23,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 24,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 25,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 26,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 27,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 28,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 29,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 30,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 31,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 32,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 303
+        },
+        {
+          "input": 0,
+          "output": 33,
+          "adapter": "moeClassic",
+          "amount": "remainder"
+        }
+      ]
+    },
+    "candidates-0": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "candidates": [
+            "moeClassic"
+          ],
+          "jit": true
+        }
+      ]
+    },
+    "candidates-8": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "candidates": [
+            "moeClassic",
+            "moeClassic",
+            "moeClassic",
+            "moeClassic",
+            "moeClassic",
+            "moeClassic",
+            "moeClassic",
+            "moeClassic",
+            "moeClassic"
+          ],
+          "jit": true
+        }
+      ]
+    },
+    "candidates-9": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "candidates": [
+            "moeClassic",
+            "moeClassic",
+            "moeClassic",
+            "moeClassic",
+            "moeClassic",
+            "moeClassic",
+            "moeClassic",
+            "moeClassic",
+            "moeClassic",
+            "moeClassic"
+          ],
+          "jit": true
+        }
+      ]
+    },
+    "merge-4": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 2500
+        },
+        {
+          "input": 0,
+          "output": 2,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 2500
+        },
+        {
+          "input": 0,
+          "output": 3,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 2500
+        },
+        {
+          "input": 0,
+          "output": 4,
+          "adapter": "moeClassic",
+          "amount": "remainder"
+        },
+        {
+          "input": 5,
+          "output": 6,
+          "members": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "adapter": "moeClassic"
+        }
+      ]
+    },
+    "merge-5": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 2000
+        },
+        {
+          "input": 0,
+          "output": 2,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 2000
+        },
+        {
+          "input": 0,
+          "output": 3,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 2000
+        },
+        {
+          "input": 0,
+          "output": 4,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 2000
+        },
+        {
+          "input": 0,
+          "output": 5,
+          "adapter": "moeClassic",
+          "amount": "remainder"
+        },
+        {
+          "input": 6,
+          "output": 7,
+          "members": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "adapter": "moeClassic"
+        }
+      ]
+    },
+    "route-bytes-max": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "adapter": "moeClassic",
+          "amount": "bps",
+          "bps": 1,
+          "zeroDataBytes": 65462
+        },
+        {
+          "input": 0,
+          "output": 2,
+          "adapter": "moeClassic",
+          "amount": "remainder"
+        }
+      ]
+    },
+    "gas-baseline-budget": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "candidates": [
+            "agni"
+          ],
+          "jit": true
+        }
+      ]
+    },
+    "gas-optional-budget": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "candidates": [
+            "moeClassic",
+            "agni"
+          ],
+          "jit": true
+        }
+      ]
+    },
+    "child-oog-static-baseline": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "jit": true,
+          "candidates": [
+            "gasStatic"
+          ]
+        }
+      ]
+    },
+    "child-oog-static-optional": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "jit": true,
+          "candidates": [
+            "moeClassic",
+            "gasStatic"
+          ]
+        }
+      ]
+    },
+    "child-oog-mutable-baseline": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "jit": true,
+          "candidates": [
+            "gasMutable"
+          ]
+        }
+      ]
+    },
+    "child-oog-mutable-optional": {
+      "tokens": [
+        "USDC",
+        "WMNT"
+      ],
+      "slots": [
+        0,
+        1
+      ],
+      "instructions": [
+        {
+          "input": 0,
+          "output": 1,
+          "jit": true,
+          "candidates": [
+            "moeClassic",
+            "gasMutable"
+          ]
+        }
+      ]
+    }
+  },
+  "scenarios": [
+    {
+      "id": "native-input",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": true,
+      "nativeOut": false,
+      "mutation": null
+    },
+    {
+      "id": "erc20-input",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null
+    },
+    {
+      "id": "native-output",
+      "recipe": "reverse",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": true,
+      "mutation": null
+    },
+    {
+      "id": "multihop",
+      "recipe": "multihop",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null
+    },
+    {
+      "id": "split-merge",
+      "recipe": "split_merge",
+      "amountIn": "1000003",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null
+    },
+    {
+      "id": "jit-competition",
+      "recipe": "jit",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null
+    },
+    {
+      "id": "roundtrip",
+      "recipe": "roundtrip",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null
+    },
+    {
+      "id": "fee-native-output",
+      "recipe": "reverse",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": true,
+      "mutation": "fee"
+    },
+    {
+      "id": "minimum-output",
+      "recipe": "multihop",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "minimum"
+    },
+    {
+      "id": "expired",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "expired"
+    },
+    {
+      "id": "paused",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "paused"
+    },
+    {
+      "id": "adapter-disabled",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "disabled"
+    },
+    {
+      "id": "fee-policy-changed",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "stale_fee"
+    },
+    {
+      "id": "engine-changed",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "stale_engine"
+    },
+    {
+      "id": "price-moved",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": true,
+      "nativeOut": false,
+      "mutation": "price"
+    },
+    {
+      "id": "sequential-users",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "sequence"
+    },
+    {
+      "id": "fluxion-fixed",
+      "recipe": "fluxion-fixed",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null
+    },
+    {
+      "id": "oku-fixed",
+      "recipe": "oku-fixed",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null
+    },
+    {
+      "id": "fusionx-fixed",
+      "recipe": "fusionx-fixed",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null
+    },
+    {
+      "id": "lb-reverse",
+      "recipe": "lb-reverse",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null
+    },
+    {
+      "id": "fluxion-reverse",
+      "recipe": "fluxion-reverse",
+      "amountIn": "1000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null
+    },
+    {
+      "id": "oku-reverse",
+      "recipe": "oku-reverse",
+      "amountIn": "1000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null
+    },
+    {
+      "id": "fusionx-reverse",
+      "recipe": "fusionx-reverse",
+      "amountIn": "1000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null
+    },
+    {
+      "id": "insufficient-allowance",
+      "recipe": "reverse",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "allowance"
+    },
+    {
+      "id": "insufficient-balance",
+      "recipe": "reverse",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "balance"
+    },
+    {
+      "id": "native-value-mismatch",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": true,
+      "nativeOut": false,
+      "mutation": "native_value"
+    },
+    {
+      "id": "erc20-unexpected-value",
+      "recipe": "reverse",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "native_value"
+    },
+    {
+      "id": "fee-policy-disabled",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "fee_disabled"
+    },
+    {
+      "id": "rejecting-native-recipient",
+      "recipe": "reverse",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": true,
+      "mutation": "recipient"
+    },
+    {
+      "id": "malformed-route",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "malformed"
+    },
+    {
+      "id": "jit-baseline-unavailable",
+      "recipe": "lb-jit",
+      "amountIn": "1000000000000000000",
+      "nativeIn": true,
+      "nativeOut": false,
+      "mutation": "quote_baseline"
+    },
+    {
+      "id": "jit-optional-unavailable",
+      "recipe": "jit-unavailable",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null,
+      "expectedQuoteFailures": [
+        "oku"
+      ]
+    },
+    {
+      "id": "shared-pool-split",
+      "recipe": "shared-pool-split",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null
+    },
+    {
+      "id": "shared-pool-split-reversed",
+      "recipe": "shared-pool-split-reversed",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null
+    },
+    {
+      "id": "merge-then-split",
+      "recipe": "merge-then-split",
+      "amountIn": "1000003",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "fee"
+    },
+    {
+      "id": "jit-equal-quotes",
+      "recipe": "jit-equal-quotes",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null,
+      "expectedJitCondition": "tie"
+    },
+    {
+      "id": "jit-threshold-blocked",
+      "recipe": "jit-threshold-blocked",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null,
+      "expectedJitCondition": "threshold-blocked"
+    },
+    {
+      "id": "jit-threshold-met",
+      "recipe": "jit-threshold-met",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null,
+      "expectedJitCondition": "threshold-met"
+    },
+    {
+      "id": "fee-minimum-rate",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "fee",
+      "feeBps": 1,
+      "feeCondition": "positive"
+    },
+    {
+      "id": "fee-maximum-rate",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "fee",
+      "feeBps": 9999,
+      "feeCondition": "positive"
+    },
+    {
+      "id": "fee-rounds-to-zero",
+      "recipe": "agni",
+      "amountIn": "100000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "fee",
+      "feeBps": 1,
+      "feeCondition": "zero"
+    },
+    {
+      "id": "minimum-exact-net",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "minimum_exact",
+      "feeBps": 25
+    },
+    {
+      "id": "minimum-one-above-net",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "minimum_one_above",
+      "feeBps": 25
+    },
+    {
+      "id": "deadline-equality",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "deadline_equal"
+    },
+    {
+      "id": "deadline-one-second-late",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "deadline_one_late"
+    },
+    {
+      "id": "jit-two-hop-roundtrip",
+      "recipe": "jit-two-hop-roundtrip",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null,
+      "sequentialJit": true
+    },
+    {
+      "id": "jit-three-hop-shared-pools",
+      "recipe": "jit-three-hop-shared-pools",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null,
+      "sequentialJit": true
+    },
+    {
+      "id": "jit-two-hop-thresholds",
+      "recipe": "jit-two-hop-thresholds",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null,
+      "sequentialJit": true
+    },
+    {
+      "id": "jit-winner-execution-failure",
+      "recipe": "jit-winner-execution-failure",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "winner_failure",
+      "sequentialJit": true
+    },
+    {
+      "id": "jit-later-winner-execution-failure",
+      "recipe": "jit-later-winner-execution-failure",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "winner_failure",
+      "sequentialJit": true
+    },
+    {
+      "id": "resource-instructions-zero",
+      "recipe": "instructions-32",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "resource_malformed",
+      "resourceBoundary": {
+        "dimension": "instructions",
+        "value": 0,
+        "limit": 32
+      }
+    },
+    {
+      "id": "resource-instructions-max",
+      "recipe": "instructions-32",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null,
+      "resourceBoundary": {
+        "dimension": "instructions",
+        "value": 32,
+        "limit": 32
+      }
+    },
+    {
+      "id": "resource-instructions-over",
+      "recipe": "instructions-32",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "resource_limit",
+      "resourceBoundary": {
+        "dimension": "instructions",
+        "value": 33,
+        "limit": 32
+      },
+      "rejectedRecipe": "instructions-33"
+    },
+    {
+      "id": "resource-candidates-zero",
+      "recipe": "candidates-0",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null,
+      "resourceBoundary": {
+        "dimension": "candidates",
+        "value": 0,
+        "limit": 8
+      }
+    },
+    {
+      "id": "resource-candidates-max",
+      "recipe": "candidates-8",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null,
+      "resourceBoundary": {
+        "dimension": "candidates",
+        "value": 8,
+        "limit": 8
+      }
+    },
+    {
+      "id": "resource-candidates-over",
+      "recipe": "candidates-8",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "resource_limit",
+      "resourceBoundary": {
+        "dimension": "candidates",
+        "value": 9,
+        "limit": 8
+      },
+      "rejectedRecipe": "candidates-9"
+    },
+    {
+      "id": "resource-merge-zero",
+      "recipe": "merge-4",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "resource_malformed",
+      "resourceBoundary": {
+        "dimension": "merge",
+        "value": 0,
+        "limit": 4
+      }
+    },
+    {
+      "id": "resource-merge-one",
+      "recipe": "merge-4",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "resource_malformed",
+      "resourceBoundary": {
+        "dimension": "merge",
+        "value": 1,
+        "limit": 4
+      }
+    },
+    {
+      "id": "resource-merge-max",
+      "recipe": "merge-4",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null,
+      "resourceBoundary": {
+        "dimension": "merge",
+        "value": 4,
+        "limit": 4
+      }
+    },
+    {
+      "id": "resource-merge-over",
+      "recipe": "merge-4",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "resource_limit",
+      "resourceBoundary": {
+        "dimension": "merge",
+        "value": 5,
+        "limit": 4
+      },
+      "rejectedRecipe": "merge-5"
+    },
+    {
+      "id": "resource-route-bytes-max",
+      "recipe": "route-bytes-max",
+      "amountIn": "1000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": null,
+      "resourceBoundary": {
+        "dimension": "routeBytes",
+        "value": 65536,
+        "limit": 65536
+      }
+    },
+    {
+      "id": "resource-route-bytes-over",
+      "recipe": "route-bytes-max",
+      "amountIn": "1000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "resource_limit",
+      "resourceBoundary": {
+        "dimension": "routeBytes",
+        "value": 65537,
+        "limit": 65536
+      }
+    },
+    {
+      "id": "gas-baseline-budget",
+      "recipe": "gas-baseline-budget",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "baseline_uncapped",
+      "uncappedBaseline": {
+        "transactionGas": 1000000
+      }
+    },
+    {
+      "id": "gas-optional-budget",
+      "recipe": "gas-optional-budget",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "quote_gas",
+      "quoteGas": {
+        "gasLimit": 1000000,
+        "quoted": [
+          "moeClassic"
+        ]
+      }
+    },
+    {
+      "id": "child-oog-static-baseline",
+      "recipe": "child-oog-static-baseline",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "child_oog_baseline",
+      "childOog": {
+        "adapter": "gasStatic",
+        "optional": false
+      }
+    },
+    {
+      "id": "child-oog-static-optional",
+      "recipe": "child-oog-static-optional",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "child_oog_optional",
+      "childOog": {
+        "adapter": "gasStatic",
+        "optional": true
+      }
+    },
+    {
+      "id": "child-oog-mutable-baseline",
+      "recipe": "child-oog-mutable-baseline",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "child_oog_baseline",
+      "childOog": {
+        "adapter": "gasMutable",
+        "optional": false
+      }
+    },
+    {
+      "id": "child-oog-mutable-optional",
+      "recipe": "child-oog-mutable-optional",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "child_oog_optional",
+      "childOog": {
+        "adapter": "gasMutable",
+        "optional": true
+      }
+    },
+    {
+      "id": "gas-adjacent-optional",
+      "recipe": "gas-optional-budget",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "gas_adjacent",
+      "quoteGas": {
+        "gasLimit": 1000000,
+        "quoted": [
+          "moeClassic"
+        ]
+      }
+    },
+    {
+      "id": "route-empty",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "route_corruption",
+      "corruption": "empty"
+    },
+    {
+      "id": "route-version-only",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "route_corruption",
+      "corruption": "version-only"
+    },
+    {
+      "id": "route-version",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "route_corruption",
+      "corruption": "version"
+    },
+    {
+      "id": "route-token-index",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "route_corruption",
+      "corruption": "token-index"
+    },
+    {
+      "id": "route-slot-index",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "route_corruption",
+      "corruption": "slot-index"
+    },
+    {
+      "id": "route-zero-bps",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "route_corruption",
+      "corruption": "zero-bps"
+    },
+    {
+      "id": "route-over-bps",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "route_corruption",
+      "corruption": "over-bps"
+    },
+    {
+      "id": "route-duplicate-token",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "route_corruption",
+      "corruption": "duplicate-token"
+    },
+    {
+      "id": "route-duplicate-output",
+      "recipe": "roundtrip",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "route_corruption",
+      "corruption": "duplicate-output"
+    },
+    {
+      "id": "route-consumed-slot",
+      "recipe": "roundtrip",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "route_corruption",
+      "corruption": "consumed-slot"
+    },
+    {
+      "id": "route-duplicate-merge",
+      "recipe": "split_merge",
+      "amountIn": "1000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "route_corruption",
+      "corruption": "duplicate-merge"
+    },
+    {
+      "id": "route-unclosed-split",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "route_corruption",
+      "corruption": "unclosed-split"
+    },
+    {
+      "id": "route-payload-junk",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "route_corruption",
+      "corruption": "payload-junk"
+    },
+    {
+      "id": "route-truncated-payload",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "route_corruption",
+      "corruption": "truncated-payload"
+    },
+    {
+      "id": "auth-router-outsider",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "authorization",
+      "authorization": "router-outsider"
+    },
+    {
+      "id": "auth-registry-outsider",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "authorization",
+      "authorization": "registry-outsider"
+    },
+    {
+      "id": "auth-guardian-one-way",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "authorization",
+      "authorization": "guardian-one-way"
+    },
+    {
+      "id": "auth-role-rotation",
+      "recipe": "agni",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "authorization",
+      "authorization": "role-rotation"
+    },
+    {
+      "id": "upgrade-router",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "upgrade",
+      "upgrade": "router"
+    },
+    {
+      "id": "upgrade-registry",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "upgrade",
+      "upgrade": "registry"
+    },
+    {
+      "id": "upgrade-router-init-revert",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "upgrade",
+      "upgrade": "router-init-revert"
+    },
+    {
+      "id": "upgrade-registry-init-revert",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "upgrade",
+      "upgrade": "registry-init-revert"
+    },
+    {
+      "id": "upgrade-router-requires-pause",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "upgrade",
+      "upgrade": "router-requires-pause"
+    },
+    {
+      "id": "auth-operator-boundary",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "authorization",
+      "authorization": "operator-boundary"
+    },
+    {
+      "id": "auth-guardian-separation",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "authorization",
+      "authorization": "guardian-separation"
+    },
+    {
+      "id": "auth-governance-wallet-boundary",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "authorization",
+      "authorization": "governance-wallet-boundary"
+    },
+    {
+      "id": "delay-router-boundary",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "delay",
+      "delay": "router-boundary"
+    },
+    {
+      "id": "delay-router-floor",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "delay",
+      "delay": "router-floor"
+    },
+    {
+      "id": "delay-registry-boundary",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "delay",
+      "delay": "registry-boundary"
+    },
+    {
+      "id": "delay-registry-floor",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "delay",
+      "delay": "registry-floor"
+    },
+    {
+      "id": "safe-signatures",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "safe",
+      "safe": "signatures"
+    },
+    {
+      "id": "safe-lifecycle",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "safe",
+      "safe": "lifecycle"
+    },
+    {
+      "id": "safe-failure-recovery",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "safe",
+      "safe": "failure-recovery"
+    },
+    {
+      "id": "safe-single-owner",
+      "recipe": "classic",
+      "amountIn": "1000000000000000000",
+      "nativeIn": false,
+      "nativeOut": false,
+      "mutation": "safe",
+      "safe": "single-owner"
+    }
+  ]
+}

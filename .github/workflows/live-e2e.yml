@@ -1,0 +1,83 @@
+name: Live API-to-chain acceptance
+
+# Runs tools/live-e2e against the deployed Sepolia API and chain.
+#   dry  : quote / prepare / error paths, no transaction, every 2 hours and on demand
+#   full : broadcasts small swaps from the test signer, daily and on demand
+# Secrets: LIVE_E2E_PRIVATE_KEY (Sepolia test signer with MNT; never a mainnet or operator key).
+#   The governance input additionally needs that signer to own the profile's Safes (Sepolia QA only) and
+#   LIVE_E2E_GOVERNANCE_SAFE as a variable when the deploy profile is not checked in.
+# Variables (optional): LIVE_E2E_API, LIVE_E2E_RPC.
+
+on:
+  schedule:
+    - cron: '17 */2 * * *'
+    - cron: '41 1 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: full broadcasts swaps; dry only quotes and prepares
+        required: true
+        default: dry
+        type: choice
+        options: [dry, full]
+      only:
+        description: Optional case names, space separated
+        required: false
+        default: ''
+        type: string
+      governance:
+        description: full mode only; changes live Router/Registry state through the Timelock and restores it
+        required: false
+        default: none
+        type: choice
+        options: [none, pause, fee, adapter, all]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-e2e
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.8.5
+          cache: false
+      - name: Select mode
+        id: mode
+        shell: bash
+        run: |
+          mode='${{ inputs.mode }}'
+          if [[ -z "$mode" ]]; then
+            if [[ '${{ github.event.schedule }}' == '41 1 * * *' ]]; then mode=full; else mode=dry; fi
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+      - name: Run
+        env:
+          LIVE_E2E_PRIVATE_KEY: ${{ secrets.LIVE_E2E_PRIVATE_KEY }}
+          LIVE_E2E_API: ${{ vars.LIVE_E2E_API }}
+          LIVE_E2E_RPC: ${{ vars.LIVE_E2E_RPC }}
+          LIVE_E2E_GOVERNANCE_SAFE: ${{ vars.LIVE_E2E_GOVERNANCE_SAFE }}
+          ONLY: ${{ inputs.only }}
+          GOVERNANCE: ${{ inputs.governance }}
+        shell: bash
+        run: |
+          args=(--mode '${{ steps.mode.outputs.mode }}')
+          for name in $ONLY; do args+=(--only "$name"); done
+          if [[ -n "$GOVERNANCE" && "$GOVERNANCE" != none ]]; then args+=(--governance "$GOVERNANCE"); fi
+          python3 tools/live-e2e/run.py "${args[@]}"
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-e2e-${{ steps.mode.outputs.mode }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: deployments/live-e2e/
+          if-no-files-found: warn

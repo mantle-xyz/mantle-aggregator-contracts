@@ -1,0 +1,77 @@
+{
+  "chainId": 5000,
+  "block": 101698859,
+  "blockHash": "0x2035f8847d6ee5979f8bd9b282137a07ba4e4b2bda85bdbc97609188d0465d7f",
+  "tokens": {
+    "WMNT": "0x78c1b0C915c4FAA5FffA6CAbf0219DA63d7f4cb8",
+    "USDC": "0x09Bc4E0D864854c6aFB6eB9A9cdF58aC190D0dF9",
+    "USDT": "0x201EBa5CC46D216Ce6DC03F6a759e8E766e956aE"
+  },
+  "adapters": {
+    "moeClassic": {
+      "id": 1,
+      "env": "MOE_CLASSIC",
+      "factory": "0x5bEf015CA9424A7C07B68490616a4C1F094BEdEc",
+      "data": "",
+      "kind": "classic"
+    },
+    "moeLB": {
+      "id": 2,
+      "env": "MOE_LB",
+      "factory": "0xa6630671775c4EA2743840F9A5016dCf2A104054",
+      "data": "000f",
+      "kind": "lb"
+    },
+    "agni": {
+      "id": 3,
+      "env": "AGNI",
+      "factory": "0x25780dc8Fc3cfBD75F33bFDAB65e969b603b2035",
+      "data": "0001f4",
+      "kind": "v3"
+    },
+    "fluxion": {
+      "id": 4,
+      "env": "FLUXION",
+      "factory": "0xF883162Ed9c7E8EF604214c964c678E40c9B737C",
+      "data": "000bb8",
+      "kind": "v3"
+    },
+    "oku": {
+      "id": 5,
+      "env": "OKU",
+      "factory": "0x0d922Fb1Bc191F64970ac40376643808b4B74Df9",
+      "data": "000bb8",
+      "kind": "v3"
+    },
+    "fusionX": {
+      "id": 6,
+      "env": "FUSIONX",
+      "factory": "0x530d2766D1988CC1c000C8b7d00334c14B69AD71",
+      "data": "0001f4",
+      "kind": "v3"
+    }
+  },
+  "testAdapters": {
+    "failingClassic": {
+      "id": 7,
+      "env": "MOE_CLASSIC",
+      "factory": "0x5bEf015CA9424A7C07B68490616a4C1F094BEdEc",
+      "data": "",
+      "kind": "classic"
+    },
+    "gasStatic": {
+      "id": 8,
+      "env": "MOE_CLASSIC",
+      "factory": "0x5bEf015CA9424A7C07B68490616a4C1F094BEdEc",
+      "data": "",
+      "kind": "classic"
+    },
+    "gasMutable": {
+      "id": 9,
+      "env": "MOE_CLASSIC",
+      "factory": "0x5bEf015CA9424A7C07B68490616a4C1F094BEdEc",
+      "data": "",
+      "kind": "classic"
+    }
+  }
+}

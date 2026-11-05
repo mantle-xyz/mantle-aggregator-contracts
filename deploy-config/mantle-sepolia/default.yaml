@@ -1,0 +1,58 @@
+# Executable development example. Replace the development wallet before a real deployment.
+network:
+  name: mantle-sepolia
+  chainId: 5003
+  rpcUrl: https://rpc.sepolia.mantle.xyz
+
+wallets:
+  # Public Anvil development account 0: anyone can sign with this key, so it must never hold value.
+  deployer:
+    type: PRIVATE_KEY
+    privateKey: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+    sender: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+
+envs:
+  # Deployment-time governance delay, in seconds. Changing YAML does not change live contracts.
+  GOVERNANCE_DELAY_SECONDS: 60
+  # DeployAdapterRegistry: the shared governance timelock, the multisig that holds its proposer,
+  # executor, and canceller roles, and the guardian that may disable adapters without the delay.
+  TIMELOCK: REPLACE_ME
+  GOVERNANCE_MULTISIG: REPLACE_ME
+  ADAPTER_REGISTRY_GUARDIAN: REPLACE_ME
+  # Immutable Engine limits: required by DeployRouter; no script fallback values.
+  # Quote caps are operating budgets, not total transaction gas or support for every amount. See ../README.md.
+  ROUTER_MAX_INSTRUCTIONS: 32
+  ROUTER_MAX_JIT_CANDIDATES: 8
+  # Measured default; constructor supports 2..255, subject to route structure and gas qualification.
+  ROUTER_MAX_MERGE_INPUTS: 4
+  ROUTER_MAX_ROUTE_BYTES: 65536
+  # Mainnet evidence does not qualify testnet protocol deployments. Calibrate those separately.
+  ROUTER_MAX_QUOTE_GAS: REPLACE_ME
+  ROUTER_QUOTE_GAS_RESERVE: 50000
+  # DeployAdapters targets Mantle mainnet, where the six protocols were tested; these stay placeholders.
+  ADAPTER_MOE_CLASSIC_FACTORY: REPLACE_ME
+  ADAPTER_MOE_LB_FACTORY: REPLACE_ME
+  ADAPTER_AGNI_FACTORY: REPLACE_ME
+  ADAPTER_FLUXION_FACTORY: REPLACE_ME
+  ADAPTER_OKU_FACTORY: REPLACE_ME
+  ADAPTER_FUSIONX_FACTORY: REPLACE_ME
+  # PrepareBootstrapBatch: reviewed deployment manifests, treasury, and per-adapter admission terms.
+  # Quote gas comes from measurement; revision must match the off-chain AdapterRevision.
+  ROUTER_MANIFEST: REPLACE_ME
+  REGISTRY_MANIFEST: REPLACE_ME
+  ADAPTERS_MANIFEST: REPLACE_ME
+  FEE_RECIPIENT: REPLACE_ME
+  ADAPTER_MOE_CLASSIC_QUOTE_GAS: REPLACE_ME
+  ADAPTER_MOE_CLASSIC_REVISION: REPLACE_ME
+  ADAPTER_MOE_LB_QUOTE_GAS: REPLACE_ME
+  ADAPTER_MOE_LB_REVISION: REPLACE_ME
+  ADAPTER_AGNI_QUOTE_GAS: REPLACE_ME
+  ADAPTER_AGNI_REVISION: REPLACE_ME
+  ADAPTER_FLUXION_QUOTE_GAS: REPLACE_ME
+  ADAPTER_FLUXION_REVISION: REPLACE_ME
+  ADAPTER_OKU_QUOTE_GAS: REPLACE_ME
+  ADAPTER_OKU_REVISION: REPLACE_ME
+  ADAPTER_FUSIONX_QUOTE_GAS: REPLACE_ME
+  ADAPTER_FUSIONX_REVISION: REPLACE_ME
+  # Optional: set to the already generated batch file to verify it again without rewriting.
+  # BOOTSTRAP_CHECK_FILE: deployments/bootstrap-<chainId>-<operationId>.json

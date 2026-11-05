@@ -1,0 +1,127 @@
+{
+  "contract": "IRouterEngine",
+  "source": "src/interfaces/IRouterEngine.sol",
+  "abi": [
+    {
+      "type": "event",
+      "name": "HopExecuted",
+      "inputs": [
+        {
+          "name": "instructionIndex",
+          "type": "uint16",
+          "indexed": false
+        },
+        {
+          "name": "candidateIndex",
+          "type": "uint8",
+          "indexed": false
+        },
+        {
+          "name": "adapterId",
+          "type": "uint16",
+          "indexed": false
+        },
+        {
+          "name": "amountIn",
+          "type": "uint256",
+          "indexed": false
+        },
+        {
+          "name": "amountOut",
+          "type": "uint256",
+          "indexed": false
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "type": "function",
+      "name": "FORMAT_VERSION",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "INTERFACE_VERSION",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint32"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "REGISTRY",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "ROUTER",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "execute",
+      "inputs": [
+        {
+          "name": "tokenIn",
+          "type": "address"
+        },
+        {
+          "name": "tokenOut",
+          "type": "address"
+        },
+        {
+          "name": "amountIn",
+          "type": "uint256"
+        },
+        {
+          "name": "route",
+          "type": "bytes"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "grossAmountOut",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "type": "function",
+      "name": "executionRevision",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint64"
+        }
+      ],
+      "stateMutability": "view"
+    }
+  ]
+}
